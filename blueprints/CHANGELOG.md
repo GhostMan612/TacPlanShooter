@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 31 — 2026-11-29 — Wave 2 Phase C audio, HUD & 3D polish (CP-107)
+- Added `VoiceBudgetRouter` (8 essential / 12 non-essential voice slots, non-repeating 5-variant ring, deterministic RadioComms pitch jitter, EVNT-to-WAV table) and wired it into `TacticalAudio` (`play_anim_event`, pooled non-repeat playback).
+- Added `HudLayoutProfile` zoom clamps, inactive-floor tint and left/right dock rect; persisted `hud_hand_side`, `hud_button_scale`, `hud_opacity` through `ThemeManager` and `SettingsScreen` controls.
+- Added fog-filtered `CombatStatusStrip` with `[A]`/`[E]` summary, `TacticalCamera3D.set_smooth_focus()` preserving instant `focus()`, and `RoomEcosystem3D.apply_room_culling()` plus emissive brightmap helper.
+- Gates: `[W2_PHASE_C] RESULT PASS failures=0` (18/18), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase C harness. `CP-107` flipped PASSED. No build claims.
+
 ## Session 30 — 2026-11-29 — Wave 2 Phase B grid blast, switches & scanner (CP-106)
 - Added unified `TacticalGridLayers.compute_range_map()` with LOS-aware weights, `cells_in_range_map()`, `assess_blast_preview()` and `apply_range_structural_damage()` sharing the same range map; interior-only breach guard preserved and verified against legacy `apply_breach_blast`.
 - Added pure `SwitchSystem` (sorted serialization, mag-lock/power/alarm/laser kinds) wired into `GreyboxMap.switches`, `SimWorld` setup/step/snapshot/restore, and `DoorSystem`; fog-safe `TacticalScanner` and optional non-mutating `SCAN` branch in `PlanningRoot` added.

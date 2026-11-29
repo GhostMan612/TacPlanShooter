@@ -163,3 +163,8 @@ jobs:
         run: |
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_b_harness.gd 2>&1 | tee w2_phase_b.log || true
           bash tools/ci_gate.sh w2_phase_b.log "[W2_PHASE_B] RESULT PASS failures=0"
+      - name: Wave 2 Phase C harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_c_harness.gd 2>&1 | tee w2_phase_c.log || true
+          bash tools/ci_gate.sh w2_phase_c.log "[W2_PHASE_C] RESULT PASS failures=0"
