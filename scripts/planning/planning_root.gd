@@ -1349,7 +1349,7 @@ func _set_phase_controls(executing: bool) -> void:
 	if _menu_button != null:
 		_menu_button.visible = not result_visible
 	if _status_label != null:
-		_status_label.visible = not result_visible
+		_status_label.visible = not result_visible and (tutorial == null or not tutorial.active)
 	if _hud != null:
 		_hud.visible = not result_visible
 	if squad_hud != null:
