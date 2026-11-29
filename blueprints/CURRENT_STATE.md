@@ -1,5 +1,11 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-11-26 (Session 23 — WO-25D Steps 1 & 2, CP-103; was Session 21 — Mission Prep, Armory RP Unlocks, Live Tap-In & 2-Player Co-Op/PvP Lobby)
+**Snapshot date:** 2026-11-29 (Session 38 — full roadmap reconciliation)
+
+## Reconciliation status (2026-11-29)
+- Wave 2 CP-105–CP-109 PASSED; GOD-TIER P2–P5 remapped to CP-111–CP-114 and PASSED; CP-110 pending (8 ms perf budget unmet on headless debug, ELF auditor + 600-tick determinism PASS); CP-104D device replay QA is USER.
+- All blueprints, plans, work orders and implementation blueprints are tracked in git; 8 PRs MERGED, none open; `main` is the only branch and tracks `origin/main`.
+- Wiring audit: 157 scripts / 16 scenes parse clean, every `class_name` is in the class cache, every harness has a CI step, no missing `res://` file references (three directory-prefix strings are intentional), no TODO/FIXME stubs.
+- Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
 
 ## Repo layout (`C:\TacPlan Shooter\`)
 

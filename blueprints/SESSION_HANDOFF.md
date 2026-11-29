@@ -6,7 +6,7 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-11-26 (Session 23 — WO-25D Steps 1 & 2, CP-103) — Mission Prep, Armory RP Unlocks, Live Tap-In Control & 2-Player Co-Op/PvP Lobby)
+**Last updated:** 2026-11-29 (Session 38 — full roadmap reconciliation; Wave 2 CP-105–CP-109 and GOD-TIER P2–P5 / CP-111–CP-114 PASSED, CP-110 pending perf, CP-104D USER)
 **Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main`
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.0.4.stable / 4.0.stable (`C:\Godot\Godot_v4.0-stable_win64_console.exe`) for headless gates & Route A export.
@@ -19,9 +19,9 @@
 
 ## Where we are (TL;DR)
 
-WO-25D-ENGINE-5FT-TILESET-ARCHITECTURE Steps 1 & 2 (2026-11-26, CP-103 ✅) — `op01` is a 32×24 5-ft compound with edge-to-edge apron, subtle planning-only gridlines, a 5-theme `TilesetTheme` registry, and a toggleable `scripts/view3d/` HD-2D layer (batched MultiMesh floors/walls, Sprite3D actors, cutaway shader, 88°/52°/20° pitch + 90° yaw snap) reading `SimWorld` read-only. The earlier 2D visual upgrade (beveled plates, extruded walls, PropLayer, chunky operatives, follow-cam, squad HUD) remains the classic blueprint mode. Device visual pass is the next human gate.
+All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-BP-08 (M9 Audio) — done: `TacticalAudio` (buses, duck, squelch on go-code/breach, heartbeat on op_damaged), placeholders in `assets/audio`, autoload registered. Next: M5 remainder.
+Remaining open: **CP-110** — the 16 KB ELF auditor and 600-tick determinism pass, but the blueprint's 8000 µs median-tick budget is not met on this headless debug host (12–73 ms/tick on the multi-floor OP-09 stress map). **CP-104D** device replay QA remains a USER gate. All eight GitHub PRs are MERGED; no PR is open and `main` is the only branch.
 
 **FULL ACCESS + FULL ALLOW granted (2026-11-24, user-directed):** RULES.md §1.1 (external dirs writable), AGENTS.md "Hard boundaries" flipped. All denies → FULL ALLOW.
 
@@ -30,9 +30,9 @@ BP-08 (M9 Audio) — done: `TacticalAudio` (buses, duck, squelch on go-code/brea
 
 ## Immediate next actions
 
-1. USER visual pass of the 2.5D toggle on desktop OpenGL and a physical handset (`720×1612` / `1080×2400`): confirm no black margins, waist-height interior readability at all four cardinal yaws, and 2 MultiMesh draw calls per floor.
-2. Optional 2-device live Wi-Fi match playthrough (`Moto G` `10.1.10.240` <-> `BLU B160V` `10.1.10.15` over UDP `7600`).
-3. Author 8-direction Sprite3D atlases (current PNGs give quantized facing only) and finish fixing the two pre-existing `--script` harnesses (`ui_polish_audit`, `map_editor_harness`).
+1. USER: CP-104D replay save/import/watch and scrub on BLU `B160V` + Moto G 2025, and the CP-110 60 Hz device benchmark (local headless debug cannot satisfy the 8 ms blueprint budget).
+2. USER: confirm the clean debug APK from this reconciliation boots and the 2.5D toggle + new HUD controls read cleanly on both handsets.
+3. Optional 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`).
 
 ## Gotchas / constraints (DO NOT FORGET)
 
