@@ -145,7 +145,6 @@ def build(name: str, spec: tuple) -> None:
             dst = (y * 512 + i * 64) * 4
             sheet.px[dst:dst + 256] = frame.px[src:src + 256]
     write_png(OUT / (name + ".png"), sheet.px, 512, 64)
-    (OUT / (name + ".png.import")).write_text(IMPORT_TEMPLATE.format(name=name), encoding="utf-8")
     print(f"{name}: 512x64 frames=8")
 
 

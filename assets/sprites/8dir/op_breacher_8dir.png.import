@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://p5op_breacher_8dir"
-path="res://.godot/imported/op_breacher_8dir.png-8dir.ctex"
+uid="uid://c2vpnfkxfpppl"
+path="res://.godot/imported/op_breacher_8dir.png-836cc04910bc61b066620f0144ef67b4.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/sprites/8dir/op_breacher_8dir.png"
-dest_files=["res://.godot/imported/op_breacher_8dir.png-8dir.ctex"]
+dest_files=["res://.godot/imported/op_breacher_8dir.png-836cc04910bc61b066620f0144ef67b4.ctex"]
 
 [params]
 

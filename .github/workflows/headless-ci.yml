@@ -193,7 +193,6 @@ jobs:
       - name: GOD-TIER P5 8-dir sheets, hostage 3D and FoF gizmo harness
         if: ${{ !cancelled() }}
         run: |
-          python3 tools/generate_8dir_sheets.py
           python3 tools/verify_assets.py --game
           timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/view3d_and_fof_harness.gd 2>&1 | tee view3d_fof.log || true
           bash tools/ci_gate.sh view3d_fof.log "[VIEW3D_FOF] RESULT PASS"

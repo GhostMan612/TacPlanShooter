@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://p5op_pointman_8dir"
-path="res://.godot/imported/op_pointman_8dir.png-8dir.ctex"
+uid="uid://c1xmuwtly8sn4"
+path="res://.godot/imported/op_pointman_8dir.png-2fb07d4fee70cafd17131cee24d980dc.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/sprites/8dir/op_pointman_8dir.png"
-dest_files=["res://.godot/imported/op_pointman_8dir.png-8dir.ctex"]
+dest_files=["res://.godot/imported/op_pointman_8dir.png-2fb07d4fee70cafd17131cee24d980dc.ctex"]
 
 [params]
 

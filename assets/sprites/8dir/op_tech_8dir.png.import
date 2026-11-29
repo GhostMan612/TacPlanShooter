@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://p5op_tech_8dir"
-path="res://.godot/imported/op_tech_8dir.png-8dir.ctex"
+uid="uid://544ocuoblu48"
+path="res://.godot/imported/op_tech_8dir.png-49bb610db903feb91addd10f0ff9643c.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/sprites/8dir/op_tech_8dir.png"
-dest_files=["res://.godot/imported/op_tech_8dir.png-8dir.ctex"]
+dest_files=["res://.godot/imported/op_tech_8dir.png-49bb610db903feb91addd10f0ff9643c.ctex"]
 
 [params]
 
