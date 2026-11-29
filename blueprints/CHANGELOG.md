@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 30 — 2026-11-29 — Wave 2 Phase B grid blast, switches & scanner (CP-106)
+- Added unified `TacticalGridLayers.compute_range_map()` with LOS-aware weights, `cells_in_range_map()`, `assess_blast_preview()` and `apply_range_structural_damage()` sharing the same range map; interior-only breach guard preserved and verified against legacy `apply_breach_blast`.
+- Added pure `SwitchSystem` (sorted serialization, mag-lock/power/alarm/laser kinds) wired into `GreyboxMap.switches`, `SimWorld` setup/step/snapshot/restore, and `DoorSystem`; fog-safe `TacticalScanner` and optional non-mutating `SCAN` branch in `PlanningRoot` added.
+- Blueprint adaptation: harness movement window kept at 40 ticks after detecting the generated switch-trigger insertion had been missed by a scripted patch; re-applied directly and re-verified. A concurrent out-of-scope hostage/ROE edit that broke the Wave 1 determinism harness was reverted to HEAD at owner direction, and the clean Phase B content was staged from verified blobs.
+- Gates: `[W2_PHASE_B] RESULT PASS failures=0` (11/11), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism (`failures=0`), replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase B harness; Phase B file BOM/comment violations=0. `CP-106` flipped PASSED. No build claims.
+
 ## Session 29 — 2026-11-29 — Wave 2 Phase A tactical simulation depth (CP-105)
 - Implemented declarative `VictoryConditions` (180-tick win hold, 360-tick defeat grace, rule-driven evaluation), `MoraleEngine` (3-faction stress, ROE matrix, calm-down/break rules), and `AcousticPortalGraph` (4-portal BFS attenuation, directional noise, 3/6/30 think cadence, 45-tick grenade step-back constant) as pure `RefCounted` scripts in `scripts/sim/`.
 - Added `stress`/ROE fields to `SimOperative`, stress/stepback fields to `EnemyAi`, rule arrays to `GreyboxMap`, and `victory` lifecycle to `SimWorld` with full snapshot/restore round-trip; added `MissionGrading.grade_detailed()` while leaving `letter_for()`/`grade()` untouched.

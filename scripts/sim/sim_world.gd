@@ -29,6 +29,8 @@ var tapin_points: int = SimConstants.TAPIN_COMMAND_POINTS_MAX
 var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
+var switch_system := SwitchSystem.new()
+var _switch_visited: Dictionary = {}
 var drones: Array[SimDrone] = []
 var vehicles: Array[SimVehicle] = []
 var ai := AiCoordinator.new()
@@ -129,6 +131,10 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	door_system = DoorSystem.new()
 	ballistics = BallisticsSuppression.new()
 	victory = VictoryConditions.new()
+	switch_system = SwitchSystem.new()
+	_switch_visited.clear()
+	for fl in range(floor_maps.size()):
+		switch_system.load_from_map(floor_maps[fl], fl)
 
 
 func map_on_floor(f: int) -> GreyboxMap:
@@ -526,6 +532,8 @@ func snapshot_data() -> Dictionary:
 		"fatal_funnels": fatal_funnel_history.duplicate(true),
 		"funnel_visited": _funnel_visited_arr(),
 		"victory": victory.to_dict(),
+		"switch_system": switch_system.to_array(),
+		"switch_visited": _sorted_keys_arr(_switch_visited),
 	}
 	if not hostages.is_empty():
 		var h_arr: Array = []
@@ -535,6 +543,15 @@ func snapshot_data() -> Dictionary:
 	if not secured_enemies.is_empty():
 		snap_out["secured_enemies"] = _int_dict_pairs(secured_enemies)
 	return snap_out
+
+
+static func _sorted_keys_arr(dict: Dictionary) -> Array:
+	var keys: Array = dict.keys()
+	keys.sort()
+	var out: Array = []
+	for k in keys:
+		out.append(String(k))
+	return out
 
 
 func _funnel_visited_arr() -> Array:
@@ -635,6 +652,10 @@ func restore_from_data(d: Dictionary) -> void:
 	ballistics = BallisticsSuppression.new()
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
 	victory = VictoryConditions.from_dict(d.get("victory", {}))
+	switch_system = SwitchSystem.from_array(d.get("switch_system", []))
+	_switch_visited.clear()
+	for sk in d.get("switch_visited", []):
+		_switch_visited[String(sk)] = true
 
 
 func state_hash() -> String:
@@ -795,6 +816,14 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 					if not _funnel_visited.has(fk):
 						_funnel_visited[fk] = true
 						record_funnel_encounter(cp_cell, o.id)
+		var sw_cell := GridUtil.cell_of(o.pos)
+		if switch_system.has_switch(o.floor_idx, sw_cell):
+			var sk := "%d:%s" % [o.id, SwitchSystem.key_of(o.floor_idx, sw_cell)]
+			if not _switch_visited.has(sk):
+				_switch_visited[sk] = true
+				var res := switch_system.toggle_at(o.floor_idx, sw_cell, fmap, door_system)
+				if bool(res.get("changed", false)):
+					journal.append({"t": tick, "ev": &"switch_toggled", "op": o.id, "id": String(res["id"]), "active": bool(res["active"])})
 		_check_collision(o)
 
 

@@ -88,6 +88,7 @@ var _yaw_cw_button: Button = null
 var _pitch_button: Button = null
 var _twist_touches: Dictionary = {}
 var _twist_active: bool = false
+var _scan_mode: bool = false
 
 
 func _ready() -> void:
@@ -735,7 +736,7 @@ func _on_execute_pressed() -> void:
 		_pass_play_stage = 1
 		_apply_turn_controllability()
 		_set_phase_controls(false)
-		_set_status("P1 COMMIT [%s] · Hand device to P2!" % _p1_commitment.substr(0, 10))
+		_set_status("P1 COMMIT [%s] ┬╖ Hand device to P2!" % _p1_commitment.substr(0, 10))
 		return
 	var routed := 0
 	for cells in route_cells.values():
@@ -759,7 +760,7 @@ func _on_execute_pressed() -> void:
 	_pending_go_codes.clear()
 	SimClock.start_execution()
 	_set_phase_controls(true)
-	_set_status("EXECUTING · Tap operative card + cell for Tap-In (-1 CP).")
+	_set_status("EXECUTING ┬╖ Tap operative card + cell for Tap-In (-1 CP).")
 
 
 func _haptic() -> void:
@@ -880,7 +881,7 @@ func _on_reset_pressed() -> void:
 	overlay.reset()
 	if vfx != null:
 		vfx.clear()
-	_set_status(_planning_hint() if plans.is_empty() else "RESET · Routes kept. " + _planning_hint())
+	_set_status(_planning_hint() if plans.is_empty() else "RESET ┬╖ Routes kept. " + _planning_hint())
 
 
 func _find_segment_index(segs: Array, floor_idx: int) -> int:
@@ -1021,8 +1022,8 @@ func _on_route_committed(op_id: int, waypoints: Array[Vector2i]) -> void:
 		_set_status("%s ascended stairs to F%d! Draw F%d route." % [who, next_f + 1, next_f + 1])
 	else:
 		var doors := (plans[op_id] as Array).size() - (route_cells[op_id] as Array).size()
-		var action_note := " · %d door action%s" % [doors, "" if doors == 1 else "s"] if doors > 0 else ""
-		_set_status("%s route set · %d cells%s. Tap route cell for orders." % [who, (route_cells[op_id] as Array).size(), action_note])
+		var action_note := " ┬╖ %d door action%s" % [doors, "" if doors == 1 else "s"] if doors > 0 else ""
+		_set_status("%s route set ┬╖ %d cells%s. Tap route cell for orders." % [who, (route_cells[op_id] as Array).size(), action_note])
 
 
 func _on_operative_selected(op_id: int) -> void:
@@ -1037,7 +1038,7 @@ func _on_operative_selected(op_id: int) -> void:
 		_haptic()
 		if tutorial != null:
 			tutorial.notify_tapin()
-		_set_status("TAP-IN %s · Tap any cell on map to redirect (-1 CP)." % squad_hud.callsign(op_id))
+		_set_status("TAP-IN %s ┬╖ Tap any cell on map to redirect (-1 CP)." % squad_hud.callsign(op_id))
 
 
 func _on_execution_cell_tapped(cell: Vector2i) -> void:
@@ -1072,6 +1073,17 @@ func _on_route_node_tapped(cell: Vector2i) -> void:
 		return
 	var fmap := world.map_on_floor(_active_floor) if world != null else map
 	if not fmap.in_bounds(cell):
+		return
+	if _scan_mode:
+		var vis := int(TacticalScanner.Visibility.LIVE)
+		if world != null and _active_floor == 0 and world.overlay_get(&"fog", cell) >= 255:
+			vis = int(TacticalScanner.Visibility.UNSEEN)
+		var report := TacticalScanner.inspect_cell(fmap, world, _active_floor, cell, vis)
+		var r_lines: Array[String] = report.get("lines", [])
+		var summary := String(report.get("title", "SCAN"))
+		if not r_lines.is_empty():
+			summary += " | " + r_lines[0]
+		_set_status("SCAN: " + summary)
 		return
 	if controller != null and controller.tap_to_cell_mode:
 		for i in range(spawn_cells.size()):
@@ -1141,7 +1153,7 @@ func _has_route_node(op_id: int, cell: Vector2i) -> bool:
 func _show_selected_node() -> void:
 	var summary := node_summary(_selected_op, _selected_node)
 	var detail := "Set orders below or a WAIT code." if summary.is_empty() else summary
-	_set_status("%s · %s · %s" % [squad_hud.callsign(_selected_op), _cell_name(_selected_node), detail])
+	_set_status("%s ┬╖ %s ┬╖ %s" % [squad_hud.callsign(_selected_op), _cell_name(_selected_node), detail])
 	_refresh_node_menu()
 
 
@@ -1170,7 +1182,7 @@ func node_summary(op_id: int, cell: Vector2i) -> String:
 		parts.append("WAIT " + String(w_val).to_upper())
 	if order.has("action"):
 		parts.append(_action_label(int(order["action"])))
-	return " · ".join(parts)
+	return " ┬╖ ".join(parts)
 
 
 static func _facing_label(bearing: int) -> String:
@@ -1613,7 +1625,7 @@ func play_manifest(manifest: ReplayManifest) -> void:
 		squad_hud.refresh(world)
 	SimClock.start_execution()
 	_set_phase_controls(true)
-	_set_status("REPLAY ✓ · WATCHING (%d ticks)" % manifest.terminal_tick)
+	_set_status("REPLAY Γ£ô ┬╖ WATCHING (%d ticks)" % manifest.terminal_tick)
 
 
 func _on_save_replay_requested() -> void:
