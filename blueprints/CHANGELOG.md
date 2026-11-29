@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 37 — 2026-11-29 — GOD-TIER P5 8-dir sheets, hostage 3D and FoF gizmo (CP-114)
+- Integrated the concurrently prepared P5 work after audit: `tools/generate_8dir_sheets.py` now emits six 512x64/8-frame RGBA sheets with matching import metadata, `WorldView3D` syncs hostage `Sprite3D` actors (key `10000 + id`, hidden when extracted) and fires a 0.18 s amber `OmniLight3D` breach flash, and `FofConeGizmo` snaps touch drags to 15° and writes the `fof` node order.
+- Wired the missing `PlanningRoot` pieces: gizmo mount/z-order/signal binding with show-hide driven by node selection, plus a compact 2D/2.5D toggle on the bottom action bar so the 720px top bar layout logged in CP-112 stays untouched. Added the P5 CI step (generator + `verify_assets.py --game` + harness).
+- Added the Genesis header to the generator so every Python tool matches house style.
+- Gates: `[VIEW3D_FOF] RESULT PASS failures=0` (20/20), `VERIFY_ASSETS PASS failures=0`, `ci_gate.sh` gate ok, full Section 5 battery and Wave 2 A–E + P2–P4 all green, `HYGIENE_COMMENTS=0 SIM_PURITY_BAD=0`. CP-114 flipped PASSED.
+
 ## Session 36 — 2026-11-29 — GOD-TIER P4 campaign doctrine and loadout bridge (CP-113)
 - Added `SquadDoctrine` with three two-tier branches (35/60 RP): CQB assault firearms bonus, stealth recon heartbeat radius, coordinated breach Tap-In CP. HQ & Armory renders unlock buttons and persists purchases on `ProgressionSave.campaign_state["doctrine"]`.
 - `MissionPrepScreen` now merges saved `UnitProfile` training into its roster, embeds `operative_id`, trained `skills`, doctrine bonuses and `cp_bonus` into each deployed loadout; `PlanningRoot` applies skills to `SimOperative`, leader leadership to `SquadConfig`, the CP bonus to `tapin_points`, and writes earned XP plus `RIBBON_S_RANK` back to matching profiles on a clean campaign win.
