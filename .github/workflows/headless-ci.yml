@@ -179,3 +179,8 @@ jobs:
           python3 tools/verify_apk_release.py --self-test
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_e_harness.gd 2>&1 | tee w2_phase_e.log || true
           bash tools/ci_gate.sh w2_phase_e.log "[W2_PHASE_E] RESULT PASS failures=0"
+      - name: GOD-TIER P3 CQB tools and ghost preview harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/cqb_tools_ghost_harness.gd 2>&1 | tee cqb_tools.log || true
+          bash tools/ci_gate.sh cqb_tools.log "[CQB_TOOLS] RESULT PASS"

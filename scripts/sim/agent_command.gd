@@ -6,7 +6,7 @@ class_name AgentCommand
 extends Resource
 
 enum CommandType { MOVE_TO_CELL, SET_STANCE, WAIT_GO_CODE, PERFORM_ACTION, SET_FIELD_OF_FIRE, SET_MODE, USE_STAIRS }
-enum ActionKind { NONE, FLASHBANG, FRAG, TEAR_GAS, BREACH_CHARGE }
+enum ActionKind { NONE, FLASHBANG, FRAG, TEAR_GAS, BREACH_CHARGE, LOCKPICK, UNDERDOOR_CAM, SMOKE }
 
 @export var operative_id: int = -1
 @export var sequence_index: int = -1

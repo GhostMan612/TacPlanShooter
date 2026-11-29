@@ -21,6 +21,7 @@ var pending: Array[Dictionary] = []
 var entities: Array[SimEntity] = []
 var entity_seq := 0
 var journal: Array[Dictionary] = []
+var recon_pings: Array[Dictionary] = []
 var override_stream: Array[OverrideCommand] = []
 var tapin_player_cooldown: int = 0
 var tapin_unit_cooldowns: Dictionary = {}
@@ -111,6 +112,7 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	secured_enemies.clear()
 	pending.clear()
 	journal.clear()
+	recon_pings.clear()
 	entities.clear()
 	entity_seq = 0
 	override_stream.clear()
@@ -480,13 +482,16 @@ func snapshot_data() -> Dictionary:
 		ops_arr.append(o.to_dict())
 	var pending_arr: Array = []
 	for e in pending:
-		pending_arr.append({
+		var pending_row := {
 			"due": int(e["due"]),
 			"cx": int(e["cx"]),
 			"cy": int(e["cy"]),
 			"floor": int(e.get("floor", 0)),
 			"op": int(e["op"]),
-		})
+		}
+		if bool(e.get("quiet", false)):
+			pending_row["quiet"] = true
+		pending_arr.append(pending_row)
 	var extra_floors: Array = []
 	for fl in range(1, floor_maps.size()):
 		extra_floors.append(floor_maps[fl].to_slice_dict())
@@ -535,6 +540,8 @@ func snapshot_data() -> Dictionary:
 		"switch_system": switch_system.to_array(),
 		"switch_visited": _sorted_keys_arr(_switch_visited),
 	}
+	if not recon_pings.is_empty():
+		snap_out["recon_pings"] = recon_pings.duplicate(true)
 	if not hostages.is_empty():
 		var h_arr: Array = []
 		for h in hostages:
@@ -580,6 +587,9 @@ static func _pairs_to_int_dict(pairs: Array) -> Dictionary:
 
 
 func restore_from_data(d: Dictionary) -> void:
+	recon_pings.clear()
+	for rp in d.get("recon_pings", []):
+		recon_pings.append((rp as Dictionary).duplicate(true))
 	hostages.clear()
 	for hd in d.get("hostages", []):
 		hostages.append(SimHostage.from_dict(hd))
@@ -604,13 +614,16 @@ func restore_from_data(d: Dictionary) -> void:
 			floor_maps.append(map.slice_map(fl))
 	pending.clear()
 	for e in d.get("pending", []):
-		pending.append({
+		var pending_row := {
 			"due": int(e["due"]),
 			"cx": int(e["cx"]),
 			"cy": int(e["cy"]),
 			"floor": int(e.get("floor", 0)),
 			"op": int(e["op"]),
-		})
+		}
+		if bool(e.get("quiet", false)):
+			pending_row["quiet"] = true
+		pending.append(pending_row)
 	entities.clear()
 	for ed in d.get("entities", []):
 		entities.append(SimEntity.from_dict(ed))
@@ -669,12 +682,17 @@ func _process_pending() -> void:
 			var cell := Vector2i(int(e["cx"]), int(e["cy"]))
 			var fl := int(e.get("floor", 0))
 			map_on_floor(fl).open_door(cell)
-			sound_event(cell, &"door_breach")
-			var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
-			for h in hostages:
-				if h.is_alive() and h.floor_idx == fl and h.pos.distance_to(blast_pos) <= 3.5:
-					h.duck_ticks = maxi(h.duck_ticks, 90)
-			journal.append({"t": tick, "ev": &"breach_opened", "cx": cell.x, "cy": cell.y, "floor": fl})
+			if bool(e.get("quiet", false)):
+				door_system.unlock_quietly(cell)
+				journal.append({"t": tick, "ev": &"door_lockpicked", "cx": cell.x, "cy": cell.y, "floor": fl})
+			else:
+				door_system.breach(cell, &"c4")
+				sound_event(cell, &"door_breach")
+				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
+				for h in hostages:
+					if h.is_alive() and h.floor_idx == fl and h.pos.distance_to(blast_pos) <= 3.5:
+						h.duck_ticks = maxi(h.duck_ticks, 90)
+				journal.append({"t": tick, "ev": &"breach_opened", "cx": cell.x, "cy": cell.y, "floor": fl})
 		else:
 			keep.append(e)
 	pending = keep
@@ -833,8 +851,13 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 	var target_center := Vector2(target) + Vector2(0.5, 0.5)
 	var in_range := o.pos.distance_to(target_center) <= float(SimConstants.ACTION_MAX_RANGE_CELLS)
 	var is_door := fmap.door_cells.has(target)
+	var is_door_tool := (
+		cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE
+		or cmd.action_kind == AgentCommand.ActionKind.LOCKPICK
+		or cmd.action_kind == AgentCommand.ActionKind.UNDERDOOR_CAM
+	)
 	var valid := fmap.in_bounds(target) and in_range
-	if cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE:
+	if is_door_tool:
 		valid = valid and is_door
 	else:
 		valid = valid and not fmap.is_solid(target)
@@ -867,7 +890,29 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 			"cy": int(target.y),
 			"floor": o.floor_idx,
 			"op": o.id,
+			"quiet": false,
 		})
+	elif cmd.action_kind == AgentCommand.ActionKind.LOCKPICK:
+		pending.append({
+			"due": tick + 45,
+			"cx": int(target.x),
+			"cy": int(target.y),
+			"floor": o.floor_idx,
+			"op": o.id,
+			"quiet": true,
+		})
+	elif cmd.action_kind == AgentCommand.ActionKind.UNDERDOOR_CAM:
+		var cam_e := SimEntity.new()
+		cam_e.id = entity_seq
+		cam_e.kind = int(AgentCommand.ActionKind.UNDERDOOR_CAM)
+		cam_e.op_id = o.id
+		cam_e.pos = target_center
+		cam_e.floor_idx = o.floor_idx
+		cam_e.spawned_tick = tick
+		cam_e.due_tick = tick + 18
+		entities.append(cam_e)
+		entity_seq += 1
+		journal.append({"t": tick, "ev": &"entity_spawned", "id": cam_e.id, "op": o.id, "kind": cam_e.kind, "tx": int(target.x), "ty": int(target.y), "floor": o.floor_idx})
 	elif cmd.action_kind != AgentCommand.ActionKind.NONE:
 		var e := SimEntity.new()
 		e.id = entity_seq
@@ -898,6 +943,20 @@ func _step_entities() -> void:
 func _apply_entity_effect(e: SimEntity) -> void:
 	if e.kind == int(AgentCommand.ActionKind.TEAR_GAS):
 		ai.influence.add_smoke_zone(GridUtil.cell_of(e.pos), 2, tick + 240)
+		return
+	if e.kind == int(AgentCommand.ActionKind.SMOKE):
+		var origin := GridUtil.cell_of(e.pos)
+		ai.influence.add_smoke_zone(origin, 2, tick + 240)
+		spread_gas(origin, 2, 12)
+		return
+	if e.kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM):
+		for eid_raw in enemy_actors.keys():
+			var enemy: SimOperative = enemy_actors[eid_raw]
+			if enemy != null and enemy.is_alive() and enemy.floor_idx == e.floor_idx:
+				if enemy.pos.distance_to(e.pos) <= 5.5:
+					var ec := GridUtil.cell_of(enemy.pos)
+					recon_pings.append({"cell": [ec.x, ec.y], "floor": e.floor_idx, "until_tick": tick + 360, "id": enemy.id})
+		journal.append({"t": tick, "ev": &"underdoor_recon", "op": e.op_id, "pings": recon_pings.size()})
 		return
 	if e.kind == int(AgentCommand.ActionKind.FLASHBANG):
 		var segs: Array = map_on_floor(e.floor_idx).get_wall_segments()

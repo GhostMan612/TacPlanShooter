@@ -55,6 +55,14 @@ func breach(cell: Vector2i, method: StringName) -> bool:
 	return true
 
 
+func unlock_quietly(cell: Vector2i) -> bool:
+	var st := state(cell)
+	if st == int(State.BARRICADED):
+		return false
+	doors[cell] = {"state": int(State.OPEN), "lock_level": 0}
+	return true
+
+
 func to_array() -> Array:
 	var rows: Array = []
 	for cell in GreyboxMap.sorted_cells(doors):

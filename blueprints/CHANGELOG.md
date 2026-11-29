@@ -3,6 +3,13 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 35 — 2026-11-29 — GOD-TIER P3 CQB door tools and ghost preview (CP-112)
+- Added `LOCKPICK` (45-tick silent unlock via `DoorSystem.unlock_quietly`), `UNDERDOOR_CAM` (18-tick deploy, 360-tick recon pings on nearby enemies), and `SMOKE` (influence smoke zone plus decaying gas overlay) to the shared action pipeline; new state (`recon_pings`, pending `quiet` flag) serializes only when non-empty so existing hashes stay unchanged.
+- Extended `RoutePlanner.action_target_for()` so door tools target the upcoming closed door and re-scan queued commands each cell to suppress the automatic `BREACH_CHARGE` after a `LOCKPICK`.
+- Added `GhostPreviewSim` 600-tick dry-run with 12-tick samples and first-halt collision capture, overlay ghost trails/sonar pings, and a 114px GHOST button that fits the 720px top bar without overlapping the CP readout (`8..122`, `128..236`, `242..330`, `336..440`, `446..560`).
+- Adaptations: the lockpick check runs 260 ticks to cover fuse+cooldown and door traversal; the smoke check samples at tick 34 because the 192-unit gas overlay decays by 16/tick. The local `.godot` class cache needed a manual `GhostPreviewSim` entry because the detached editor import stalled; CI's fresh import pass registers it normally.
+- Gates: `[CQB_TOOLS] RESULT PASS failures=0` (4/4), full Section 5 battery green, hostage and Wave 2 Phase A–E `RESULT PASS failures=0`, `ci_gate.sh` gate ok on CQB/hostage/Wave 2 logs, `HYGIENE_COMMENTS=0 SIM_PURITY_BAD=0`. CP-112 flipped PASSED.
+
 ## Session 34 — 2026-11-29 — GOD-TIER P2 hostage rescue, custody & ROE (CP-111)
 - Completed the live hostage layer already partly present in `SimWorld`: `SimHostage` captive/following/extracted/KIA state machine with escort, ducking, extraction-cell detection and frag casualties; `MissionRules.evaluate()` for ROE failure on any hostage KIA; surrendered-enemy custody via `secured_enemies`.
 - Wired `PlanningRoot` to spawn hostages from every floor's `hostage_spawns` and fail the mission immediately on an ROE violation; `TacticalOverlay` now draws captive/following, extracted and KIA hostage markers. `MissionGrading` awards `+20` RP per extraction, `+15` per secured enemy and `-50` per hostage KIA while leaving Wave 1 RP totals unchanged when no hostages exist.

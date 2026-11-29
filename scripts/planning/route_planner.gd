@@ -60,8 +60,14 @@ static func compile_commands(m: GreyboxMap, start: Vector2i, cells: Array[Vector
 	var pending_waits := waits.duplicate()
 	var pending_orders := orders.duplicate(true)
 	_append_node(m, commands, pending_waits, pending_orders, start, cells, -1, floor_idx)
+	for cmd0 in commands:
+		if cmd0.command_type == AgentCommand.CommandType.PERFORM_ACTION and (cmd0.action_kind == AgentCommand.ActionKind.LOCKPICK or cmd0.action_kind == AgentCommand.ActionKind.BREACH_CHARGE):
+			door_actions[cmd0.target_cell] = true
 	for i in range(cells.size()):
 		var cell := cells[i]
+		for prev_cmd in commands:
+			if prev_cmd.command_type == AgentCommand.CommandType.PERFORM_ACTION and (prev_cmd.action_kind == AgentCommand.ActionKind.LOCKPICK or prev_cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE):
+				door_actions[prev_cmd.target_cell] = true
 		if m.door_cells.has(cell) and m.is_solid(cell) and not door_actions.has(cell):
 			var action := AgentCommand.new()
 			action.command_type = AgentCommand.CommandType.PERFORM_ACTION
@@ -133,10 +139,23 @@ static func _append_node(m: GreyboxMap, commands: Array[AgentCommand], waits: Di
 	if order.has("action") and int(order["action"]) != int(AgentCommand.ActionKind.NONE):
 		var throw := AgentCommand.new()
 		throw.command_type = AgentCommand.CommandType.PERFORM_ACTION
-		throw.action_kind = order["action"]
-		throw.target_cell = action_target(m, cell, cells, index)
+		var ak := int(order["action"])
+		throw.action_kind = ak
+		throw.target_cell = action_target_for(m, cell, cells, index, ak)
 		throw.target_floor = floor_idx
 		commands.append(throw)
+
+
+static func action_target_for(m: GreyboxMap, cell: Vector2i, cells: Array[Vector2i], index: int, kind: int) -> Vector2i:
+	if kind == int(AgentCommand.ActionKind.LOCKPICK) or kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM) or kind == int(AgentCommand.ActionKind.BREACH_CHARGE):
+		var last_d := mini(index + ACTION_LOOKAHEAD_CELLS, cells.size() - 1)
+		for j in range(index + 1, last_d + 1):
+			var c := cells[j]
+			if m.in_bounds(c) and m.door_cells.has(c):
+				return c
+		if m.door_cells.has(cell):
+			return cell
+	return action_target(m, cell, cells, index)
 
 
 static func action_target(m: GreyboxMap, cell: Vector2i, cells: Array[Vector2i], index: int) -> Vector2i:

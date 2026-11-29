@@ -74,6 +74,7 @@ var _menu_button: Button = null
 var _mode_button: Button = null
 var _floor_button: Button = null
 var _auto_button: Button = null
+var _ghost_button: Button = null
 var _execute_button: Button = null
 var _alpha_button: Button = null
 var _bravo_button: Button = null
@@ -437,6 +438,11 @@ func _setup_hud() -> void:
 	_auto_button.size_flags_horizontal = Control.SIZE_FILL
 	_auto_button.add_theme_font_size_override("font_size", 24)
 	_hud_canvas.add_child(_auto_button)
+	_ghost_button = UiKit.button("GHOST", run_ghost_preview, settings)
+	_ghost_button.name = "GhostPreviewButton"
+	_ghost_button.size_flags_horizontal = Control.SIZE_FILL
+	_ghost_button.add_theme_font_size_override("font_size", 24)
+	_hud_canvas.add_child(_ghost_button)
 	_view_bar = null
 	_hud = HBoxContainer.new()
 	_hud.name = "ActionBar"
@@ -505,20 +511,25 @@ func _place_hud() -> void:
 		if b != null:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.clip_text = false
+	var has_floor := _floor_button != null and _floor_button.visible
 	if _menu_button != null:
 		_menu_button.position = Vector2(margin, top_y)
-		_menu_button.size = Vector2(150.0, top_h)
+		_menu_button.size = Vector2(114.0, top_h)
 	if _mode_button != null:
-		_mode_button.position = Vector2(margin + 158.0, top_y)
-		_mode_button.size = Vector2(150.0, top_h)
-	if _floor_button != null and _floor_button.visible:
-		_floor_button.position = Vector2(margin + 316.0, top_y)
-		_floor_button.size = Vector2(130.0, top_h)
+		_mode_button.position = Vector2(margin + 120.0, top_y)
+		_mode_button.size = Vector2(108.0, top_h)
+	if _floor_button != null and has_floor:
+		_floor_button.position = Vector2(margin + 234.0, top_y)
+		_floor_button.size = Vector2(88.0, top_h)
 	if _auto_button != null:
-		var auto_x := margin + 452.0 if (_floor_button != null and _floor_button.visible) else margin + 316.0
+		var auto_x := margin + 328.0 if has_floor else margin + 234.0
 		_auto_button.position = Vector2(auto_x, top_y)
-		_auto_button.size = Vector2(128.0, top_h)
-	for b in [_menu_button, _mode_button, _floor_button, _auto_button]:
+		_auto_button.size = Vector2(104.0, top_h)
+	if _ghost_button != null:
+		var ghost_x := margin + 438.0 if has_floor else margin + 344.0
+		_ghost_button.position = Vector2(ghost_x, top_y)
+		_ghost_button.size = Vector2(114.0, top_h)
+	for b in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 15)
 	if _cpu_label == null:
@@ -795,6 +806,18 @@ func _select_go_code(code: StringName) -> void:
 
 func _on_auto_pressed() -> void:
 	apply_auto_plan()
+
+
+func run_ghost_preview() -> Dictionary:
+	if map == null or spawn_cells.is_empty():
+		return {}
+	var res := GhostPreviewSim.simulate(map, spawn_cells, plans)
+	if overlay != null:
+		overlay.set_ghost_preview(res)
+	var collisions: Array = res.get("collisions", [])
+	var suffix := "s" if collisions.size() != 1 else ""
+	_set_status("GHOST: %.1fs -> %d collision%s" % [float(res["total_ticks"]) * SimWorld.DT, collisions.size(), suffix])
+	return res
 
 
 func apply_auto_plan() -> int:
@@ -1206,6 +1229,12 @@ static func _action_label(kind: int) -> String:
 		return "FRAG"
 	if kind == int(AgentCommand.ActionKind.TEAR_GAS):
 		return "GAS"
+	if kind == int(AgentCommand.ActionKind.LOCKPICK):
+		return "LOCKPICK"
+	if kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM):
+		return "CAM"
+	if kind == int(AgentCommand.ActionKind.SMOKE):
+		return "SMOKE"
 	return "ACTION"
 
 
@@ -1219,7 +1248,7 @@ func _build_node_menu(settings: Dictionary) -> void:
 	var rows := [
 		["STANCE", "stance", [["CAUTIOUS", &"cautious"], ["NORMAL", &"normal"], ["BLITZ", &"blitz"]]],
 		["MODE", "mode", [["ENGAGE", &"engage"], ["ADVANCE", &"advance"], ["ESCORT", &"escort"]]],
-		["ACTION", "action", [["FLASH", AgentCommand.ActionKind.FLASHBANG], ["FRAG", AgentCommand.ActionKind.FRAG], ["GAS", AgentCommand.ActionKind.TEAR_GAS]]],
+		["ACTION", "action", [["FLASH", AgentCommand.ActionKind.FLASHBANG], ["FRAG", AgentCommand.ActionKind.FRAG], ["GAS", AgentCommand.ActionKind.TEAR_GAS], ["LOCKPICK", AgentCommand.ActionKind.LOCKPICK], ["CAM", AgentCommand.ActionKind.UNDERDOOR_CAM], ["SMOKE", AgentCommand.ActionKind.SMOKE]]],
 		["FACE", "fof", [["N", 270], ["E", 0], ["S", 90], ["W", 180], ["FREE", -1]]],
 	]
 	for row in rows:
@@ -1383,6 +1412,8 @@ func _set_phase_controls(executing: bool) -> void:
 		_floor_button.visible = (map != null and map.floor_count > 1) and not result_visible
 	if _auto_button != null:
 		_auto_button.visible = not executing and not result_visible
+	if _ghost_button != null:
+		_ghost_button.visible = not executing and not result_visible
 	if _view_bar != null:
 		_view_bar.visible = not result_visible
 	var code_buttons := [_alpha_button, _bravo_button, _charlie_button, _delta_button]
