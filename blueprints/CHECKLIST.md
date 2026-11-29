@@ -114,7 +114,7 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ P2: live `SimHostage` rescue/escort/extract/KIA + custody + `MissionRules` ROE + grading bonuses (CP-111) — `[HOSTAGE_ROE] RESULT PASS failures=0` (Session 34).
 - ✅ P3: `LOCKPICK` / `UNDERDOOR_CAM` / `SMOKE` + `GhostPreviewSim` collision preview (CP-112) — `[CQB_TOOLS] RESULT PASS failures=0` (Session 35).
 - ✅ P4: `SquadDoctrine` branch tree + loadout-to-sim skill/CP bridge + OP-02..OP-10 encounters (CP-113) — `[DOCTRINE] RESULT PASS failures=0` (Session 36).
-- ⬜ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114).
+- ✅ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114) — `[VIEW3D_FOF] RESULT PASS failures=0` (Session 37).
 - ⬜ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110).
 - ⬜ USER gate still open: CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025.
 
