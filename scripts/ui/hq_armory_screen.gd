@@ -105,6 +105,20 @@ func _rebuild_ui() -> void:
 	col.add_child(UiKit.heading("ROSTER", pal, 44))
 	for p in roster:
 		col.add_child(_roster_card(p, pal, rp))
+	col.add_child(UiKit.heading("SQUAD DOCTRINE", pal, 44))
+	var cstate := progression.campaign_state if progression != null else {}
+	for br in SquadDoctrine.BRANCHES:
+		var t := SquadDoctrine.tier_of(cstate, br)
+		var cost := SquadDoctrine.next_cost(cstate, br)
+		var label_str := String(SquadDoctrine.LABELS.get(br, String(br).to_upper()))
+		var btn_txt := "%s  [MAX T%d]" % [label_str, t] if cost < 0 else "%s  [T%d -> T%d • %d RP]" % [label_str, t, t + 1, cost]
+		var db := UiKit.button(btn_txt, _on_doctrine_pressed.bind(br), settings)
+		db.name = "Doctrine_" + String(br)
+		db.custom_minimum_size = Vector2(0, 56)
+		db.add_theme_font_size_override("font_size", 18)
+		db.clip_text = true
+		db.disabled = cost < 0 or rp < cost
+		col.add_child(db)
 	col.add_child(UiKit.heading("ARMORY", pal, 44))
 	col.add_child(UiKit.caption("PvP standardized loadout budget: %d points." % armory.STANDARDIZED_LOADOUT_POINTS, pal))
 	_add_category(col, pal, "WEAPONS", armory.WEAPONS, rp)
@@ -152,6 +166,17 @@ func _roster_card(p: UnitProfile, pal: Dictionary, available_rp: int = 0) -> Pan
 		train_row.add_child(tb)
 	box.add_child(train_row)
 	return card
+
+
+func _on_doctrine_pressed(branch: StringName) -> void:
+	if progression == null:
+		return
+	if SquadDoctrine.unlock_next(progression.campaign_state, branch):
+		progression.save_to_disk()
+		var ta := get_node_or_null("/root/TacticalAudio")
+		if ta != null:
+			ta.play_blip(&"")
+		_rebuild_ui.call_deferred()
 
 
 func _on_train_pressed(p: UnitProfile, stat: StringName) -> void:

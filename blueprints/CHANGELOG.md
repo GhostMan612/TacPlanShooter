@@ -3,6 +3,13 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 36 — 2026-11-29 — GOD-TIER P4 campaign doctrine and loadout bridge (CP-113)
+- Added `SquadDoctrine` with three two-tier branches (35/60 RP): CQB assault firearms bonus, stealth recon heartbeat radius, coordinated breach Tap-In CP. HQ & Armory renders unlock buttons and persists purchases on `ProgressionSave.campaign_state["doctrine"]`.
+- `MissionPrepScreen` now merges saved `UnitProfile` training into its roster, embeds `operative_id`, trained `skills`, doctrine bonuses and `cp_bonus` into each deployed loadout; `PlanningRoot` applies skills to `SimOperative`, leader leadership to `SquadConfig`, the CP bonus to `tapin_points`, and writes earned XP plus `RIBBON_S_RANK` back to matching profiles on a clean campaign win.
+- Ran `tools/upgrade_campaign_encounters.py` once: OP-02..OP-10 now carry 6–8 deterministically placed multi-archetype AI spawns (OP-05/07–10 two floors), OP-06/09 keep jammer nodes, original 2-space JSON indentation preserved and OP-01 untouched.
+- Adaptations: assertions use lower bounds because the harness reads any pre-existing `user://` progression save; the doctrine harness frees its temporary `MissionPrepScreen` node to avoid an at-exit RID leak that `ci_gate.sh` rejects.
+- Gates: `[DOCTRINE] RESULT PASS failures=0` (4/4), campaign balance/meta progression/view3d/map validation PASS, full Section 5 + Wave 2 A–E green, `ci_gate.sh` gate ok on doctrine/balance/meta logs, `HYGIENE_COMMENTS=0 SIM_PURITY_BAD=0`. CP-113 flipped PASSED.
+
 ## Session 35 — 2026-11-29 — GOD-TIER P3 CQB door tools and ghost preview (CP-112)
 - Added `LOCKPICK` (45-tick silent unlock via `DoorSystem.unlock_quietly`), `UNDERDOOR_CAM` (18-tick deploy, 360-tick recon pings on nearby enemies), and `SMOKE` (influence smoke zone plus decaying gas overlay) to the shared action pipeline; new state (`recon_pings`, pending `quiet` flag) serializes only when non-empty so existing hashes stay unchanged.
 - Extended `RoutePlanner.action_target_for()` so door tools target the upcoming closed door and re-scan queued commands each cell to suppress the automatic `BREACH_CHARGE` after a `LOCKPICK`.

@@ -57,7 +57,15 @@ func _ready() -> void:
 	intel = MissionPrepPanels.intel_summary(map)
 	var ps := ProgressionSave.load_from_disk()
 	unlocked = ps.unlocked_items()
-	roster = ArmoryScreen.default_roster()
+	var base_roster := ArmoryScreen.default_roster()
+	var by_id: Dictionary = {}
+	for sp in ps.profiles:
+		var up := sp as UnitProfile
+		if up != null:
+			by_id[up.operative_id] = up
+	roster.clear()
+	for b in base_roster:
+		roster.append(by_id.get(b.operative_id, b))
 	for idx in range(roster.size()):
 		var base := MissionPrepPanels.default_unit_kit(idx)
 		kit_choices[idx] = {
@@ -293,13 +301,25 @@ func build_loadout() -> Array[Dictionary]:
 		var w_opt: Dictionary = WEAPON_OPTIONS[int(kc["weapon_idx"]) % WEAPON_OPTIONS.size()]
 		var a_opt: Dictionary = ARMOR_OPTIONS[int(kc["armor_idx"]) % ARMOR_OPTIONS.size()]
 		var t_opt: Dictionary = TOOL_OPTIONS[int(kc["tool_idx"]) % TOOL_OPTIONS.size()]
+		var ps2 := ProgressionSave.load_from_disk()
+		var hb_extra := SquadDoctrine.extra_heartbeat_radius(ps2.campaign_state)
+		var aim_extra := SquadDoctrine.bonus_firearms_stat(ps2.campaign_state)
+		var cp_bonus := SquadDoctrine.bonus_tapin_cp(ps2.campaign_state)
 		out.append({
 			"roster_id": idx,
+			"operative_id": prof.operative_id,
 			"codename": String(prof.codename).to_upper(),
 			"squad": String(squad_choices.get(idx, "red")),
 			"caliber": String(w_opt["caliber"]),
 			"armor_class": String(a_opt["armor_class"]),
-			"heartbeat_radius": int(t_opt["heartbeat_radius"]),
+			"heartbeat_radius": int(t_opt["heartbeat_radius"]) + hb_extra,
+			"skills": {
+				"firearms": clampi(prof.effective_stat(&"firearms", 50) + aim_extra, 0, 100),
+				"demolitions": prof.effective_stat(&"demolitions", 50),
+				"stealth": prof.effective_stat(&"stealth", 50),
+				"leadership": prof.effective_stat(&"leadership", 50),
+			},
+			"cp_bonus": cp_bonus,
 		})
 	return out
 

@@ -1546,6 +1546,26 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 		var ps := ProgressionSave.load_from_disk()
 		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_earned
 		ps.campaign_state[map_source] = letter
+		var defaults_by_id: Dictionary = {}
+		for base_p in ArmoryScreen.default_roster():
+			defaults_by_id[base_p.operative_id] = base_p
+		for cfg in mission_loadout:
+			var oid := int(cfg.get("operative_id", -1))
+			if oid < 0:
+				continue
+			var up: UnitProfile = null
+			for stored in ps.profiles:
+				var candidate := stored as UnitProfile
+				if candidate != null and candidate.operative_id == oid:
+					up = candidate
+					break
+			if up == null and defaults_by_id.has(oid):
+				up = (defaults_by_id[oid] as UnitProfile).duplicate(true)
+				ps.profiles.append(up)
+			if up != null:
+				up.earn_xp(rp_earned)
+				if letter == "S" and not up.mission_ribbons.has(&"RIBBON_S_RANK"):
+					up.add_ribbon(&"RIBBON_S_RANK")
 		ps.save_to_disk()
 	_result_view = AarScreen.new()
 	_result_view.name = "OperationResult"
@@ -1691,6 +1711,17 @@ func _populate_world() -> void:
 			op.armor_class = StringName(String(cfg.get("armor_class", "light")))
 			op.heartbeat_radius = int(cfg.get("heartbeat_radius", 0))
 			world.combat.calibers[op.id] = StringName(String(cfg.get("caliber", "5.56")))
+			var sk_raw: Variant = cfg.get("skills", {})
+			if typeof(sk_raw) == TYPE_DICTIONARY:
+				var sk: Dictionary = sk_raw as Dictionary
+				for sk_k in sk.keys():
+					op.skills[StringName(String(sk_k))] = int(sk[sk_k])
+				var sq_name := _assigned_squad_for(i)
+				if squads.is_leader(sq_name, i) and sk.has("leadership"):
+					squads.set_leader_leadership(sq_name, int(sk["leadership"]))
+			var bonus_cp := int(cfg.get("cp_bonus", 0))
+			if bonus_cp > 0 and i == 0:
+				world.tapin_points = maxi(world.tapin_points, SimConstants.TAPIN_COMMAND_POINTS_MAX + bonus_cp)
 	var eid := maxi(OPERATIVE_COUNT, spawn_cells.size())
 	var skipped := 0
 	for fl in range(world.floor_maps.size()):

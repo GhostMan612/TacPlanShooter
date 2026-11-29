@@ -184,3 +184,9 @@ jobs:
         run: |
           timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/cqb_tools_ghost_harness.gd 2>&1 | tee cqb_tools.log || true
           bash tools/ci_gate.sh cqb_tools.log "[CQB_TOOLS] RESULT PASS"
+      - name: GOD-TIER P4 campaign doctrine and loadout harness
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/upgrade_campaign_encounters.py
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/campaign_doctrine_harness.gd 2>&1 | tee doctrine.log || true
+          bash tools/ci_gate.sh doctrine.log "[DOCTRINE] RESULT PASS"

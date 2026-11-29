@@ -479,6 +479,50 @@
       ],
       "facing_deg": 0,
       "patrol": []
+    },
+    {
+      "id": "ai_u03",
+      "archetype": "heavy_gunner",
+      "floor": 0,
+      "cell": [
+        18,
+        10
+      ],
+      "facing_deg": 90,
+      "patrol": []
+    },
+    {
+      "id": "ai_u04",
+      "archetype": "tech_jammer",
+      "floor": 0,
+      "cell": [
+        14,
+        20
+      ],
+      "facing_deg": 90,
+      "patrol": []
+    },
+    {
+      "id": "ai_u05",
+      "archetype": "patrol_sentry",
+      "floor": 0,
+      "cell": [
+        11,
+        11
+      ],
+      "facing_deg": 0,
+      "patrol": []
+    },
+    {
+      "id": "ai_u06",
+      "archetype": "room_anchor",
+      "floor": 0,
+      "cell": [
+        21,
+        14
+      ],
+      "facing_deg": 90,
+      "patrol": []
     }
   ],
   "hostage_spawns": [

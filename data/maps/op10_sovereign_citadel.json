@@ -880,6 +880,72 @@
       ],
       "facing_deg": 0,
       "patrol": []
+    },
+    {
+      "id": "ai_u03",
+      "archetype": "heavy_gunner",
+      "floor": 1,
+      "cell": [
+        19,
+        12
+      ],
+      "facing_deg": 270,
+      "patrol": []
+    },
+    {
+      "id": "ai_u04",
+      "archetype": "tech_jammer",
+      "floor": 0,
+      "cell": [
+        18,
+        19
+      ],
+      "facing_deg": 270,
+      "patrol": []
+    },
+    {
+      "id": "ai_u05",
+      "archetype": "patrol_sentry",
+      "floor": 1,
+      "cell": [
+        17,
+        20
+      ],
+      "facing_deg": 90,
+      "patrol": []
+    },
+    {
+      "id": "ai_u06",
+      "archetype": "room_anchor",
+      "floor": 1,
+      "cell": [
+        15,
+        4
+      ],
+      "facing_deg": 0,
+      "patrol": []
+    },
+    {
+      "id": "ai_u07",
+      "archetype": "tactical_flanker",
+      "floor": 0,
+      "cell": [
+        17,
+        5
+      ],
+      "facing_deg": 0,
+      "patrol": []
+    },
+    {
+      "id": "ai_u08",
+      "archetype": "heavy_gunner",
+      "floor": 0,
+      "cell": [
+        34,
+        7
+      ],
+      "facing_deg": 90,
+      "patrol": []
     }
   ],
   "hostage_spawns": [
