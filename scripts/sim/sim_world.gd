@@ -15,6 +15,8 @@ var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
 var operatives: Array[SimOperative] = []
 var enemy_actors: Dictionary = {}
+var hostages: Array[SimHostage] = []
+var secured_enemies: Dictionary = {}
 var pending: Array[Dictionary] = []
 var entities: Array[SimEntity] = []
 var entity_seq := 0
@@ -26,6 +28,7 @@ var tapin_bursts: Dictionary = {}
 var tapin_points: int = SimConstants.TAPIN_COMMAND_POINTS_MAX
 var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
+var victory := VictoryConditions.new()
 var drones: Array[SimDrone] = []
 var vehicles: Array[SimVehicle] = []
 var ai := AiCoordinator.new()
@@ -102,6 +105,8 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	go_codes_issued.clear()
 	go_code_stream.clear()
 	operatives.clear()
+	hostages.clear()
+	secured_enemies.clear()
 	pending.clear()
 	journal.clear()
 	entities.clear()
@@ -123,6 +128,7 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	combat = CombatSystem.new()
 	door_system = DoorSystem.new()
 	ballistics = BallisticsSuppression.new()
+	victory = VictoryConditions.new()
 
 
 func map_on_floor(f: int) -> GreyboxMap:
@@ -154,6 +160,99 @@ func add_enemy(id: int, spawn_cell: Vector2i, archetype: StringName, facing_deg:
 	ai.add_enemy(id, archetype)
 	combat.register_enemy(id, archetype)
 	return o
+
+
+func add_hostage(id: int, spawn_cell: Vector2i, p_floor: int = 0) -> SimHostage:
+	var h := SimHostage.new()
+	h.id = id
+	h.pos = Vector2(spawn_cell) + Vector2(0.5, 0.5)
+	h.floor_idx = p_floor
+	h.state = int(SimHostage.State.CAPTIVE)
+	hostages.append(h)
+	return h
+
+
+func _step_hostages() -> void:
+	if hostages.is_empty():
+		return
+	var segs_by_floor: Dictionary = {}
+	for h in hostages:
+		if not h.is_alive() or h.state == int(SimHostage.State.EXTRACTED):
+			continue
+		if h.duck_ticks > 0:
+			h.duck_ticks -= 1
+			continue
+		var fmap := map_on_floor(h.floor_idx)
+		if not segs_by_floor.has(h.floor_idx):
+			segs_by_floor[h.floor_idx] = fmap.get_wall_segments()
+		var segs: Array = segs_by_floor[h.floor_idx]
+		if h.state == int(SimHostage.State.CAPTIVE):
+			for op in operatives:
+				if op.faction_id != 0 or not op.is_alive() or op.floor_idx != h.floor_idx:
+					continue
+				if op.pos.distance_to(h.pos) <= 1.5 and CombatSystem.line_clear(op.pos, h.pos, segs):
+					h.state = int(SimHostage.State.FOLLOWING)
+					h.escort_op_id = op.id
+					journal.append({"t": tick, "ev": &"hostage_rescued", "hostage": h.id, "op": op.id})
+					break
+		elif h.state == int(SimHostage.State.FOLLOWING):
+			var escort := _find_operative_by_id(h.escort_op_id)
+			if escort == null or not escort.is_alive():
+				h.state = int(SimHostage.State.CAPTIVE)
+				h.escort_op_id = -1
+				continue
+			if escort.floor_idx != h.floor_idx:
+				h.floor_idx = escort.floor_idx
+				h.pos = escort.pos
+			else:
+				var delta := escort.pos - h.pos
+				var dist := delta.length()
+				if dist > 0.85:
+					var step_len := minf(dist - 0.85, 3.4 * DT)
+					var cand := h.pos + (delta / dist) * step_len
+					var ccell := GridUtil.cell_of(cand)
+					var fm2 := map_on_floor(h.floor_idx)
+					if fm2.in_bounds(ccell) and not fm2.is_solid(ccell):
+						h.pos = cand
+			var hcell := GridUtil.cell_of(h.pos)
+			if _is_extraction_cell(map_on_floor(h.floor_idx), hcell):
+				h.state = int(SimHostage.State.EXTRACTED)
+				journal.append({"t": tick, "ev": &"hostage_extracted", "hostage": h.id})
+
+
+func _find_operative_by_id(op_id: int) -> SimOperative:
+	for o in operatives:
+		if o.id == op_id:
+			return o
+	return null
+
+
+static func _is_extraction_cell(fmap: GreyboxMap, c: Vector2i) -> bool:
+	if fmap == null:
+		return false
+	for z in fmap.extraction_zones:
+		for raw in z.get("cells", []):
+			if MapEditorValidator.cell_of(raw) == c:
+				return true
+	return false
+
+
+func _step_custody() -> void:
+	for eid_raw in enemy_actors.keys():
+		var eid := int(eid_raw)
+		if secured_enemies.has(eid) or not ai.enemies.has(eid):
+			continue
+		var brain: EnemyAi = ai.enemies[eid]
+		if brain.state != int(EnemyAi.State.SURRENDER):
+			continue
+		var e: SimOperative = enemy_actors[eid_raw]
+		if e == null or not e.is_alive():
+			continue
+		for op in operatives:
+			if op.faction_id == 0 and op.is_alive() and op.floor_idx == e.floor_idx and op.pos.distance_to(e.pos) <= 1.5:
+				secured_enemies[eid] = true
+				journal.append({"t": tick, "ev": &"enemy_secured", "op": eid, "by": op.id})
+				break
 
 
 func apply_override(oc: OverrideCommand) -> void:
@@ -316,6 +415,9 @@ func step() -> void:
 	for o in operatives:
 		_step_operative(o)
 	combat.resolve(self)
+	_step_hostages()
+	_step_custody()
+	victory.step(self)
 
 
 func _tick_drones() -> void:
@@ -396,7 +498,7 @@ func snapshot_data() -> Dictionary:
 	var vehicles_arr: Array = []
 	for vehicle in vehicles:
 		vehicles_arr.append(vehicle.to_dict())
-	return {
+	var snap_out := {
 		"tick": tick,
 		"rng_seed": rng.seed,
 		"rng_state": rng.state,
@@ -423,7 +525,16 @@ func snapshot_data() -> Dictionary:
 		"tapin_bursts": _int_dict_pairs(tapin_bursts),
 		"fatal_funnels": fatal_funnel_history.duplicate(true),
 		"funnel_visited": _funnel_visited_arr(),
+		"victory": victory.to_dict(),
 	}
+	if not hostages.is_empty():
+		var h_arr: Array = []
+		for h in hostages:
+			h_arr.append(h.to_dict())
+		snap_out["hostages"] = h_arr
+	if not secured_enemies.is_empty():
+		snap_out["secured_enemies"] = _int_dict_pairs(secured_enemies)
+	return snap_out
 
 
 func _funnel_visited_arr() -> Array:
@@ -452,6 +563,12 @@ static func _pairs_to_int_dict(pairs: Array) -> Dictionary:
 
 
 func restore_from_data(d: Dictionary) -> void:
+	hostages.clear()
+	for hd in d.get("hostages", []):
+		hostages.append(SimHostage.from_dict(hd))
+	secured_enemies.clear()
+	for sp_row in d.get("secured_enemies", []):
+		secured_enemies[int(sp_row[0])] = true
 	tick = int(d["tick"])
 	rng.seed = int(d["rng_seed"])
 	rng.state = int(d["rng_state"])
@@ -517,6 +634,7 @@ func restore_from_data(d: Dictionary) -> void:
 	door_system = DoorSystem.from_array(d.get("door_system", []))
 	ballistics = BallisticsSuppression.new()
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
+	victory = VictoryConditions.from_dict(d.get("victory", {}))
 
 
 func state_hash() -> String:
@@ -531,6 +649,10 @@ func _process_pending() -> void:
 			var fl := int(e.get("floor", 0))
 			map_on_floor(fl).open_door(cell)
 			sound_event(cell, &"door_breach")
+			var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
+			for h in hostages:
+				if h.is_alive() and h.floor_idx == fl and h.pos.distance_to(blast_pos) <= 3.5:
+					h.duck_ticks = maxi(h.duck_ticks, 90)
 			journal.append({"t": tick, "ev": &"breach_opened", "cx": cell.x, "cy": cell.y, "floor": fl})
 		else:
 			keep.append(e)
@@ -764,6 +886,9 @@ func _apply_entity_effect(e: SimEntity) -> void:
 					brain.morale = maxi(brain.morale - morale_drop, 0)
 					ai.blackboard.set_alert(op.id, maxi(alert_before, int(ThreatBlackboard.Alert.ALERTED)))
 					journal.append({"t": tick, "ev": &"flash_stun", "op": op.id, "by": e.op_id, "ticks": brain.stun_ticks})
+		for h in hostages:
+			if h.is_alive() and h.floor_idx == e.floor_idx and h.pos.distance_to(e.pos) <= 3.5:
+				h.duck_ticks = maxi(h.duck_ticks, 90)
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
@@ -777,6 +902,17 @@ func _apply_entity_effect(e: SimEntity) -> void:
 				journal.append({"t": tick, "ev": &"kia", "op": op.id, "by": e.op_id})
 			elif op.hp <= CombatSystem.WOUNDED_HP:
 				op.health = &"wounded"
+	for h in hostages:
+		if not h.is_alive() or h.floor_idx != e.floor_idx:
+			continue
+		if h.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
+			h.hp = maxi(h.hp - SimConstants.FRAG_DAMAGE, 0)
+			if h.pos.distance_to(e.pos) <= 0.75:
+				h.hp = 0
+			h.duck_ticks = maxi(h.duck_ticks, 90)
+			if h.hp == 0:
+				h.state = int(SimHostage.State.KIA)
+				journal.append({"t": tick, "ev": &"hostage_kia", "hostage": h.id, "by": e.op_id})
 
 
 func _check_collision(o: SimOperative) -> void:

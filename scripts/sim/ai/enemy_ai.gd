@@ -13,6 +13,9 @@ const LOW_AMMO_THRESHOLD := 3
 var state := int(State.IDLE_GUARD)
 var suppression := 0
 var morale := 50
+var stress: int = 0
+var stepback_ticks: int = 0
+var flanked_hit: bool = false
 var archetype: StringName = &"patrol_sentry"
 var doctrine: int = 1
 var mag_size: int = 30
@@ -74,6 +77,8 @@ func is_stunned() -> bool:
 
 
 func ai_tick() -> void:
+	if state == int(State.SURRENDER):
+		return
 	if surrender_check():
 		transition(int(State.SURRENDER))
 	elif suppression >= 80:
@@ -96,6 +101,9 @@ func to_dict() -> Dictionary:
 		"state": state,
 		"suppression": suppression,
 		"morale": morale,
+		"stress": stress,
+		"stepback_ticks": stepback_ticks,
+		"flanked_hit": flanked_hit,
 		"archetype": String(archetype),
 		"doctrine": doctrine,
 		"mag_size": mag_size,
@@ -130,6 +138,9 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.state = int(d.get("state", int(State.IDLE_GUARD)))
 	e.suppression = int(d.get("suppression", 0))
 	e.morale = int(d.get("morale", 50))
+	e.stress = int(d.get("stress", 0))
+	e.stepback_ticks = int(d.get("stepback_ticks", 0))
+	e.flanked_hit = bool(d.get("flanked_hit", false))
 	e.archetype = StringName(String(d.get("archetype", "patrol_sentry")))
 	e.doctrine = int(d.get("doctrine", 1))
 	e.mag_size = int(d.get("mag_size", 30))

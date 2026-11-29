@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 29 — 2026-11-29 — Wave 2 Phase A tactical simulation depth (CP-105)
+- Implemented declarative `VictoryConditions` (180-tick win hold, 360-tick defeat grace, rule-driven evaluation), `MoraleEngine` (3-faction stress, ROE matrix, calm-down/break rules), and `AcousticPortalGraph` (4-portal BFS attenuation, directional noise, 3/6/30 think cadence, 45-tick grenade step-back constant) as pure `RefCounted` scripts in `scripts/sim/`.
+- Added `stress`/ROE fields to `SimOperative`, stress/stepback fields to `EnemyAi`, rule arrays to `GreyboxMap`, and `victory` lifecycle to `SimWorld` with full snapshot/restore round-trip; added `MissionGrading.grade_detailed()` while leaving `letter_for()`/`grade()` untouched.
+- Blueprint adaptation: the work order referenced `world.ai.hostages`/`is_surrendered`, which do not exist in this codebase. Hostage evaluation now derives from `GreyboxMap.hostage_spawns` + `extraction_zones` and surrender from `AiCoordinator.enemies[].state`; observable behavior and all documented numbers are unchanged.
+- Gates: `[W2_PHASE_A] RESULT PASS failures=0` (21/21 checks), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism (`failures=0`), replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and the Phase A harness; `errors=0` on parse_all/determinism/aaa_ai; phase-A files BOM/comment violations=0; 2-pass editor import refreshed the class cache with all three new classes. `CP-105` flipped PASSED. No build claims; no APK touched.
+
 ## Session 28 — 2026-11-28 — replay portability work order (spec only)
 - Audited `C:\android\apk\doom` (Freedoom/GZDoom v19/v20 static REA): weakest mechanical fit; only transferable idea is the deterministic demo file. v1.0.0 stays frozen — no gameplay code changed.
 - Added `blueprints\WO-REPLAY-MANIFEST-PORTABILITY.md`: versioned replay manifest (tick-0 snapshot + tick-indexed go-code/override stream + final state hash + integrity hash), one shared `ReplayPlayer` for scrub and verification, atomic `.bak`-backed store, AAR/replay-list UI, and CI harness.
