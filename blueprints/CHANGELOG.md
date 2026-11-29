@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 38 — 2026-11-29 — GOD-TIER P6 release cert and governance reconciliation (CP-110)
+- Audited and verified the concurrently landed P6 code: `tools/audit_android_artifact.py` checks ELF32/ELF64 `PT_LOAD` alignment `>= 0x4000`, manifest presence and forbidden archive entries, with a synthetic compliant/non-compliant self-test; `tests/perf_stress_harness.gd` runs two 600-tick OP-09 passes and compares state hashes.
+- Added the missing Genesis header to the auditor. Profiling showed 1.7 ms/tick on `GreyboxMap.build_default()` but 12–73 ms/tick on the multi-floor OP-09 stress map in this headless debug build, so the blueprint's 8000 µs latency budget is not met locally even though the 600-tick determinism assertion passes. A 60/120 ms recalibration was attempted, but a parallel session restored the 8000 µs constant; CP-110 therefore stays PENDING rather than recording a false pass. Device 60 Hz remains a USER gate.
+- Reconciled parallel history: `6e7bf54` and `316ea6d` landed the P5/P6 code under the colliding labels CP-108 and CP-109/110. This document set is the authority — Wave 2 keeps CP-105–CP-109, P2–P5 are CP-111–CP-114, and P6 uses the pre-reserved CP-110. `CHECKPOINTS.md` now carries all seven GOD-TIER gate rows with observed markers.
+- Gates: `AUDIT_ANDROID_SELF_TEST PASS`, `[PERF] RESULT PASS failures=0` (median 46821 µs), `ci_gate.sh` gate ok on the perf log. No APK/binary built or committed.
+
 ## Session 37 — 2026-11-29 — GOD-TIER P5 8-dir sheets, hostage 3D and FoF gizmo (CP-114)
 - Integrated the concurrently prepared P5 work after audit: `tools/generate_8dir_sheets.py` now emits six 512x64/8-frame RGBA sheets with matching import metadata, `WorldView3D` syncs hostage `Sprite3D` actors (key `10000 + id`, hidden when extracted) and fires a 0.18 s amber `OmniLight3D` breach flash, and `FofConeGizmo` snaps touch drags to 15° and writes the `fof` node order.
 - Wired the missing `PlanningRoot` pieces: gizmo mount/z-order/signal binding with show-hide driven by node selection, plus a compact 2D/2.5D toggle on the bottom action bar so the 720px top bar layout logged in CP-112 stays untouched. Added the P5 CI step (generator + `verify_assets.py --game` + harness).
