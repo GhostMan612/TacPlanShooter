@@ -56,7 +56,7 @@ func update_threats(world: SimWorld, segs_override: Array = []) -> void:
 			var tcell: Vector2i = GridUtil.cell_of(target.pos)
 			if influence.is_smoked(tcell) or influence.is_smoked(GridUtil.cell_of(observer.pos)):
 				continue
-			if blackboard.cone_visible(observer.pos, target.pos, observer.facing_deg, true, segs):
+			if blackboard.cone_visible_for_ai(id, observer.pos, target.pos, observer.facing_deg, true, segs):
 				var prev_target: int = blackboard.target_of(id)
 				blackboard.set_threat(id, target.id, target.pos)
 				blackboard.set_alert(id, int(ThreatBlackboard.Alert.COMBAT))
@@ -138,18 +138,40 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 		var ev_cell: Vector2i = ev["cell"]
 		var kind: StringName = StringName(String(ev.get("kind", "")))
 		var ev_pos := Vector2(float(ev_cell.x) + 0.5, float(ev_cell.y) + 0.5)
+		var base_range := 0.0
+		if kind == &"door_breach":
+			base_range = 14.0
+		elif kind == &"gunshot_unsuppressed":
+			base_range = 12.0
+		elif kind == &"sprint":
+			base_range = 8.0
+		if base_range <= 0.0:
+			continue
+		var listeners: Array = []
 		for id in ids:
 			var actor: SimOperative = world.enemy_actors.get(id)
 			if actor == null or not actor.is_alive():
 				continue
+			var mult: float = ThreatBlackboard.hearing_multiplier_for_alert(blackboard.alert_of(id))
+			var dist: float = actor.pos.distance_to(ev_pos)
+			if dist <= base_range * mult:
+				listeners.append({"id": int(id), "dist": dist})
+		listeners.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var da: float = float(a["dist"])
+			var db: float = float(b["dist"])
+			if not is_equal_approx(da, db):
+				return da < db
+			return int(a["id"]) < int(b["id"])
+		)
+		var limit: int = mini(listeners.size(), ThreatBlackboard.MAX_CONCURRENT_SOUND_SEEKERS)
+		for li in range(limit):
+			var id: int = int(listeners[li]["id"])
 			var brain: EnemyAi = enemies[id]
 			if kind == &"door_breach":
-				if actor.pos.distance_to(ev_pos) <= 14.0:
-					brain.heard_breach_cell = ev_cell
-					blackboard.escalate(id)
+				brain.heard_breach_cell = ev_cell
+				blackboard.escalate(id)
 			elif kind == &"gunshot_unsuppressed":
-				var dist: float = actor.pos.distance_to(ev_pos)
-				if dist <= 12.0 and not blackboard.has_threat(id):
+				if not blackboard.has_threat(id):
 					var is_enemy_shot := false
 					for op in world.operatives:
 						if op.is_alive() and GridUtil.cell_of(op.pos) == ev_cell:
@@ -158,7 +180,21 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 							break
 					if not is_enemy_shot:
 						blackboard.escalate(id)
+			elif kind == &"sprint":
+				blackboard.escalate(id)
 	last_acoustic_idx = count
+
+
+static func has_nearby_ally(world: SimWorld, actor: SimOperative, radius_cells: float = 4.0) -> bool:
+	if world == null or actor == null:
+		return false
+	for other in world.enemy_actors.values():
+		var a: SimOperative = other
+		if a == null or a.id == actor.id or not a.is_alive():
+			continue
+		if a.faction_id == actor.faction_id and a.floor_idx == actor.floor_idx and a.pos.distance_to(actor.pos) <= radius_cells:
+			return true
+	return false
 
 
 func _refresh_influence_danger(world: SimWorld, segs: Array) -> void:
@@ -243,7 +279,7 @@ func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_supp
 		var t_id: int = blackboard.target_of(actor.id)
 		for op in world.operatives:
 			if op.id == t_id and op.is_alive():
-				target_vis = blackboard.cone_visible(actor.pos, op.pos, actor.facing_deg, true, segs)
+				target_vis = blackboard.cone_visible_for_ai(actor.id, actor.pos, op.pos, actor.facing_deg, true, segs)
 				break
 	var fmap := world.map_on_floor(actor.floor_idx)
 	var in_cover := false

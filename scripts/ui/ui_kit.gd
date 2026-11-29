@@ -84,3 +84,29 @@ static func spacer(height_px: int) -> Control:
 
 static func is_back_event(event: InputEvent) -> bool:
 	return event.is_action_pressed("ui_cancel")
+
+
+static func classify_axis_swipe(delta: Vector2, deadzone_px: float = 8.0) -> Vector2i:
+	if absf(delta.x) <= deadzone_px and absf(delta.y) <= deadzone_px:
+		return Vector2i.ZERO
+	if absf(delta.x) >= absf(delta.y):
+		return Vector2i(1 if delta.x > 0.0 else -1, 0)
+	return Vector2i(0, 1 if delta.y > 0.0 else -1)
+
+
+static func safe_area_margins(viewport_size: Vector2) -> Dictionary:
+	var zero := {"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0}
+	if DisplayServer.get_name() == "headless":
+		return zero
+	var win_sz: Vector2i = DisplayServer.window_get_size()
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	if win_sz.x <= 0 or win_sz.y <= 0 or safe.size.x <= 0 or safe.size.y <= 0:
+		return zero
+	var sx: float = viewport_size.x / float(win_sz.x)
+	var sy: float = viewport_size.y / float(win_sz.y)
+	return {
+		"top": clampf(float(safe.position.y) * sy, 0.0, 64.0),
+		"bottom": clampf(float(win_sz.y - (safe.position.y + safe.size.y)) * sy, 0.0, 64.0),
+		"left": clampf(float(safe.position.x) * sx, 0.0, 64.0),
+		"right": clampf(float(win_sz.x - (safe.position.x + safe.size.x)) * sx, 0.0, 64.0),
+	}

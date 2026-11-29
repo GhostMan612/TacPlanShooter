@@ -129,7 +129,9 @@ func _refresh_tab() -> void:
 	if body_box == null:
 		return
 	for child in body_box.get_children():
-		body_box.remove_child(child)
+		if child is CanvasItem:
+			(child as CanvasItem).visible = false
+		child.name = "Retiring_" + str(child.get_instance_id())
 		child.queue_free()
 	match active_tab:
 		0:
@@ -214,7 +216,7 @@ func toggle_operative(idx: int) -> bool:
 
 func _toggle_operative(idx: int) -> void:
 	toggle_operative(idx)
-	_refresh_tab()
+	_refresh_tab.call_deferred()
 
 
 func _populate_kit() -> void:
@@ -256,7 +258,7 @@ func _cycle_kit(op_idx: int, field: String, options: Array[Dictionary], allow_lo
 			kc[field] = cand
 			break
 	kit_choices[op_idx] = kc
-	_refresh_tab()
+	_refresh_tab.call_deferred()
 
 
 func _populate_squad() -> void:
@@ -280,7 +282,7 @@ func _cycle_squad(op_idx: int) -> void:
 	var i := SquadConfig.SQUADS.find(cur)
 	var next_sq := SquadConfig.SQUADS[(i + 1) % SquadConfig.SQUADS.size()]
 	squad_choices[op_idx] = String(next_sq)
-	_refresh_tab()
+	_refresh_tab.call_deferred()
 
 
 func build_loadout() -> Array[Dictionary]:

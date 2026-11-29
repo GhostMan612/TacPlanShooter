@@ -200,7 +200,7 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 	var dist := shooter.pos.distance_to(target.pos)
 	if world.ai.enemies.has(shooter.id):
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
-	var acc := accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0)
+	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
 	var hit := world.rng.randf() < acc
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
 	world.ballistics.apply_suppression(target.id, maxi(world.ballistics.suppressed_ticks(target.id), SUPPRESS_TICKS))

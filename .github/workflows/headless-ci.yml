@@ -98,6 +98,11 @@ jobs:
         run: |
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/aaa_ai_harness.gd 2>&1 | tee aaa_ai.log || true
           bash tools/ci_gate.sh aaa_ai.log "[AAA_AI] RESULT PASS"
+      - name: REA patterns harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_patterns_test.gd 2>&1 | tee rea_patterns.log || true
+          bash tools/ci_gate.sh rea_patterns.log "[REA_PATTERNS] RESULT PASS"
       - name: Meta progression harness
         if: ${{ !cancelled() }}
         run: |

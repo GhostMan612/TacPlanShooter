@@ -7,6 +7,7 @@ extends CanvasLayer
 
 
 signal completed
+signal tutorial_closed
 
 const STEPS: Array[String] = [
 	"Hold/tap R1 and draw or tap a route toward the entry door.",
@@ -63,7 +64,8 @@ func _build() -> void:
 	sb.set_border_width_all(2)
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_panel.position = Vector2(12.0, 76.0)
+	_panel.position = Vector2(12.0, 70.0)
+	_panel.custom_minimum_size = Vector2(maxf(320.0, get_viewport().size.x - 24.0), 42.0)
 	_label = Label.new()
 	_label.name = "TutorialText"
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -75,7 +77,8 @@ func _build() -> void:
 	skip.custom_minimum_size = Vector2(64.0, 44.0)
 	skip.pressed.connect(skip_tutorial)
 	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	skip.position = Vector2(-72.0, 76.0)
+	skip.position = Vector2(-72.0, 70.0)
+	skip.custom_minimum_size = Vector2(64.0, 42.0)
 	add_child(skip)
 	add_child(_panel)
 
@@ -121,7 +124,11 @@ func _finish() -> void:
 	_save_settings()
 	if _panel != null:
 		_panel.visible = false
+	var skip := get_node_or_null("TutorialSkip")
+	if skip != null:
+		skip.visible = false
 	completed.emit()
+	tutorial_closed.emit()
 
 
 func skip_tutorial() -> void:

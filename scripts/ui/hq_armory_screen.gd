@@ -87,7 +87,9 @@ func _ready() -> void:
 
 func _rebuild_ui() -> void:
 	for child in get_children():
-		remove_child(child)
+		if child is CanvasItem:
+			(child as CanvasItem).visible = false
+		child.name = "Retiring_" + str(child.get_instance_id())
 		child.queue_free()
 	var tm := ThemeManager.apply_saved()
 	settings = ThemeManager.load_settings()
@@ -102,7 +104,7 @@ func _rebuild_ui() -> void:
 	col.add_child(UiKit.caption("Earn RP by completing Campaign operations, then unlock gear below for Mission Prep.", pal))
 	col.add_child(UiKit.heading("ROSTER", pal, 44))
 	for p in roster:
-		col.add_child(_roster_card(p, pal))
+		col.add_child(_roster_card(p, pal, rp))
 	col.add_child(UiKit.heading("ARMORY", pal, 44))
 	col.add_child(UiKit.caption("PvP standardized loadout budget: %d points." % armory.STANDARDIZED_LOADOUT_POINTS, pal))
 	_add_category(col, pal, "WEAPONS", armory.WEAPONS, rp)
@@ -113,7 +115,7 @@ func _rebuild_ui() -> void:
 	_add_category(col, pal, "VEHICLES", armory.VEHICLES, rp)
 
 
-func _roster_card(p: UnitProfile, pal: Dictionary) -> PanelContainer:
+func _roster_card(p: UnitProfile, pal: Dictionary, available_rp: int = 0) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new()
@@ -127,7 +129,45 @@ func _roster_card(p: UnitProfile, pal: Dictionary) -> PanelContainer:
 	detail.text = "%s  ·  XP %d  ·  %d ribbon%s" % [role_name(p.role), p.xp, p.mission_ribbons.size(), "" if p.mission_ribbons.size() == 1 else "s"]
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(detail)
+	var train_row := HBoxContainer.new()
+	train_row.add_theme_constant_override("separation", 6)
+	train_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var short_labels := {
+		&"firearms": "AIM",
+		&"demolitions": "DEMO",
+		&"stealth": "STLTH",
+		&"leadership": "LEAD",
+	}
+	for stat in UnitProfile.TRAINABLE_STATS:
+		var tier: int = p.stat_tier(stat)
+		var cost: int = p.next_training_cost(stat)
+		var lbl: String = String(short_labels.get(stat, "STAT"))
+		var b_text := "%s T%d MAX" % [lbl, tier] if cost < 0 else "%s T%d (%d)" % [lbl, tier, cost]
+		var tb := UiKit.button(b_text, _on_train_pressed.bind(p, stat), settings)
+		tb.name = "Train_%d_%s" % [p.operative_id, String(stat)]
+		tb.custom_minimum_size = Vector2(0, 46)
+		tb.add_theme_font_size_override("font_size", 16)
+		tb.clip_text = true
+		tb.disabled = cost < 0 or available_rp < cost
+		train_row.add_child(tb)
+	box.add_child(train_row)
 	return card
+
+
+func _on_train_pressed(p: UnitProfile, stat: StringName) -> void:
+	if progression == null or p == null:
+		return
+	if progression.train_operative_stat(p.operative_id, p.codename, p.role, stat):
+		for sp in progression.profiles:
+			var up := sp as UnitProfile
+			if up != null and up.operative_id == p.operative_id:
+				p.training_tiers = up.training_tiers.duplicate()
+				break
+		progression.save_to_disk()
+		var ta := get_node_or_null("/root/TacticalAudio")
+		if ta != null:
+			ta.play_blip(&"")
+		_rebuild_ui.call_deferred()
 
 
 func _add_category(col: VBoxContainer, pal: Dictionary, title: String, items: Array[StringName], available_rp: int) -> void:
@@ -152,7 +192,7 @@ func _add_category(col: VBoxContainer, pal: Dictionary, title: String, items: Ar
 			var b := UiKit.button("UNLOCK %s  (%d RP)" % [item_label(item), cost], _on_unlock_pressed.bind(item, cost), settings)
 			b.name = "Unlock_" + String(item)
 			b.custom_minimum_size = Vector2(0, 56)
-			b.add_theme_font_size_override("font_size", 20)
+			b.add_theme_font_size_override("font_size", 24)
 			b.clip_text = true
 			b.disabled = available_rp < cost
 			list.add_child(b)
@@ -168,7 +208,7 @@ func _on_unlock_pressed(item: StringName, cost: int) -> void:
 		var ta := get_node_or_null("/root/TacticalAudio")
 		if ta != null:
 			ta.play_blip(&"")
-		_rebuild_ui()
+		_rebuild_ui.call_deferred()
 
 
 func _go_back() -> void:

@@ -169,7 +169,7 @@ func mount_hud() -> void:
 	var rose := CompassRose.new()
 	rose.name = "CompassRose"
 	rose.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	rose.position = Vector2(16.0, 84.0)
+	rose.position = Vector2(16.0, 118.0)
 	rose.size = Vector2(44.0, 44.0)
 	_hud.add_child(rose)
 

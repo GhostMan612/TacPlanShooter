@@ -158,6 +158,10 @@ func _inspect_editor(ed: MapEditorScreen) -> void:
 
 
 func _inspect_planning(pr: PlanningRoot) -> void:
+	if pr.tutorial != null:
+		_check(not pr.tutorial.active or pr._status_label == null or not pr._status_label.visible, "status label hidden while tutorial visible")
+		if pr.tutorial.active:
+			_check(pr.tutorial._panel == null or pr.tutorial._panel.position.y >= 70.0, "tutorial strip below top bar")
 	_check(pr.renderer != null and pr.renderer.enable_hd_tiles(), "HD atlas tileset loaded and rendered")
 	_check(pr.prop_layer != null and pr.renderer != null and pr.prop_layer.z_index > pr.renderer.z_index, "prop layer draws above floor")
 	var bound_sprites := 0

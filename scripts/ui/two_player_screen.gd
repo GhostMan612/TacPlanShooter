@@ -45,8 +45,54 @@ func selected_mode_key() -> String:
 	return String(MODES[mode_index]["key"])
 
 
+func available_map_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p in CampaignScreen.MISSION_PATHS:
+		var info := CampaignScreen.describe(p)
+		out.append({
+			"kind": "builtin",
+			"path": p,
+			"label": "%s  %s  (%dF)" % [String(info["code"]), String(info["title"]).to_upper(), int(info["floors"])],
+		})
+	for cp in CustomMapIo.list_custom_maps():
+		var file_name := String(cp).get_file().get_basename().replace("_", " ").to_upper()
+		out.append({
+			"kind": "custom",
+			"path": cp,
+			"label": "CUSTOM  %s" % file_name,
+		})
+	out.append({
+		"kind": "procedural",
+		"path": "",
+		"label": "PROCEDURAL SKIRMISH (SEED 2026)",
+	})
+	return out
+
+
+func selected_map_entry() -> Dictionary:
+	var entries := available_map_entries()
+	if entries.is_empty():
+		return {"kind": "builtin", "path": CampaignScreen.MISSION_PATHS[0], "label": "OP-01"}
+	return entries[map_index % entries.size()]
+
+
 func selected_map_path() -> String:
-	return CampaignScreen.MISSION_PATHS[map_index % CampaignScreen.MISSION_PATHS.size()]
+	var entry := selected_map_entry()
+	var p := String(entry.get("path", ""))
+	if not p.is_empty():
+		return p
+	return CampaignScreen.MISSION_PATHS[0]
+
+
+func _prepare_selected_map_param() -> String:
+	var entry := selected_map_entry()
+	if String(entry.get("kind", "")) == "procedural":
+		var gen := ProceduralMapGenerator.generate(2026, 20, 14, 5)
+		var j := JSON.stringify(gen.to_dict())
+		ScreenRouter.set_param("map_json", j)
+		return j
+	ScreenRouter.clear_param("map_json")
+	return ""
 
 
 func _ready() -> void:
@@ -122,11 +168,16 @@ func _process(_delta: float) -> void:
 		var pkt: Dictionary = session.received_packets.pop_front()
 		if String(pkt.get("kind", "")) == "match_start":
 			var m_path := String(pkt.get("map_path", selected_map_path()))
+			var m_json := String(pkt.get("map_json", ""))
 			var m_mode := String(pkt.get("mode", selected_mode_key()))
 			var m_seed := int(pkt.get("seed", 2026))
 			var target_ip := host_ip_input.text.strip_edges() if host_ip_input != null else "127.0.0.1"
 			session.close_session()
 			ScreenRouter.clear_param("mission_loadout")
+			if not m_json.is_empty():
+				ScreenRouter.set_param("map_json", m_json)
+			else:
+				ScreenRouter.clear_param("map_json")
 			ScreenRouter.set_param("map_path", m_path)
 			ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.TWO_PLAYER))
 			ScreenRouter.set_param("two_player_config", {
@@ -146,7 +197,11 @@ func _cycle_mode() -> void:
 
 
 func _cycle_map() -> void:
-	map_index = (map_index + 1) % CampaignScreen.MISSION_PATHS.size()
+	var entries := available_map_entries()
+	if entries.is_empty():
+		map_index = 0
+	else:
+		map_index = (map_index + 1) % entries.size()
 	_refresh_labels()
 
 
@@ -157,14 +212,15 @@ func _refresh_labels() -> void:
 	if mode_caption != null:
 		mode_caption.text = String(m["desc"])
 	if map_button != null:
-		var info := CampaignScreen.describe(selected_map_path())
-		map_button.text = "MAP: %s  %s  (%dF)" % [String(info["code"]), String(info["title"]).to_upper(), int(info["floors"])]
+		var entry := selected_map_entry()
+		map_button.text = "MAP: " + String(entry.get("label", "OP-01"))
 
 
 func start_pass_and_play() -> void:
 	if session != null:
 		session.close_session()
 	ScreenRouter.clear_param("mission_loadout")
+	_prepare_selected_map_param()
 	ScreenRouter.set_param("map_path", selected_map_path())
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.TWO_PLAYER))
 	ScreenRouter.set_param("two_player_config", {
@@ -211,11 +267,13 @@ func join_lan_host() -> void:
 func launch_lan_match() -> void:
 	var role := _lan_role if _lan_role != "" else "host"
 	var addr := host_ip_input.text.strip_edges() if host_ip_input != null else "127.0.0.1"
+	var inline_json := _prepare_selected_map_param()
 	if session != null:
 		if role == "host":
 			session.send_packet({
 				"kind": "match_start",
 				"map_path": selected_map_path(),
+				"map_json": inline_json,
 				"mode": selected_mode_key(),
 				"seed": 2026,
 			})

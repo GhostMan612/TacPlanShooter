@@ -11,6 +11,7 @@ enum Phase { PLANNING, EXECUTION }
 
 var phase: Phase = Phase.PLANNING
 var tick: int = 0
+var hitstop_ticks: int = 0
 
 
 func _ready() -> void:
@@ -19,7 +20,19 @@ func _ready() -> void:
 
 func _physics_process(_delta: float) -> void:
 	if phase == Phase.EXECUTION:
+		if hitstop_ticks > 0:
+			hitstop_ticks -= 1
+			return
 		advance_tick()
+
+
+func trigger_hitstop(ticks: int) -> void:
+	if ticks > 0:
+		hitstop_ticks = maxi(hitstop_ticks, ticks)
+
+
+func is_hitstopped() -> bool:
+	return hitstop_ticks > 0
 
 
 func start_execution() -> void:
@@ -33,6 +46,7 @@ func start_execution() -> void:
 func reset_to_planning() -> void:
 	phase = Phase.PLANNING
 	tick = 0
+	hitstop_ticks = 0
 	_apply_fps_cap()
 	EventBus.phase_changed.emit(phase)
 

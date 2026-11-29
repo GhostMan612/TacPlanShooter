@@ -10,6 +10,7 @@ const FOCAL_ANGLE := 35.0
 const PERIPHERAL_ANGLE := 75.0
 const FOCAL_MAX_RANGE := 100.0
 const PERIPHERAL_RANGE_MULT := 0.6
+const MAX_CONCURRENT_SOUND_SEEKERS := 5
 
 
 enum Alert { UNAWARE, ALERTED, COMBAT }
@@ -67,13 +68,49 @@ func hearing_attenuation(walls: int) -> float:
 	return -0.35 * float(walls)
 
 
+func alert_of(ai_id: int) -> int:
+	return int(alerts.get(ai_id, int(Alert.UNAWARE)))
+
+
+static func vision_half_angle_for_alert(alert_state: int, focal: bool) -> float:
+	if alert_state >= int(Alert.COMBAT):
+		return 60.0 if focal else 95.0
+	if alert_state == int(Alert.ALERTED):
+		return 48.0 if focal else 85.0
+	return FOCAL_ANGLE if focal else PERIPHERAL_ANGLE
+
+
+static func hearing_multiplier_for_alert(alert_state: int) -> float:
+	if alert_state >= int(Alert.COMBAT):
+		return 1.33
+	if alert_state == int(Alert.ALERTED):
+		return 1.17
+	return 1.0
+
+
+static func flash_stun_ticks_for_alert(alert_state: int) -> int:
+	if alert_state >= int(Alert.COMBAT):
+		return 60
+	if alert_state == int(Alert.ALERTED):
+		return 90
+	return 150
+
+
+func cone_visible_for_ai(ai_id: int, observer: Vector2, target: Vector2, facing_deg: float, focal: bool, segs: Array) -> bool:
+	return _cone_visible_with_limit(observer, target, facing_deg, focal, vision_half_angle_for_alert(alert_of(ai_id), focal), segs)
+
+
 func cone_visible(observer: Vector2, target: Vector2, facing_deg: float, focal: bool, segs: Array) -> bool:
+	var limit := FOCAL_ANGLE if focal else PERIPHERAL_ANGLE
+	return _cone_visible_with_limit(observer, target, facing_deg, focal, limit, segs)
+
+
+func _cone_visible_with_limit(observer: Vector2, target: Vector2, facing_deg: float, focal: bool, limit: float, segs: Array) -> bool:
 	var d := target - observer
 	if d.length_squared() < 0.0001:
 		return true
 	var dist := d.length()
 	var rel := wrapf(atan2(d.y, d.x) - facing_deg * PI / 180.0, -PI, PI)
-	var limit := FOCAL_ANGLE if focal else PERIPHERAL_ANGLE
 	if abs(rel) > limit * PI / 180.0:
 		return false
 	if focal and dist > FOCAL_MAX_RANGE:

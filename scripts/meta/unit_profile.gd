@@ -8,6 +8,10 @@ extends RefCounted
 
 enum Role { SQUAD_LEADER, POINTMAN, BREACHER, SHIELD_HEAVY, TECH_DRONE_OPERATOR, MARKSMAN_OVERWATCH, MEDIC_RESCUE }
 
+const TRAINABLE_STATS: Array[StringName] = [&"firearms", &"demolitions", &"stealth", &"leadership"]
+const MAX_TRAINING_TIER: int = 3
+const TRAINING_COSTS: Array[int] = [20, 35, 55]
+
 
 var operative_id := -1
 var codename := &""
@@ -15,6 +19,7 @@ var xp := 0
 var role := int(Role.POINTMAN)
 var mission_ribbons: Array[StringName] = []
 var equipped: Array[StringName] = []
+var training_tiers: Dictionary = {}
 
 
 func assign_role(role: int) -> void:
@@ -37,6 +42,23 @@ func loadout_points() -> int:
 	return equipped.size()
 
 
+func stat_tier(stat: StringName) -> int:
+	return clampi(int(training_tiers.get(stat, 0)), 0, MAX_TRAINING_TIER)
+
+
+func next_training_cost(stat: StringName) -> int:
+	if not TRAINABLE_STATS.has(stat):
+		return -1
+	var tier := stat_tier(stat)
+	if tier >= MAX_TRAINING_TIER:
+		return -1
+	return int(TRAINING_COSTS[tier])
+
+
+func effective_stat(stat: StringName, base_val: int = 60) -> int:
+	return clampi(base_val + stat_tier(stat) * 10, 0, 100)
+
+
 func to_dict() -> Dictionary:
 	var ribs := []
 	for r in mission_ribbons:
@@ -44,7 +66,7 @@ func to_dict() -> Dictionary:
 	var eq := []
 	for e in equipped:
 		eq.append(String(e))
-	return {
+	var out := {
 		"operative_id": operative_id,
 		"codename": String(codename),
 		"xp": xp,
@@ -52,6 +74,14 @@ func to_dict() -> Dictionary:
 		"mission_ribbons": ribs,
 		"equipped": eq,
 	}
+	if not training_tiers.is_empty():
+		var tt := {}
+		var keys: Array = training_tiers.keys()
+		keys.sort()
+		for k in keys:
+			tt[String(k)] = int(training_tiers[k])
+		out["training_tiers"] = tt
+	return out
 
 
 static func from_dict(d: Dictionary) -> UnitProfile:
@@ -64,4 +94,9 @@ static func from_dict(d: Dictionary) -> UnitProfile:
 		p.mission_ribbons.append(StringName(String(r)))
 	for e in d.get("equipped", []):
 		p.equipped.append(StringName(String(e)))
+	var tt_raw: Variant = d.get("training_tiers", {})
+	if typeof(tt_raw) == TYPE_DICTIONARY:
+		var tt_dict: Dictionary = tt_raw
+		for k in tt_dict.keys():
+			p.training_tiers[StringName(String(k))] = clampi(int(tt_dict[k]), 0, MAX_TRAINING_TIER)
 	return p

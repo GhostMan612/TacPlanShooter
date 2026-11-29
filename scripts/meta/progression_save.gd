@@ -68,6 +68,30 @@ func unlock_item(item: StringName, cost_rp: int) -> bool:
 	return true
 
 
+func train_operative_stat(op_id: int, codename: StringName, role: int, stat: StringName) -> bool:
+	var target: UnitProfile = null
+	for sp in profiles:
+		var up := sp as UnitProfile
+		if up != null and up.operative_id == op_id:
+			target = up
+			break
+	if target == null:
+		target = UnitProfile.new()
+		target.operative_id = op_id
+		target.codename = codename
+		target.assign_role(role)
+		profiles.append(target)
+	var cost: int = target.next_training_cost(stat)
+	if cost < 0:
+		return false
+	var rp: int = int(campaign_state.get("total_rp", 0))
+	if rp < cost:
+		return false
+	campaign_state["total_rp"] = rp - cost
+	target.training_tiers[stat] = target.stat_tier(stat) + 1
+	return true
+
+
 func save_to_disk() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:

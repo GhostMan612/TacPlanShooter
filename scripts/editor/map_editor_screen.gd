@@ -145,6 +145,18 @@ func _build_ui() -> void:
 		b.name = "Action_" + tool_name(t)
 		tool_buttons[t] = b
 		action_grid.add_child(b)
+	var extra_row := HBoxContainer.new()
+	extra_row.add_theme_constant_override("separation", 6)
+	root.add_child(extra_row)
+	var gen_btn := UiKit.button("GEN", _on_generate_pressed, settings)
+	gen_btn.name = "Action_GEN"
+	extra_row.add_child(gen_btn)
+	var copy_btn := UiKit.button("COPY", _on_copy_share_pressed, settings)
+	copy_btn.name = "Action_COPY"
+	extra_row.add_child(copy_btn)
+	var paste_btn := UiKit.button("PASTE", _on_paste_share_pressed, settings)
+	paste_btn.name = "Action_PASTE"
+	extra_row.add_child(paste_btn)
 
 
 func _rebind_map() -> void:
@@ -325,6 +337,58 @@ func _import_text(text: String) -> bool:
 	_rebind_map()
 	_set_tool(MapEditorState.Tool.WALL)
 	_set_status("IMPORTED: " + EXPORT_PATH)
+	return true
+
+
+func _on_generate_pressed() -> void:
+	generate_procedural()
+
+
+func _on_copy_share_pressed() -> void:
+	copy_share_code()
+
+
+func _on_paste_share_pressed() -> void:
+	paste_share_code()
+
+
+func generate_procedural(seed_id: int = -1) -> void:
+	var chosen := seed_id if seed_id >= 0 else (int(Time.get_ticks_usec()) & 0x7FFFFFFF)
+	var st := MapEditorState.new()
+	st.map = ProceduralMapGenerator.generate(chosen, 20, 14, 5)
+	state = st
+	_stroke.clear()
+	_rebind_map()
+	_set_tool(MapEditorState.Tool.WALL)
+	_set_status("GENERATED COMPOUND (SEED %d)" % chosen)
+
+
+func copy_share_code() -> String:
+	var code := CustomMapIo.encode_share_code(state.map)
+	if code.is_empty():
+		_set_status("COPY SHARE FAILED")
+		return ""
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.clipboard_set(code)
+	_set_status("COPIED SHARE CODE (%d chars)" % code.length())
+	return code
+
+
+func paste_share_code(code_override: String = "") -> bool:
+	var raw := code_override
+	if raw.is_empty() and DisplayServer.get_name() != "headless":
+		raw = DisplayServer.clipboard_get()
+	var decoded := CustomMapIo.decode_share_code(raw)
+	if decoded == null:
+		_set_status("PASTE FAILED: invalid TPS1 share code")
+		return false
+	var st := MapEditorState.new()
+	st.map = decoded
+	state = st
+	_stroke.clear()
+	_rebind_map()
+	_set_tool(MapEditorState.Tool.WALL)
+	_set_status("IMPORTED SHARE CODE (%dx%d)" % [decoded.width_cells, decoded.height_cells])
 	return true
 
 

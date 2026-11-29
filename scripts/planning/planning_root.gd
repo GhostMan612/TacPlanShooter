@@ -70,6 +70,7 @@ var _hud: HBoxContainer = null
 var _menu_button: Button = null
 var _mode_button: Button = null
 var _floor_button: Button = null
+var _auto_button: Button = null
 var _execute_button: Button = null
 var _alpha_button: Button = null
 var _bravo_button: Button = null
@@ -171,6 +172,7 @@ func _ready() -> void:
 	view3d.visible = false
 	view3d.set_fog(fog)
 	tutorial = TutorialOverlay.new()
+	tutorial.tutorial_closed.connect(_on_tutorial_closed)
 	add_child(tutorial)
 	if tutorial.active and _status_label != null:
 		_status_label.visible = false
@@ -403,6 +405,11 @@ func _setup_hud() -> void:
 	_floor_button.add_theme_font_size_override("font_size", 24)
 	_floor_button.visible = map.floor_count > 1
 	_hud_canvas.add_child(_floor_button)
+	_auto_button = UiKit.button("AUTO", _on_auto_pressed, settings)
+	_auto_button.name = "AutoPlanButton"
+	_auto_button.size_flags_horizontal = Control.SIZE_FILL
+	_auto_button.add_theme_font_size_override("font_size", 24)
+	_hud_canvas.add_child(_auto_button)
 	_view_bar = null
 	_hud = HBoxContainer.new()
 	_hud.name = "ActionBar"
@@ -445,7 +452,7 @@ func _setup_hud() -> void:
 	squad_hud.refresh(world)
 	if squad_hud._cp_label != null:
 		squad_hud._cp_label.visible = false
-	for c in [_menu_button, _mode_button, _floor_button, _hud, squad_hud, _status_label, _node_menu]:
+	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _hud, squad_hud, _status_label, _node_menu]:
 		if c != null:
 			(c as Control).theme = _tm.applied_theme
 	_configure_tokens(_tm.palette())
@@ -456,9 +463,13 @@ func _place_hud() -> void:
 	if _hud == null:
 		return
 	var vp: Vector2 = get_viewport_rect().size
+	var safe := UiKit.safe_area_margins(vp)
+	var top_inset := float(safe.get("top", 0.0))
+	var bottom_inset := float(safe.get("bottom", 0.0))
 	var margin := 8.0
 	var top_h := 56.0
-	var dock_h := 176.0
+	var top_y := 6.0 + top_inset
+	var dock_h := 176.0 + bottom_inset
 	var row_w := vp.x - margin * 2.0
 	_hud.position = Vector2(margin, vp.y - dock_h + 8.0)
 	_hud.size = Vector2(row_w, 64.0)
@@ -468,15 +479,19 @@ func _place_hud() -> void:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.clip_text = false
 	if _menu_button != null:
-		_menu_button.position = Vector2(margin, 6.0)
+		_menu_button.position = Vector2(margin, top_y)
 		_menu_button.size = Vector2(150.0, top_h)
 	if _mode_button != null:
-		_mode_button.position = Vector2(margin + 158.0, 6.0)
+		_mode_button.position = Vector2(margin + 158.0, top_y)
 		_mode_button.size = Vector2(150.0, top_h)
 	if _floor_button != null and _floor_button.visible:
-		_floor_button.position = Vector2(margin + 316.0, 6.0)
+		_floor_button.position = Vector2(margin + 316.0, top_y)
 		_floor_button.size = Vector2(130.0, top_h)
-	for b in [_menu_button, _mode_button, _floor_button]:
+	if _auto_button != null:
+		var auto_x := margin + 452.0 if (_floor_button != null and _floor_button.visible) else margin + 316.0
+		_auto_button.position = Vector2(auto_x, top_y)
+		_auto_button.size = Vector2(128.0, top_h)
+	for b in [_menu_button, _mode_button, _floor_button, _auto_button]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 15)
 	if _cpu_label == null:
@@ -486,15 +501,15 @@ func _place_hud() -> void:
 		_cpu_label.add_theme_font_size_override("font_size", 16)
 		_hud_canvas.add_child(_cpu_label)
 	_cpu_label.text = "CP %d/%d" % [world.tapin_points if world != null else 0, SimConstants.TAPIN_COMMAND_POINTS_MAX]
-	_cpu_label.position = Vector2(vp.x - 116.0, 10.0)
+	_cpu_label.position = Vector2(vp.x - 116.0, top_y + 4.0)
 	if _status_label != null:
-		_status_label.position = Vector2(margin, 70.0)
+		_status_label.position = Vector2(margin, 70.0 + top_inset)
 		_status_label.size = Vector2(row_w, 32.0)
 		_status_label.visible = tutorial == null or not tutorial.active
 	if squad_hud != null:
 		squad_hud.place(Rect2(Vector2(margin, vp.y - dock_h - SquadHud.HEIGHT_PX - 4.0), Vector2(row_w, SquadHud.HEIGHT_PX)))
 	if _node_menu != null:
-		_node_menu.position = Vector2(margin, 108.0)
+		_node_menu.position = Vector2(margin, 108.0 + top_inset)
 		_node_menu.size = Vector2(row_w, 0.0)
 
 
@@ -749,6 +764,49 @@ func _select_go_code(code: StringName) -> void:
 		_compile_route(_selected_op)
 		_rebuild_world()
 		_show_selected_node()
+
+
+func _on_auto_pressed() -> void:
+	apply_auto_plan()
+
+
+func apply_auto_plan() -> int:
+	if world == null or map == null or SimClock.phase != SimClock.Phase.PLANNING or _result_view != null:
+		return 0
+	var allowed := _turn_ops(_pass_play_stage if _is_pass_play() else (0 if local_faction_id == 0 else 1))
+	var fmap := world.map_on_floor(0)
+	var generated := AutoPlanner.build_default_plan(fmap, spawn_cells, allowed)
+	if generated.is_empty():
+		_set_status("AUTO-PLAN: no valid objective route found.")
+		return 0
+	var count := 0
+	for k in generated.keys():
+		var op_id := int(k)
+		var entry: Dictionary = generated[k]
+		var cells: Array[Vector2i] = []
+		for c in entry.get("cells", []):
+			cells.append(c as Vector2i)
+		_route_waits[op_id] = (entry.get("waits", {}) as Dictionary).duplicate()
+		_route_orders[op_id] = (entry.get("orders", {}) as Dictionary).duplicate(true)
+		_invalid_routes.erase(op_id)
+		if map.floor_count > 1:
+			_floor_segments[op_id] = [{
+				"floor": 0,
+				"start": spawn_cells[op_id],
+				"cells": cells,
+				"stair_to_floor": -1,
+				"stair_to_cell": Vector2i.ZERO,
+			}]
+		else:
+			_floor_segments.erase(op_id)
+			route_cells[op_id] = cells
+		_compile_route(op_id)
+		count += 1
+	_rebuild_world()
+	_refresh_floor_visuals()
+	_set_phase_controls(false)
+	_set_status("AUTO-PLAN: %d route%s staged (ALPHA breach sync)." % [count, "" if count == 1 else "s"])
+	return count
 
 
 func _on_alpha_pressed() -> void:
@@ -1285,6 +1343,8 @@ func _set_phase_controls(executing: bool) -> void:
 			_mode_button.text = "TAP" if controller.tap_to_cell_mode else "DRAW"
 	if _floor_button != null:
 		_floor_button.visible = (map != null and map.floor_count > 1) and not result_visible
+	if _auto_button != null:
+		_auto_button.visible = not executing and not result_visible
 	if _view_bar != null:
 		_view_bar.visible = not result_visible
 	var code_buttons := [_alpha_button, _bravo_button, _charlie_button, _delta_button]
@@ -1298,6 +1358,11 @@ func _set_phase_controls(executing: bool) -> void:
 	if controller != null:
 		controller.routing_enabled = not executing and not result_visible
 	_refresh_node_menu()
+
+
+func _on_tutorial_closed() -> void:
+	if _status_label != null:
+		_status_label.visible = true
 
 
 func _set_status(msg: String) -> void:

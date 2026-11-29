@@ -5,6 +5,17 @@
 class_name SimOperative
 extends RefCounted
 
+const ARMOR_ACOUSTIC_MULTIPLIERS := {
+	&"light": 0.85,
+	&"light_iia": 0.85,
+	&"medium": 1.0,
+	&"medium_ii": 1.0,
+	&"heavy": 1.35,
+	&"heavy_iii_iv": 1.35,
+	&"shield": 1.45,
+}
+
+
 var id: int = -1
 var pos := Vector2.ZERO
 var floor_idx: int = 0
@@ -32,6 +43,26 @@ var owner_peer_id: int = -1
 
 func speed_cells_per_sec() -> float:
 	return SimConstants.BASE_SPEED_CELLS_PER_SEC * float(SimConstants.STANCE_SPEED_MULTIPLIERS.get(stance, 1.0))
+
+
+func acoustic_multiplier() -> float:
+	var base: float = float(SimConstants.STANCE_ACOUSTIC_RADIUS_MULTIPLIERS.get(stance, 1.0))
+	var armor: float = float(ARMOR_ACOUSTIC_MULTIPLIERS.get(armor_class, 1.0))
+	var wound: float = 1.15 if health == &"wounded" else 1.0
+	return base * armor * wound
+
+
+func firearms_accuracy_bonus() -> float:
+	if not skills.has(&"firearms"):
+		return 0.0
+	return clampf(float(int(skills[&"firearms"]) - 50) * 0.002, -0.06, 0.10)
+
+
+func demolitions_fuse_ticks(base_fuse: int) -> int:
+	if not skills.has(&"demolitions"):
+		return base_fuse
+	var mult: float = clampf(1.0 - float(int(skills[&"demolitions"]) - 50) * 0.006, 0.65, 1.10)
+	return maxi(6, int(round(float(base_fuse) * mult)))
 
 
 func to_dict() -> Dictionary:

@@ -17,11 +17,48 @@ var received_packets: Array[Dictionary] = []
 var last_sync_hash: String = ""
 var session_active := false
 var state: StringName = &"IDLE"
+var local_handshake: Dictionary = {}
+var remote_handshake: Dictionary = {}
+var handshake_verified := false
+var handshake_error: String = ""
 
 
 func state_text() -> String:
 	return String(state).to_upper()
 var ticks_since_sync := 0
+
+
+func build_handshake(mission_sha256: String, constants_sha256: String, rng_seed: Dictionary) -> Dictionary:
+	return {
+		"kind": "lockstep_handshake",
+		"mission_sha256": mission_sha256,
+		"constants_sha256": constants_sha256,
+		"rng_seed": rng_seed.duplicate(true),
+	}
+
+
+func send_handshake(mission_sha256: String, constants_sha256: String, rng_seed: Dictionary) -> Dictionary:
+	local_handshake = build_handshake(mission_sha256, constants_sha256, rng_seed)
+	handshake_verified = false
+	handshake_error = ""
+	send_packet(local_handshake)
+	return local_handshake
+
+
+func verify_remote_handshake(remote: Dictionary) -> bool:
+	remote_handshake = remote.duplicate(true)
+	if local_handshake.is_empty():
+		handshake_verified = false
+		handshake_error = "local_handshake_missing"
+		return false
+	var check := TacticalPlanSchema.verify_lockstep_match(local_handshake, remote_handshake)
+	handshake_verified = bool(check["ok"])
+	if handshake_verified:
+		handshake_error = ""
+	else:
+		var reasons: Array = check["reasons"]
+		handshake_error = ",".join(PackedStringArray(reasons))
+	return handshake_verified
 
 
 func host(faction_id: int) -> void:
@@ -66,6 +103,10 @@ func close_session() -> void:
 	state = &"IDLE"
 	pending_inputs.clear()
 	received_packets.clear()
+	local_handshake.clear()
+	remote_handshake.clear()
+	handshake_verified = false
+	handshake_error = ""
 
 
 func is_peer_connected() -> bool:
@@ -145,6 +186,8 @@ func poll() -> void:
 			continue
 		var dict: Dictionary = inp
 		if dict.has("kind"):
+			if String(dict["kind"]) == "lockstep_handshake":
+				verify_remote_handshake(dict)
 			received_packets.append(dict)
 		elif dict.has("op_id"):
 			pending_inputs.append(dict)

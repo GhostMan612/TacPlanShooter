@@ -698,7 +698,7 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 		})
 		o.queue.advance_cursor()
 		return
-	var fuse := SimConstants.ACTION_FUSE_TICKS
+	var fuse := o.demolitions_fuse_ticks(SimConstants.ACTION_FUSE_TICKS)
 	o.cooldown_ticks = SimConstants.ACTION_COOLDOWN_TICKS
 	journal.append({
 		"t": tick,
@@ -757,10 +757,13 @@ func _apply_entity_effect(e: SimEntity) -> void:
 				ballistics.apply_suppression(op.id, 60)
 				if ai.enemies.has(op.id):
 					var brain: EnemyAi = ai.enemies[op.id]
-					brain.stun_ticks = 60
+					var alert_before: int = ai.blackboard.alert_of(op.id)
+					brain.stun_ticks = ThreatBlackboard.flash_stun_ticks_for_alert(alert_before)
 					brain.transition(int(EnemyAi.State.STUNNED))
-					brain.morale = maxi(brain.morale - 25, 0)
-					journal.append({"t": tick, "ev": &"flash_stun", "op": op.id, "by": e.op_id})
+					var morale_drop: int = 18 if AiCoordinator.has_nearby_ally(self, op, 4.0) else 25
+					brain.morale = maxi(brain.morale - morale_drop, 0)
+					ai.blackboard.set_alert(op.id, maxi(alert_before, int(ThreatBlackboard.Alert.ALERTED)))
+					journal.append({"t": tick, "ev": &"flash_stun", "op": op.id, "by": e.op_id, "ticks": brain.stun_ticks})
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
