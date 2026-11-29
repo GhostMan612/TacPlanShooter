@@ -3,6 +3,11 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 32 — 2026-11-29 — Wave 2 Phase D editor, packs, mods & L10N (CP-108)
+- Added headless `MapThumbnailRenderer` (RGBA8 PNG beside saved maps), `TPS2:` 4-byte length-prefixed deflate share codes and `TPSP2:` campaign packs with a pre-decompress 262144-byte zip-bomb shield, preserving TPS1 compatibility.
+- Extended `ThemeRegistry` with res/user `filter/` partial override layering, added synchronous idempotent `SeedManager` (`seed_v1`), and added `data/locales/en.json` plus `LocalizationCatalog` with `{token}` interpolation and en fallback.
+- Gates: `[W2_PHASE_D] RESULT PASS failures=0` (12/12), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase D harness. `CP-108` flipped PASSED. No build claims.
+
 ## Session 31 — 2026-11-29 — Wave 2 Phase C audio, HUD & 3D polish (CP-107)
 - Added `VoiceBudgetRouter` (8 essential / 12 non-essential voice slots, non-repeating 5-variant ring, deterministic RadioComms pitch jitter, EVNT-to-WAV table) and wired it into `TacticalAudio` (`play_anim_event`, pooled non-repeat playback).
 - Added `HudLayoutProfile` zoom clamps, inactive-floor tint and left/right dock rect; persisted `hud_hand_side`, `hud_button_scale`, `hud_opacity` through `ThemeManager` and `SettingsScreen` controls.

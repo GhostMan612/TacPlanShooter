@@ -310,6 +310,7 @@ func export_map() -> bool:
 		return false
 	f.store_string(state.to_json())
 	f.close()
+	MapThumbnailRenderer.save_png_for_map(EXPORT_PATH, state.map)
 	_set_status("EXPORTED: " + EXPORT_PATH)
 	return true
 
