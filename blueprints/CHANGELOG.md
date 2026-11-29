@@ -3,6 +3,12 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 33 — 2026-11-29 — Wave 2 Phase E Android 16, battery & release (CP-109)
+- Added `PowerGovernor` with visual-only FPS/VFX budgets (planning 30, nominal 60, eco 45, critical 30, high-refresh up to 120) wired into `SimClock`; `Engine.physics_ticks_per_second` remains 60 and the 30→60→30 planning/execution behavior is preserved.
+- Added `GamepadMapper` deadzone/profile/glyph mapping, `UiKit.foldable_content_margins()` 920px foldable column, smooth skippable `SplashScreen` fade (instant in headless), `ProgressionSave` TPSAVE1 SHA-256 envelope with tamper rejection and union/peak-RP conflict merge, and `tools/verify_apk_release.py` Android 16 ELF/manifest/security auditor with `--self-test`.
+- Engine adaptations: Godot 4.0 lacks `OS.get_power_percent_left()`/`get_power_state()` and `POWERSTATE_*` constants, so `SimClock` probes those APIs at runtime via `has_method`/`call` with a safe default; `screen_get_refresh_rate()` is probed the same way. Phase D seed harness now uses a unique per-run `user://` directory so repeated battery runs remain green.
+- Gates: `[W2_PHASE_E] RESULT PASS failures=0` (18/18), `[APK_AUDIT] SELF_TEST PASS`, `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Wave 2 Phase A–E harnesses. `CP-109` flipped PASSED. No APK built or committed.
+
 ## Session 32 — 2026-11-29 — Wave 2 Phase D editor, packs, mods & L10N (CP-108)
 - Added headless `MapThumbnailRenderer` (RGBA8 PNG beside saved maps), `TPS2:` 4-byte length-prefixed deflate share codes and `TPSP2:` campaign packs with a pre-decompress 262144-byte zip-bomb shield, preserving TPS1 compatibility.
 - Extended `ThemeRegistry` with res/user `filter/` partial override layering, added synchronous idempotent `SeedManager` (`seed_v1`), and added `data/locales/en.json` plus `LocalizationCatalog` with `{token}` interpolation and en fallback.

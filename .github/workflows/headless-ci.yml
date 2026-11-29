@@ -173,3 +173,9 @@ jobs:
         run: |
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_d_harness.gd 2>&1 | tee w2_phase_d.log || true
           bash tools/ci_gate.sh w2_phase_d.log "[W2_PHASE_D] RESULT PASS failures=0"
+      - name: Wave 2 Phase E harness & Android 16 security auditor self-test
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/verify_apk_release.py --self-test
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_e_harness.gd 2>&1 | tee w2_phase_e.log || true
+          bash tools/ci_gate.sh w2_phase_e.log "[W2_PHASE_E] RESULT PASS failures=0"

@@ -58,4 +58,9 @@ func _advance() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if String(arg).begins_with("--autostart-op="):
 			ScreenRouter.set_param("autostart_quick", true)
-	ScreenRouter.goto_stage(ScreenRouter.Stage.TITLE)
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		ScreenRouter.goto_stage(ScreenRouter.Stage.TITLE)
+		return
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 0.0, 0.14)
+	tw.tween_callback(Callable(ScreenRouter, "goto_stage").bind(ScreenRouter.Stage.TITLE))

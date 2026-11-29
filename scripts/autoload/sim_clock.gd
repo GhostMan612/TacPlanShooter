@@ -57,4 +57,19 @@ func advance_tick() -> void:
 
 
 func _apply_fps_cap() -> void:
-	Engine.max_fps = SC.PLANNING_FPS_CAP if phase == Phase.PLANNING else SC.EXECUTION_FPS_CAP
+	var is_exec := phase == Phase.EXECUTION
+	var pct := -1
+	if OS.has_method("get_power_percent_left"):
+		pct = int(OS.call("get_power_percent_left"))
+	var plugged := true
+	if OS.has_method("get_power_state"):
+		var st := int(OS.call("get_power_state"))
+		plugged = st == 2 or st == 3
+	var hz := 60.0
+	if DisplayServer.get_name() != "headless" and DisplayServer.has_method("screen_get_refresh_rate"):
+		hz = maxf(60.0, float(DisplayServer.call("screen_get_refresh_rate")))
+	var settings := ThemeManager.load_settings()
+	var saver := bool(settings.get("battery_saver", false))
+	var high_hz := bool(settings.get("high_refresh", false))
+	var budget := PowerGovernor.compute_visual_budget(is_exec, pct, plugged, saver, high_hz, hz)
+	Engine.max_fps = int(budget["max_fps"])

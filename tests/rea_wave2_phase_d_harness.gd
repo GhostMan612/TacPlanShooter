@@ -65,7 +65,8 @@ func _test_theme_filter_merge_and_seed_and_l10n() -> void:
 	)
 	var pal: Dictionary = merged["entry"]["palette"]
 	_check(absf(float(pal["bg"][0]) - 0.2) < 0.001 and pal.has("ink"), "filter partial override preserves unspecified keys")
-	var seed_dir := "user://w2_d_seed_test"
+	var seed_tag := str(Time.get_unix_time_from_system()).replace(".", "")
+	var seed_dir := "user://w2_d_seed_test_" + seed_tag
 	var s1 := SeedManager.ensure_seeded(seed_dir, 999)
 	var s2 := SeedManager.ensure_seeded(seed_dir, 999)
 	_check(bool(s1["seeded"]) and (s1["created"] as Array).size() >= 2 and not bool(s2["seeded"]), "seed_vN runs once synchronously and skips repeat")
