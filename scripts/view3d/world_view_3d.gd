@@ -163,6 +163,14 @@ func _on_breach_3d(p: Vector2) -> void:
 		decals.stamp_breach(wp)
 	if camera != null:
 		camera.shake(0.45)
+	if is_inside_tree():
+		var flash := OmniLight3D.new()
+		flash.light_color = Color(1.0, 0.65, 0.2)
+		flash.omni_range = 6.0
+		flash.light_energy = 2.4
+		flash.position = wp + Vector3(0.0, 0.8, 0.0)
+		add_child(flash)
+		get_tree().create_timer(0.18).timeout.connect(flash.queue_free)
 
 
 func _on_op_damaged_3d(_id: int, _hp: int) -> void:
@@ -443,11 +451,38 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 		var enemy: Variant = w.enemy_actors[id]
 		if enemy is SimOperative:
 			_sync_actor(enemy as SimOperative, seen, local_faction)
+	for h in w.hostages:
+		_sync_hostage(h, seen)
 	for id in _actors.keys():
 		if not seen.has(id):
 			var stale := _actors[id] as Node3D
 			if stale != null:
 				stale.visible = false
+
+
+func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
+	if h == null:
+		return
+	var key := 10000 + h.id
+	if not _actors.has(key):
+		var sprite := Sprite3D.new()
+		sprite.name = "Hostage%d" % h.id
+		sprite.billboard = 2
+		sprite.shaded = false
+		sprite.centered = true
+		sprite.pixel_size = 0.035
+		sprite.hframes = 8
+		sprite.vframes = 1
+		if _dir_textures.has(&"hostage"):
+			sprite.texture = _dir_textures[&"hostage"]
+		_actor_root.add_child(sprite)
+		_actors[key] = sprite
+	var node := _actors[key] as Node3D
+	if node == null:
+		return
+	seen[key] = true
+	node.visible = h.floor_idx == active_floor and h.is_alive() and h.state != int(SimHostage.State.EXTRACTED)
+	node.global_position = Vector3(h.pos.x * CELL_UNITS, float(h.floor_idx) * FLOOR_RISE + ACTOR_LIFT, h.pos.y * CELL_UNITS)
 
 
 func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:

@@ -17,6 +17,7 @@ var loupe: PipLoupe = null
 var prop_layer: PropLayer = null
 var camera: MissionCamera = null
 var view3d: WorldView3D = null
+var fof_gizmo: FofConeGizmo = null
 var tutorial: TutorialOverlay = null
 var controller: PlanningController = null
 var world: SimWorld = null
@@ -176,6 +177,12 @@ func _ready() -> void:
 	view3d.setup(world, map, _active_floor, get_viewport_rect().size)
 	view3d.visible = false
 	view3d.set_fog(fog)
+	fof_gizmo = FofConeGizmo.new()
+	fof_gizmo.name = "FofConeGizmo"
+	fof_gizmo.z_index = 2
+	fof_gizmo.visible = false
+	fof_gizmo.bearing_selected.connect(_set_node_order.bind("fof"))
+	add_child(fof_gizmo)
 	tutorial = TutorialOverlay.new()
 	tutorial.tutorial_closed.connect(_on_tutorial_closed)
 	add_child(tutorial)
@@ -455,6 +462,9 @@ func _setup_hud() -> void:
 	_charlie_button = UiKit.button("CHARLIE", _on_charlie_pressed, settings)
 	_delta_button = UiKit.button("DELTA", _on_delta_pressed, settings)
 	_reset_button = UiKit.button("RESET", _on_reset_pressed, settings)
+	_view_button = UiKit.button("2D", _toggle_view3d, settings)
+	_view_button.name = "ViewModeButton"
+	_view_button.size_flags_stretch_ratio = 0.7
 	_execute_button.size_flags_stretch_ratio = 1.6
 	_reset_button.size_flags_stretch_ratio = 1.1
 	var code_colors := [Color(1.0, 0.72, 0.12), Color(0.25, 0.9, 0.45), Color(0.2, 0.75, 1.0), Color(1.0, 0.48, 0.22)]
@@ -462,11 +472,12 @@ func _setup_hud() -> void:
 		var cb: Button = [_alpha_button, _bravo_button, _charlie_button, _delta_button][i]
 		cb.add_theme_color_override("font_color", code_colors[i])
 		cb.add_theme_color_override("font_disabled_color", code_colors[i] * 0.85)
-	for b in [_execute_button, _alpha_button, _bravo_button, _charlie_button, _delta_button, _reset_button]:
+	for b in [_execute_button, _alpha_button, _bravo_button, _charlie_button, _delta_button, _reset_button, _view_button]:
 		b.add_theme_font_size_override("font_size", 13 if b == _execute_button or b == _reset_button else 11)
 		b.clip_text = false
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_hud.add_child(b)
+	_view_button.add_theme_font_size_override("font_size", 13)
 	_status_label = Label.new()
 	_status_label.name = "Status"
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1337,8 +1348,12 @@ func _refresh_node_menu() -> void:
 	var menu_open := SimClock.phase == SimClock.Phase.PLANNING and _result_view == null and _selected_node != RoutePlanner.NO_CELL
 	_node_menu.visible = menu_open
 	if not menu_open:
+		if fof_gizmo != null:
+			fof_gizmo.set_target(RoutePlanner.NO_CELL, -1)
 		return
 	var order := node_order(_selected_op, _selected_node)
+	if fof_gizmo != null:
+		fof_gizmo.set_target(_selected_node, int(order.get("fof", -1)))
 	for key in _node_buttons:
 		var entry: Array = _node_buttons[key]
 		var b: Button = entry[2]
@@ -1416,6 +1431,10 @@ func _set_phase_controls(executing: bool) -> void:
 		_ghost_button.visible = not executing and not result_visible
 	if _view_bar != null:
 		_view_bar.visible = not result_visible
+	if _view_button != null:
+		_view_button.visible = not result_visible
+		_view_button.disabled = result_visible
+		_view_button.text = "2.5D" if (view3d != null and view3d.is_active()) else "2D"
 	var code_buttons := [_alpha_button, _bravo_button, _charlie_button, _delta_button]
 	for i in range(code_buttons.size()):
 		var b: Button = code_buttons[i]
