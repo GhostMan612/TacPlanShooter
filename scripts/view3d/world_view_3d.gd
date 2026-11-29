@@ -104,11 +104,6 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	if ResourceLoader.exists(shader_path):
 		_wall_material = ShaderMaterial.new()
 		_wall_material.shader = ResourceLoader.load(shader_path) as Shader
-		var wall_tex_path := "res://addons/godot4-asset-vault/themes/tactical_compound/wall_atlas.png"
-		if ResourceLoader.exists(wall_tex_path):
-			var wall_tex := ResourceLoader.load(wall_tex_path, "Texture2D") as Texture2D
-			if wall_tex != null:
-				_wall_material.set_shader_parameter("wall_tex", wall_tex)
 		camera.cutaway_material = _wall_material
 	var paths := [
 		"res://assets/sprites/op_breacher.png",

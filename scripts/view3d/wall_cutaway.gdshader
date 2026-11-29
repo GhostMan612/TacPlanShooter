@@ -1,9 +1,8 @@
 shader_type spatial;
 render_mode cull_back, blend_mix;
 
-uniform vec3 wall_tint : source_color = vec3(0.12, 0.17, 0.24);
-uniform vec3 plate_tint : source_color = vec3(0.10, 0.15, 0.21);
-uniform sampler2D wall_tex : hint_default_white, filter_nearest, repeat_enable;
+uniform vec3 wall_tint : source_color = vec3(0.16, 0.23, 0.31);
+uniform vec3 plate_tint : source_color = vec3(0.13, 0.19, 0.26);
 uniform float waist_height = 0.45;
 uniform float wall_height = 2.6;
 
@@ -24,8 +23,10 @@ void fragment() {
 		float near_focus = 1.0 - smoothstep(1.2, 3.6, length(v_world.xz - focus_pos.xz));
 		alpha = min(alpha, mix(1.0, 0.16, near_focus));
 	}
-	vec3 texel = texture(wall_tex, UV * vec2(2.0, 1.0)).rgb;
-	vec3 base = mix(plate_tint, wall_tint, v_cutaway);
-	ALBEDO = mix(base, texel * 1.2 + vec3(0.05), 0.62) * (0.78 + 0.22 * smoothstep(0.0, 1.0, UV.y));
+	float seam_v = step(0.965, fract(UV.y * 4.0)) * 0.16;
+	float seam_h = step(0.975, fract(UV.x * 2.0)) * 0.11;
+	float shade = 0.82 + 0.18 * smoothstep(0.0, 1.0, UV.y);
+	float cap = smoothstep(0.55, 0.9, NORMAL.y) * (1.0 - v_cutaway);
+	ALBEDO = (mix(plate_tint, wall_tint, v_cutaway) + vec3(seam_v + seam_h)) * shade + vec3(0.30, 0.19, 0.07) * cap;
 	ALPHA = alpha;
 }

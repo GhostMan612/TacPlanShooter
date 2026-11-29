@@ -4,7 +4,7 @@ extends Node3D
 const FRIENDLY_ATLAS_PATH := "res://addons/godot4-asset-vault/tacplanshooter_hd/sprites/units_8dir/operative_carbine_8dir.png"
 const HOSTILE_ATLAS_PATH := "res://addons/godot4-asset-vault/tacplanshooter_hd/sprites/units_8dir/opfor_enforcer_8dir.png"
 
-@export var pixel_size: float = 0.0085
+@export var pixel_size: float = 0.022
 @export var y_offset: float = 1.05
 
 var sprite: Sprite3D = null
