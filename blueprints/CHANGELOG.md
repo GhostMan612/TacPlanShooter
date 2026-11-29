@@ -3,6 +3,35 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 33 — 2026-11-29 — Wave 2 Phase E Android 16, battery & release (CP-109)
+- Added `PowerGovernor` with visual-only FPS/VFX budgets (planning 30, nominal 60, eco 45, critical 30, high-refresh up to 120) wired into `SimClock`; `Engine.physics_ticks_per_second` remains 60 and the 30→60→30 planning/execution behavior is preserved.
+- Added `GamepadMapper` deadzone/profile/glyph mapping, `UiKit.foldable_content_margins()` 920px foldable column, smooth skippable `SplashScreen` fade (instant in headless), `ProgressionSave` TPSAVE1 SHA-256 envelope with tamper rejection and union/peak-RP conflict merge, and `tools/verify_apk_release.py` Android 16 ELF/manifest/security auditor with `--self-test`.
+- Engine adaptations: Godot 4.0 lacks `OS.get_power_percent_left()`/`get_power_state()` and `POWERSTATE_*` constants, so `SimClock` probes those APIs at runtime via `has_method`/`call` with a safe default; `screen_get_refresh_rate()` is probed the same way. Phase D seed harness now uses a unique per-run `user://` directory so repeated battery runs remain green.
+- Gates: `[W2_PHASE_E] RESULT PASS failures=0` (18/18), `[APK_AUDIT] SELF_TEST PASS`, `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Wave 2 Phase A–E harnesses. `CP-109` flipped PASSED. No APK built or committed.
+
+## Session 32 — 2026-11-29 — Wave 2 Phase D editor, packs, mods & L10N (CP-108)
+- Added headless `MapThumbnailRenderer` (RGBA8 PNG beside saved maps), `TPS2:` 4-byte length-prefixed deflate share codes and `TPSP2:` campaign packs with a pre-decompress 262144-byte zip-bomb shield, preserving TPS1 compatibility.
+- Extended `ThemeRegistry` with res/user `filter/` partial override layering, added synchronous idempotent `SeedManager` (`seed_v1`), and added `data/locales/en.json` plus `LocalizationCatalog` with `{token}` interpolation and en fallback.
+- Gates: `[W2_PHASE_D] RESULT PASS failures=0` (12/12), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase D harness. `CP-108` flipped PASSED. No build claims.
+
+## Session 31 — 2026-11-29 — Wave 2 Phase C audio, HUD & 3D polish (CP-107)
+- Added `VoiceBudgetRouter` (8 essential / 12 non-essential voice slots, non-repeating 5-variant ring, deterministic RadioComms pitch jitter, EVNT-to-WAV table) and wired it into `TacticalAudio` (`play_anim_event`, pooled non-repeat playback).
+- Added `HudLayoutProfile` zoom clamps, inactive-floor tint and left/right dock rect; persisted `hud_hand_side`, `hud_button_scale`, `hud_opacity` through `ThemeManager` and `SettingsScreen` controls.
+- Added fog-filtered `CombatStatusStrip` with `[A]`/`[E]` summary, `TacticalCamera3D.set_smooth_focus()` preserving instant `focus()`, and `RoomEcosystem3D.apply_room_culling()` plus emissive brightmap helper.
+- Gates: `[W2_PHASE_C] RESULT PASS failures=0` (18/18), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism, replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase C harness. `CP-107` flipped PASSED. No build claims.
+
+## Session 30 — 2026-11-29 — Wave 2 Phase B grid blast, switches & scanner (CP-106)
+- Added unified `TacticalGridLayers.compute_range_map()` with LOS-aware weights, `cells_in_range_map()`, `assess_blast_preview()` and `apply_range_structural_damage()` sharing the same range map; interior-only breach guard preserved and verified against legacy `apply_breach_blast`.
+- Added pure `SwitchSystem` (sorted serialization, mag-lock/power/alarm/laser kinds) wired into `GreyboxMap.switches`, `SimWorld` setup/step/snapshot/restore, and `DoorSystem`; fog-safe `TacticalScanner` and optional non-mutating `SCAN` branch in `PlanningRoot` added.
+- Blueprint adaptation: harness movement window kept at 40 ticks after detecting the generated switch-trigger insertion had been missed by a scripted patch; re-applied directly and re-verified. A concurrent out-of-scope hostage/ROE edit that broke the Wave 1 determinism harness was reverted to HEAD at owner direction, and the clean Phase B content was staged from verified blobs.
+- Gates: `[W2_PHASE_B] RESULT PASS failures=0` (11/11), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism (`failures=0`), replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and Phase B harness; Phase B file BOM/comment violations=0. `CP-106` flipped PASSED. No build claims.
+
+## Session 29 — 2026-11-29 — Wave 2 Phase A tactical simulation depth (CP-105)
+- Implemented declarative `VictoryConditions` (180-tick win hold, 360-tick defeat grace, rule-driven evaluation), `MoraleEngine` (3-faction stress, ROE matrix, calm-down/break rules), and `AcousticPortalGraph` (4-portal BFS attenuation, directional noise, 3/6/30 think cadence, 45-tick grenade step-back constant) as pure `RefCounted` scripts in `scripts/sim/`.
+- Added `stress`/ROE fields to `SimOperative`, stress/stepback fields to `EnemyAi`, rule arrays to `GreyboxMap`, and `victory` lifecycle to `SimWorld` with full snapshot/restore round-trip; added `MissionGrading.grade_detailed()` while leaving `letter_for()`/`grade()` untouched.
+- Blueprint adaptation: the work order referenced `world.ai.hostages`/`is_surrendered`, which do not exist in this codebase. Hostage evaluation now derives from `GreyboxMap.hostage_spawns` + `extraction_zones` and surrender from `AiCoordinator.enemies[].state`; observable behavior and all documented numbers are unchanged.
+- Gates: `[W2_PHASE_A] RESULT PASS failures=0` (21/21 checks), `ci_gate.sh` gate ok on parse_all, boot, scene_smoke, release_readiness, determinism (`failures=0`), replay_manifest, aaa_ai, rea_patterns, map_validation, tileset_theme, ui_audio and the Phase A harness; `errors=0` on parse_all/determinism/aaa_ai; phase-A files BOM/comment violations=0; 2-pass editor import refreshed the class cache with all three new classes. `CP-105` flipped PASSED. No build claims; no APK touched.
+
 ## Session 28 — 2026-11-28 — replay portability work order (spec only)
 - Audited `C:\android\apk\doom` (Freedoom/GZDoom v19/v20 static REA): weakest mechanical fit; only transferable idea is the deterministic demo file. v1.0.0 stays frozen — no gameplay code changed.
 - Added `blueprints\WO-REPLAY-MANIFEST-PORTABILITY.md`: versioned replay manifest (tick-0 snapshot + tick-indexed go-code/override stream + final state hash + integrity hash), one shared `ReplayPlayer` for scrub and verification, atomic `.bak`-backed store, AAR/replay-list UI, and CI harness.

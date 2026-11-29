@@ -25,6 +25,7 @@ func _ready() -> void:
 	_add(col, &"two_player", "2-PLAYER  CO-OP / PVP", _on_two_player)
 	col.add_child(UiKit.caption("Pass-and-Play blind PvP/Co-Op or LAN UDP 7600 lockstep.", pal))
 	_add(col, &"map_editor", "MAP EDITOR", _on_map_editor)
+	_add(col, &"replays", "REPLAYS", _on_replays)
 	_add(col, &"hq_armory", "HQ & ARMORY", _on_hq)
 	_add(col, &"settings", "SETTINGS", _on_settings)
 	_add(col, &"credits", "CREDITS", _on_credits)
@@ -70,6 +71,10 @@ func _on_two_player() -> void:
 
 func _on_map_editor() -> void:
 	ScreenRouter.goto_stage(ScreenRouter.Stage.MAP_EDITOR)
+
+
+func _on_replays() -> void:
+	ScreenRouter.goto_stage(ScreenRouter.Stage.REPLAYS)
 
 
 func _on_hq() -> void:

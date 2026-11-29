@@ -135,3 +135,73 @@ func load_json(json: String) -> bool:
 		profiles.append(UnitProfile.from_dict(pd))
 	campaign_state = d.get("campaign", {}).duplicate(true)
 	return true
+
+
+func export_cloud_envelope(device_tag: String = "local", updated_unix: int = 0) -> String:
+	var payload_str := save_json()
+	var ts := updated_unix if updated_unix > 0 else int(Time.get_unix_time_from_system())
+	var digest := payload_str.sha256_text()
+	var env := {
+		"format": "TPSAVE1",
+		"schema_version": SCHEMA_VERSION,
+		"device": ReplayManifest.safe_id(device_tag),
+		"updated_unix": ts,
+		"digest": digest,
+		"payload": payload_str,
+	}
+	return JSON.stringify(env)
+
+
+static func parse_cloud_envelope(raw: String) -> Dictionary:
+	if raw.is_empty():
+		return {}
+	var j := JSON.new()
+	if j.parse(raw) != OK or typeof(j.data) != TYPE_DICTIONARY:
+		return {}
+	var env: Dictionary = j.data
+	if String(env.get("format", "")) != "TPSAVE1":
+		return {}
+	var payload_str := String(env.get("payload", ""))
+	if payload_str.is_empty() or payload_str.sha256_text() != String(env.get("digest", "")):
+		return {}
+	return env
+
+
+static func import_cloud_envelope(raw: String) -> ProgressionSave:
+	var env := parse_cloud_envelope(raw)
+	if env.is_empty():
+		return null
+	var ps := ProgressionSave.new()
+	if not ps.load_json(String(env["payload"])):
+		return null
+	return ps
+
+
+static func resolve_cloud_conflict(local_raw: String, remote_raw: String) -> ProgressionSave:
+	var a := import_cloud_envelope(local_raw)
+	var b := import_cloud_envelope(remote_raw)
+	if a == null:
+		return b
+	if b == null:
+		return a
+	var ea := parse_cloud_envelope(local_raw)
+	var eb := parse_cloud_envelope(remote_raw)
+	var winner := a
+	var other := b
+	if int(eb.get("updated_unix", 0)) > int(ea.get("updated_unix", 0)):
+		winner = b
+		other = a
+	var rp_a := int(a.campaign_state.get("total_rp", 0))
+	var rp_b := int(b.campaign_state.get("total_rp", 0))
+	winner.campaign_state["total_rp"] = maxi(rp_a, rp_b)
+	var merged_unlocks: Array = []
+	for item in a.unlocked_items():
+		if not merged_unlocks.has(item):
+			merged_unlocks.append(item)
+	for item2 in b.unlocked_items():
+		if not merged_unlocks.has(item2):
+			merged_unlocks.append(item2)
+	winner.campaign_state["unlocks"] = merged_unlocks
+	if winner.profiles.is_empty() and not other.profiles.is_empty():
+		winner.profiles = other.profiles.duplicate(true)
+	return winner

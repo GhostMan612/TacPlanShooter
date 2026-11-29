@@ -62,6 +62,33 @@ func _ready() -> void:
 	haptics.button_pressed = bool(settings.get("haptics", true))
 	haptics.toggled.connect(_on_haptics)
 	col.add_child(haptics)
+	var left_hud := CheckButton.new()
+	left_hud.name = "LeftHandHud"
+	left_hud.text = "LEFT-HANDED HUD DOCK"
+	left_hud.custom_minimum_size = Vector2(0, ThemeManager.touch_min(theme_manager.accessible_scaling))
+	left_hud.button_pressed = String(settings.get("hud_hand_side", "right")) == "left"
+	left_hud.toggled.connect(_on_left_hand_hud)
+	col.add_child(left_hud)
+	col.add_child(UiKit.caption("HUD SCALE", pal, false))
+	var hud_scale_sl := HSlider.new()
+	hud_scale_sl.name = "HudScale"
+	hud_scale_sl.min_value = HudLayoutProfile.MIN_HUD_SCALE
+	hud_scale_sl.max_value = HudLayoutProfile.MAX_HUD_SCALE
+	hud_scale_sl.step = 0.05
+	hud_scale_sl.value = float(settings.get("hud_button_scale", 1.0))
+	hud_scale_sl.custom_minimum_size = Vector2(0, 96)
+	hud_scale_sl.value_changed.connect(_on_hud_scale)
+	col.add_child(hud_scale_sl)
+	col.add_child(UiKit.caption("HUD OPACITY", pal, false))
+	var hud_op_sl := HSlider.new()
+	hud_op_sl.name = "HudOpacity"
+	hud_op_sl.min_value = HudLayoutProfile.MIN_HUD_OPACITY
+	hud_op_sl.max_value = HudLayoutProfile.MAX_HUD_OPACITY
+	hud_op_sl.step = 0.05
+	hud_op_sl.value = float(settings.get("hud_opacity", 0.92))
+	hud_op_sl.custom_minimum_size = Vector2(0, 96)
+	hud_op_sl.value_changed.connect(_on_hud_opacity)
+	col.add_child(hud_op_sl)
 	col.add_child(UiKit.caption("Frame caps: %d FPS while planning, %d FPS during execution." % [SimConstants.PLANNING_FPS_CAP, SimConstants.EXECUTION_FPS_CAP], pal))
 	print("[TacPlan] screen=settings theme=%d" % theme_manager.current)
 
@@ -95,11 +122,29 @@ func _on_haptics(on: bool) -> void:
 	_persist()
 
 
+func _on_left_hand_hud(on: bool) -> void:
+	settings["hud_hand_side"] = "left" if on else "right"
+	_persist()
+
+
+func _on_hud_scale(val: float) -> void:
+	settings["hud_button_scale"] = clampf(val, HudLayoutProfile.MIN_HUD_SCALE, HudLayoutProfile.MAX_HUD_SCALE)
+	_persist()
+
+
+func _on_hud_opacity(val: float) -> void:
+	settings["hud_opacity"] = clampf(val, HudLayoutProfile.MIN_HUD_OPACITY, HudLayoutProfile.MAX_HUD_OPACITY)
+	_persist()
+
+
 func _persist() -> void:
 	var s := ThemeManager.load_settings()
 	for k in VOLUME_KEYS:
 		s[k] = settings.get(k, s[k])
 	s["haptics"] = bool(settings.get("haptics", true))
+	s["hud_hand_side"] = String(settings.get("hud_hand_side", "right"))
+	s["hud_button_scale"] = float(settings.get("hud_button_scale", 1.0))
+	s["hud_opacity"] = float(settings.get("hud_opacity", 0.92))
 	ThemeManager.save_settings(s)
 
 

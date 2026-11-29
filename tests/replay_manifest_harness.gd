@@ -20,6 +20,7 @@ func _run() -> void:
 	failures += _test_scrub_parity()
 	failures += _test_multi_floor()
 	failures += _test_negative()
+	failures += _test_store_and_share_roundtrip()
 	print("[REPLAY] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -251,4 +252,70 @@ func _test_negative() -> int:
 	_expect(ReplayManifest.safe_id("op01_replay") == "op01_replay", "safe_filename", failures)
 	for issue in failures:
 		print("[REPLAY] FAIL negative %s" % issue)
+	return failures.size()
+
+
+func _test_store_and_share_roundtrip() -> int:
+	var failures: Array[String] = []
+	var f := _record_fixture(1337, 5, 9, 40)
+	if not _fixture_ok(f, failures):
+		return failures.size()
+	var source: ReplayManifest = f["manifest"]
+	var world := SimWorld.new()
+	_expect(ReplayPlayer.replay_into(world, f["snapshot"], f["events"], source.terminal_tick), "store_replay", failures)
+	var initial := MissionSnapshot.new()
+	initial.data = (f["snapshot"] as Dictionary).duplicate(true)
+	initial.captured_tick = 0
+	var go_codes: Array[Dictionary] = []
+	var overrides: Array[OverrideCommand] = []
+	for e in f["events"]:
+		if String(e.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+			go_codes.append({"t": int(e.get("tick", 0)), "code": String(e.get("code", ""))})
+		else:
+			overrides.append(OverrideCommand.from_dict(e.get("data", {})))
+	var captured := ReplayRecorder.capture(world, initial, go_codes, overrides, "op01")
+	_expect(captured != null, "recorder_capture", failures)
+	if captured == null:
+		for issue in failures:
+			print("[REPLAY] FAIL store %s" % issue)
+		return failures.size()
+	var captured_verdict := ReplayPlayer.verify(captured)
+	_expect(bool(captured_verdict.get("ok", false)), "recorder_verify", failures)
+	var dir := "user://replays_test"
+	var saved := ReplayStore.save_manifest(captured, "phase1_replay", dir)
+	_expect(bool(saved.get("ok", false)), "store_save", failures)
+	if bool(saved.get("ok", false)):
+		var loaded := ReplayStore.load_manifest(String(saved.get("path", "")))
+		_expect(bool(loaded.get("ok", false)), "store_load", failures)
+		if bool(loaded.get("ok", false)):
+			var loaded_m: ReplayManifest = loaded["manifest"]
+			var loaded_verdict := ReplayPlayer.verify(loaded_m)
+			_expect(bool(loaded_verdict.get("ok", false)), "store_verify", failures)
+		var listed := ReplayStore.list_manifests(dir)
+		_expect(listed.size() >= 1, "store_list", failures)
+		if listed.size() > 0:
+			_expect(bool(listed[0].get("verified", false)), "store_list_verified", failures)
+	var bad_path := dir + "/truncated.json"
+	var bf := FileAccess.open(bad_path, FileAccess.WRITE)
+	if bf != null:
+		bf.store_string("{\"truncated\":")
+		bf.close()
+	var bad := ReplayStore.load_manifest(bad_path)
+	_expect(not bool(bad.get("ok", false)), "store_truncated_rejected", failures)
+	_expect(FileAccess.file_exists(bad_path + ".bak"), "store_bak_quarantine", failures)
+	var code := ReplayStore.encode_share_string(captured)
+	_expect(code.begins_with(ReplayStore.SHARE_PREFIX), "share_prefix", failures)
+	var decoded := ReplayStore.decode_share_string(code)
+	_expect(bool(decoded.get("ok", false)), "share_decode", failures)
+	if bool(decoded.get("ok", false)):
+		var decoded_m: ReplayManifest = decoded["manifest"]
+		var decoded_verdict := ReplayPlayer.verify(decoded_m)
+		_expect(bool(decoded_verdict.get("ok", false)), "share_verify", failures)
+	_expect(not bool(ReplayStore.decode_share_string("TPREP1:!!!").get("ok", false)), "share_bad", failures)
+	if DirAccess.dir_exists_absolute(dir):
+		for fn in DirAccess.get_files_at(dir):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + "/" + String(fn)))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
+	for issue in failures:
+		print("[REPLAY] FAIL store %s" % issue)
 	return failures.size()

@@ -25,6 +25,9 @@ var hostage_spawns := []
 var jammer_nodes := []
 var stair_links := []
 var floor_slices := []
+var victory_rules := []
+var defeat_rules := []
+var switches := []
 
 
 static func build_default() -> GreyboxMap:
@@ -194,6 +197,9 @@ func to_slice_dict() -> Dictionary:
 		"hostage_spawns": hostage_spawns.duplicate(true),
 		"jammer_nodes": jammer_nodes.duplicate(true),
 		"stair_links": stair_links.duplicate(true),
+		"victory_rules": victory_rules.duplicate(true),
+		"defeat_rules": defeat_rules.duplicate(true),
+		"switches": switches.duplicate(true),
 	}
 
 
@@ -230,4 +236,7 @@ static func from_dict(d: Dictionary) -> GreyboxMap:
 	m.jammer_nodes = (d.get("jammer_nodes", []) as Array).duplicate(true)
 	m.stair_links = (d.get("stair_links", []) as Array).duplicate(true)
 	m.floor_slices = (d.get("floor_slices", []) as Array).duplicate(true)
+	m.victory_rules = (d.get("victory_rules", []) as Array).duplicate(true)
+	m.defeat_rules = (d.get("defeat_rules", []) as Array).duplicate(true)
+	m.switches = (d.get("switches", []) as Array).duplicate(true)
 	return m

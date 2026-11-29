@@ -110,3 +110,17 @@ static func safe_area_margins(viewport_size: Vector2) -> Dictionary:
 		"left": clampf(float(safe.position.x) * sx, 0.0, 64.0),
 		"right": clampf(float(win_sz.x - (safe.position.x + safe.size.x)) * sx, 0.0, 64.0),
 	}
+
+
+static func foldable_content_margins(viewport_size: Vector2) -> Dictionary:
+	var safe := safe_area_margins(viewport_size)
+	var aspect := viewport_size.x / maxf(viewport_size.y, 1.0)
+	var extra_side := 0.0
+	if aspect > 0.72 and viewport_size.x > 920.0:
+		extra_side = maxf(0.0, (viewport_size.x - 920.0) * 0.5)
+	return {
+		"left": maxi(SIDE_MARGIN, int(round(extra_side + float(safe["left"])))),
+		"right": maxi(SIDE_MARGIN, int(round(extra_side + float(safe["right"])))),
+		"top": TOP_MARGIN + int(round(float(safe["top"]))),
+		"bottom": BOTTOM_MARGIN + int(round(float(safe["bottom"]))),
+	}

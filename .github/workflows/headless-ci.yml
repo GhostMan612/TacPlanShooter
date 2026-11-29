@@ -93,6 +93,11 @@ jobs:
         run: |
           timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/replay_manifest_harness.gd 2>&1 | tee replay_manifest.log || true
           bash tools/ci_gate.sh replay_manifest.log "[REPLAY] RESULT PASS"
+      - name: Hostage ROE harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/hostage_roe_harness.gd 2>&1 | tee hostage_roe.log || true
+          bash tools/ci_gate.sh hostage_roe.log "[HOSTAGE_ROE] RESULT PASS"
       - name: AAA AI harness
         if: ${{ !cancelled() }}
         run: |
@@ -148,3 +153,29 @@ jobs:
         run: |
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . res://tests/simclock_probe.tscn 2>&1 | tee simclock.log || true
           bash tools/ci_gate.sh simclock.log "planning_cap=30" "execution_cap=60" "back_to_planning_cap=30"
+      - name: Wave 2 Phase A harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_a_harness.gd 2>&1 | tee w2_phase_a.log || true
+          bash tools/ci_gate.sh w2_phase_a.log "[W2_PHASE_A] RESULT PASS failures=0"
+      - name: Wave 2 Phase B harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_b_harness.gd 2>&1 | tee w2_phase_b.log || true
+          bash tools/ci_gate.sh w2_phase_b.log "[W2_PHASE_B] RESULT PASS failures=0"
+      - name: Wave 2 Phase C harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_c_harness.gd 2>&1 | tee w2_phase_c.log || true
+          bash tools/ci_gate.sh w2_phase_c.log "[W2_PHASE_C] RESULT PASS failures=0"
+      - name: Wave 2 Phase D harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_d_harness.gd 2>&1 | tee w2_phase_d.log || true
+          bash tools/ci_gate.sh w2_phase_d.log "[W2_PHASE_D] RESULT PASS failures=0"
+      - name: Wave 2 Phase E harness & Android 16 security auditor self-test
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/verify_apk_release.py --self-test
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/rea_wave2_phase_e_harness.gd 2>&1 | tee w2_phase_e.log || true
+          bash tools/ci_gate.sh w2_phase_e.log "[W2_PHASE_E] RESULT PASS failures=0"

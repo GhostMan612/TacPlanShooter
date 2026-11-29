@@ -1,0 +1,8 @@
+{
+  "hud.execute": "EXECUTE",
+  "hud.reset": "RESET",
+  "hud.scan_mode": "SCAN",
+  "hud.status_template": "[A] {allies} ACTIVE | [E] {enemies} CONTACT",
+  "scanner.unseen": "UNEXPLORED SECTOR",
+  "grade.summary": "GRADE {letter} · SCORE {score}"
+}

@@ -10,12 +10,13 @@ const GROUND_FLOOR := 0
 
 
 static func load_from_json(path: String) -> GreyboxMap:
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
+	var res := ResourceLoader.load(path, "JSON", ResourceLoader.CACHE_MODE_IGNORE)
+	if res == null or not (res is JSON):
 		return GreyboxMap.new()
-	var text := f.get_as_text()
-	f.close()
-	return load_from_string(text)
+	var parsed: Variant = (res as JSON).get_data()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return GreyboxMap.new()
+	return from_data(parsed as Dictionary)
 
 
 static func load_from_string(text: String) -> GreyboxMap:

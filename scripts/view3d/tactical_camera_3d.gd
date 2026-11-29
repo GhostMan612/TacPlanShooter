@@ -37,6 +37,8 @@ var _two_y: float = 0.0
 var _hud: CanvasLayer = null
 var _hud_buttons: Dictionary = {}
 var _shake_amount: float = 0.0
+var _smooth_target: Vector3 = Vector3.ZERO
+var _has_smooth_target: bool = false
 
 
 func shake(amount: float) -> void:
@@ -67,6 +69,11 @@ func _process(delta: float) -> void:
 	var want_pitch := _pitch_override if _pitch_override >= 0.0 else PITCHES[clampi(tier, 0, 2)]
 	_current_pitch = lerpf(_current_pitch, -want_pitch, k)
 	_current_distance = lerpf(_current_distance, distance, k)
+	if _has_smooth_target:
+		focus_point = focus_point.lerp(_smooth_target, clampf(k * 1.2, 0.0, 1.0))
+		if focus_point.distance_to(_smooth_target) < 0.01:
+			focus_point = _smooth_target
+			_has_smooth_target = false
 	_shake_amount = maxf(0.0, _shake_amount - delta * 1.6)
 	_apply()
 
@@ -213,7 +220,13 @@ func set_active(value: bool) -> void:
 
 
 func focus(point: Vector3) -> void:
+	_has_smooth_target = false
 	focus_point = point
+
+
+func set_smooth_focus(point: Vector3) -> void:
+	_smooth_target = point
+	_has_smooth_target = true
 
 
 func gesture_active() -> bool:

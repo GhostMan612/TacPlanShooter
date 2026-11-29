@@ -10,11 +10,13 @@ signal retry_requested
 signal leave_requested
 signal scrub_requested(tick: int)
 signal replay_requested
+signal save_replay_requested
 signal next_mission_requested(next_path: String)
 
 var result: Dictionary = {}
 var scrubber: HSlider = null
 var scrub_label: Label = null
+var save_status_label: Label = null
 var _bg_rect: ColorRect = null
 
 
@@ -73,6 +75,12 @@ func _ready() -> void:
 	col.add_child(scrubber)
 	var replay := UiKit.button("REPLAY", _on_replay, settings)
 	col.add_child(replay)
+	var save_btn := UiKit.button("SAVE REPLAY", _on_save_replay, settings)
+	save_btn.name = "SaveReplayButton"
+	col.add_child(save_btn)
+	save_status_label = UiKit.caption("", pal)
+	save_status_label.name = "SaveReplayStatus"
+	col.add_child(save_status_label)
 
 
 func _timeline_lines() -> Array[String]:
@@ -123,11 +131,20 @@ func _on_next() -> void:
 		next_mission_requested.emit(np)
 
 
+func set_save_status(msg: String) -> void:
+	if save_status_label != null:
+		save_status_label.text = msg
+
+
 func _on_replay() -> void:
 	if not replay_requested.get_connections().is_empty():
 		replay_requested.emit()
 	else:
 		ScreenRouter.goto_stage(ScreenRouter.Stage.LOADING)
+
+
+func _on_save_replay() -> void:
+	save_replay_requested.emit()
 
 
 func _retry() -> void:

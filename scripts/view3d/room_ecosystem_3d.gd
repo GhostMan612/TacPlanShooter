@@ -31,8 +31,8 @@ func build(m: GreyboxMap, floor: int) -> void:
 			for cell in cells:
 				center += Vector2(cell)
 			center /= float(maxi(1, cells.size()))
-			rooms[center] = {"archetype": archetype, "cells": cells}
-			_populate(m, floor, cells, archetype)
+			var spawned_props := _populate(m, floor, cells, archetype)
+			rooms[center] = {"archetype": archetype, "cells": cells, "props": spawned_props, "floor": floor}
 
 
 func _flood(m: GreyboxMap, start: Vector2i, visited: Dictionary) -> Array:
@@ -64,8 +64,9 @@ func _classify(cells: Array) -> int:
 		_: return int(Archetype.SECURITY)
 
 
-func _populate(m: GreyboxMap, floor: int, cells: Array, archetype: int) -> void:
+func _populate(_m: GreyboxMap, floor: int, cells: Array, archetype: int) -> Array[MeshInstance3D]:
 	var count := 0
+	var spawned: Array[MeshInstance3D] = []
 	for c in cells:
 		var h: int = (c.x * 73856093) ^ (c.y * 19349663)
 		if (h & 3) != 0:
@@ -96,8 +97,37 @@ func _populate(m: GreyboxMap, floor: int, cells: Array, archetype: int) -> void:
 		inst.material_override = mat
 		inst.position = cell_to_world(c, floor) + Vector3(0.0, inst.scale.y * 0.5, 0.0)
 		add_child(inst)
+		spawned.append(inst)
 		count += 1
 	prop_count += count
+	return spawned
+
+
+func apply_room_culling(focus_world: Vector3, cull_radius_units: float = 42.0) -> int:
+	var visible_props := 0
+	for center_key in rooms.keys():
+		var room_center := center_key as Vector2
+		var room_dict: Dictionary = rooms[center_key]
+		var fl := int(room_dict.get("floor", 0))
+		var rw := Vector3(room_center.x * CELL_UNITS, float(fl) * FLOOR_RISE, room_center.y * CELL_UNITS)
+		var show := Vector2(rw.x - focus_world.x, rw.z - focus_world.z).length() <= cull_radius_units
+		for p in room_dict.get("props", []):
+			var mi := p as MeshInstance3D
+			if mi != null:
+				mi.visible = show
+				if show:
+					visible_props += 1
+	return visible_props
+
+
+static func make_brightmap_material(albedo: Color, glow: Color, energy: float = 1.2) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = albedo
+	mat.emission_enabled = true
+	mat.emission = glow
+	mat.emission_energy_multiplier = clampf(energy, 0.1, 4.0)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	return mat
 
 
 static func cell_to_world(c: Vector2i, floor: int) -> Vector3:

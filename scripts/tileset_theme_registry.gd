@@ -9,6 +9,10 @@ const DEFAULT_ID: StringName = &"tactical_compound"
 const REGISTRY_PATH := "res://addons/godot4-asset-vault/themes/registry.json"
 
 
+const FILTER_BUILTIN_DIR := "res://addons/godot4-asset-vault/themes/filter/"
+const FILTER_USER_DIR := "user://theme_overrides/"
+
+
 static func for_id(id: StringName) -> Resource:
 	var data := _registry()
 	var entries: Array = data.get("themes", [])
@@ -17,7 +21,47 @@ static func for_id(id: StringName) -> Resource:
 	if selected.is_empty():
 		target = String(DEFAULT_ID)
 		selected = _entry(entries, target)
-	return _build(target, selected, data.get("textures", {}))
+	var merged_textures := (data.get("textures", {}) as Dictionary).duplicate(true)
+	var merged_entry := selected.duplicate(true)
+	for base_dir in [FILTER_BUILTIN_DIR, FILTER_USER_DIR]:
+		var ov := _load_json_dict(base_dir + ReplayManifest.safe_id(target) + ".json")
+		if not ov.is_empty():
+			_merge_override_dict(merged_entry, merged_textures, ov)
+	return _build(target, merged_entry, merged_textures)
+
+
+static func apply_override_dict(base_entry: Dictionary, base_textures: Dictionary, override_data: Dictionary) -> Dictionary:
+	var entry_copy := base_entry.duplicate(true)
+	var tex_copy := base_textures.duplicate(true)
+	_merge_override_dict(entry_copy, tex_copy, override_data)
+	return {"entry": entry_copy, "textures": tex_copy}
+
+
+static func _merge_override_dict(entry: Dictionary, textures: Dictionary, ov: Dictionary) -> void:
+	if ov.has("palette") and typeof(ov["palette"]) == TYPE_DICTIONARY:
+		var pal: Dictionary = entry.get("palette", {}).duplicate(true)
+		var ov_pal: Dictionary = ov["palette"]
+		for k in ov_pal.keys():
+			pal[k] = ov_pal[k]
+		entry["palette"] = pal
+	if ov.has("textures") and typeof(ov["textures"]) == TYPE_DICTIONARY:
+		var ov_tex: Dictionary = ov["textures"]
+		for tk in ov_tex.keys():
+			textures[tk] = ov_tex[tk]
+
+
+static func _load_json_dict(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var text := f.get_as_text()
+	f.close()
+	var j := JSON.new()
+	if j.parse(text) != OK or typeof(j.data) != TYPE_DICTIONARY:
+		return {}
+	return j.data as Dictionary
 
 
 static func ids() -> Array[StringName]:

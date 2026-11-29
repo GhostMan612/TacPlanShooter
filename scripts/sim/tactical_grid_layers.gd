@@ -268,3 +268,144 @@ func canonical_state_hash() -> String:
 		"occupant_id": Array(occupant_id),
 	}
 	return ReplayManifest.canonical(payload).sha256_text()
+
+
+static func compute_range_map(
+	map: GreyboxMap,
+	origin: Vector2i,
+	radius: int,
+	respect_los: bool = true
+) -> PackedByteArray:
+	var out := PackedByteArray()
+	if map == null or map.width_cells <= 0 or map.height_cells <= 0 or radius < 0:
+		return out
+	var w := map.width_cells
+	var h := map.height_cells
+	out.resize(w * h)
+	out.fill(0)
+	if not map.in_bounds(origin):
+		return out
+	var segs: Array = map.get_wall_segments() if respect_los else []
+	var origin_center := Vector2(origin) + Vector2(0.5, 0.5)
+	var r_sq := radius * radius
+	var max_span := float(radius + 1)
+	var y_min := maxi(0, origin.y - radius)
+	var y_max := mini(h - 1, origin.y + radius)
+	var x_min := maxi(0, origin.x - radius)
+	var x_max := mini(w - 1, origin.x + radius)
+	for y in range(y_min, y_max + 1):
+		for x in range(x_min, x_max + 1):
+			var dx := x - origin.x
+			var dy := y - origin.y
+			var d_sq := dx * dx + dy * dy
+			if d_sq > r_sq:
+				continue
+			var cell := Vector2i(x, y)
+			if respect_los and cell != origin:
+				var target_center := Vector2(cell) + Vector2(0.5, 0.5)
+				if not _blast_ray_reaches(origin_center, target_center, segs, cell, map):
+					continue
+			var dist := sqrt(float(d_sq))
+			var weight := clampi(int(round((1.0 - dist / max_span) * 255.0)), 1, 255)
+			out[y * w + x] = weight
+	return out
+
+
+static func _blast_ray_reaches(
+	origin_center: Vector2,
+	target_center: Vector2,
+	segs: Array,
+	target_cell: Vector2i,
+	map: GreyboxMap
+) -> bool:
+	if not map.is_solid(target_cell) and not map.door_cells.has(target_cell):
+		return CombatSystem.line_clear(origin_center, target_center, segs)
+	var dir := (origin_center - target_center).normalized()
+	var face_point := target_center + dir * 0.52
+	return CombatSystem.line_clear(origin_center, face_point, segs)
+
+
+static func cells_in_range_map(range_map: PackedByteArray, w: int, min_weight: int = 1) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if w <= 0 or range_map.is_empty():
+		return out
+	var h := int(range_map.size() / w)
+	for y in range(h):
+		for x in range(w):
+			if int(range_map[y * w + x]) >= min_weight:
+				out.append(Vector2i(x, y))
+	return out
+
+
+func assess_blast_preview(
+	map: GreyboxMap,
+	origin: Vector2i,
+	radius: int,
+	friendly_cells: Array[Vector2i],
+	enemy_cells: Array[Vector2i],
+	hostage_cells: Array[Vector2i],
+	respect_los: bool = true
+) -> Dictionary:
+	var rmap := compute_range_map(map, origin, radius, respect_los)
+	var affected := cells_in_range_map(rmap, width, 1)
+	var lookup := {}
+	for c in affected:
+		lookup[c] = true
+	var f_hits := 0
+	for fc in friendly_cells:
+		if lookup.has(fc):
+			f_hits += 1
+	var e_hits := 0
+	for ec in enemy_cells:
+		if lookup.has(ec):
+			e_hits += 1
+	var h_hits := 0
+	for hc in hostage_cells:
+		if lookup.has(hc):
+			h_hits += 1
+	var walls: Array[Vector2i] = []
+	for c in affected:
+		if c.x >= 1 and c.x <= width - 2 and c.y >= 1 and c.y <= height - 2:
+			var t := tile_at(c.x, c.y)
+			if t == int(TileType.WALL_BREACHABLE) or t == int(TileType.WINDOW_GLASS):
+				walls.append(c)
+	return {
+		"range_map": rmap,
+		"affected_cells": affected,
+		"friendly_hits": f_hits,
+		"enemy_hits": e_hits,
+		"hostage_hits": h_hits,
+		"destructible_walls": walls,
+	}
+
+
+func apply_range_structural_damage(
+	map: GreyboxMap,
+	range_map: PackedByteArray,
+	power: int,
+	constants: TacticalConstants = null
+) -> Array[Vector2i]:
+	var breached: Array[Vector2i] = []
+	if width <= 2 or height <= 2 or power <= 0 or range_map.size() != width * height:
+		return breached
+	var wall_threshold: int = constants.breach_damage_wall_threshold if constants != null else 3
+	for y in range(1, height - 1):
+		for x in range(1, width - 1):
+			var idx := cell_idx(x, y)
+			if int(range_map[idx]) <= 0:
+				continue
+			var tile_type := int(semantic_tiles[idx])
+			if tile_type != int(TileType.WALL_BREACHABLE) and tile_type != int(TileType.WINDOW_GLASS):
+				continue
+			breach_damage[idx] += power
+			var needed := 1 if tile_type == int(TileType.WINDOW_GLASS) else wall_threshold
+			if breach_damage[idx] >= needed:
+				semantic_tiles[idx] = int(TileType.FLOOR)
+				rubble_flags[idx] = 1
+				var cell := Vector2i(x, y)
+				if map != null:
+					map.solid_cells.erase(cell)
+					map.wall_materials.erase(cell)
+				recompute_autotile_3x3(x, y)
+				breached.append(cell)
+	return breached

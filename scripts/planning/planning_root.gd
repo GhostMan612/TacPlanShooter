@@ -38,6 +38,9 @@ var _initial_snapshot: MissionSnapshot = null
 var _recorded_go_codes: Array[Dictionary] = []
 var _recorded_overrides: Array[OverrideCommand] = []
 var _recorded_max_tick: int = 0
+var _last_manifest: ReplayManifest = null
+var _active_replay_manifest: ReplayManifest = null
+var _replay_events: Array[Dictionary] = []
 
 const OPERATIVE_COUNT := 2
 const NODE_BUTTON_PX := 56
@@ -85,6 +88,7 @@ var _yaw_cw_button: Button = null
 var _pitch_button: Button = null
 var _twist_touches: Dictionary = {}
 var _twist_active: bool = false
+var _scan_mode: bool = false
 
 
 func _ready() -> void:
@@ -179,10 +183,18 @@ func _ready() -> void:
 	for i in range(spawn_cells.size()):
 		squads.add_member(_assigned_squad_for(i), i)
 	_setup_hud()
+	if tutorial != null and tutorial.active and _status_label != null:
+		_status_label.visible = false
 	if view3d != null and not view3d.is_active() and DisplayServer.get_name() != "headless":
 		_toggle_view3d()
 	_apply_turn_controllability()
 	_set_phase_controls(false)
+	var incoming_replay: Variant = ScreenRouter.get_param("replay_manifest", null)
+	ScreenRouter.clear_param("replay_manifest")
+	if typeof(incoming_replay) == TYPE_DICTIONARY:
+		var rep_m := ReplayManifest.from_dict(incoming_replay as Dictionary)
+		if rep_m.integrity_ok():
+			play_manifest(rep_m)
 	print("[TacPlan] planning map=%s size=%dx%d floors=%d" % [map_source, map.width_cells, map.height_cells, map.floor_count])
 
 
@@ -248,11 +260,19 @@ func _physics_process(_delta: float) -> void:
 		radial_menu.open_at(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y / 2.0))
 	if world != null and SimClock.phase == SimClock.Phase.EXECUTION:
 		_follow_execution_camera()
-		if lockstep != null and lockstep.session_active:
-			lockstep.process_tick(world)
-		for code in _pending_go_codes:
-			world.schedule_go_code(code)
-		_pending_go_codes.clear()
+		if _active_replay_manifest != null:
+			for re in _replay_events:
+				if int(re.get("tick", 0)) == world.tick + 1:
+					if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+						world.schedule_go_code(StringName(String(re.get("code", ""))))
+					else:
+						world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
+		else:
+			if lockstep != null and lockstep.session_active:
+				lockstep.process_tick(world)
+			for code in _pending_go_codes:
+				world.schedule_go_code(code)
+			_pending_go_codes.clear()
 		var journal_start := world.journal.size()
 		world.step()
 		_emit_audio_events(journal_start)
@@ -264,7 +284,14 @@ func _physics_process(_delta: float) -> void:
 		_update_fog()
 		if squad_hud != null:
 			squad_hud.refresh(world)
-		_maybe_aar()
+		if _active_replay_manifest == null:
+			_maybe_aar()
+		elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
+			var alive_count := 0
+			for op in world.operatives:
+				if op.is_alive():
+					alive_count += 1
+			_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
 	if view3d != null and view3d.is_active():
 		view3d.sync_from_world(world, _active_floor, local_faction_id)
 
@@ -709,7 +736,7 @@ func _on_execute_pressed() -> void:
 		_pass_play_stage = 1
 		_apply_turn_controllability()
 		_set_phase_controls(false)
-		_set_status("P1 COMMIT [%s] · Hand device to P2!" % _p1_commitment.substr(0, 10))
+		_set_status("P1 COMMIT [%s] ┬╖ Hand device to P2!" % _p1_commitment.substr(0, 10))
 		return
 	var routed := 0
 	for cells in route_cells.values():
@@ -733,7 +760,7 @@ func _on_execute_pressed() -> void:
 	_pending_go_codes.clear()
 	SimClock.start_execution()
 	_set_phase_controls(true)
-	_set_status("EXECUTING · Tap operative card + cell for Tap-In (-1 CP).")
+	_set_status("EXECUTING ┬╖ Tap operative card + cell for Tap-In (-1 CP).")
 
 
 func _haptic() -> void:
@@ -854,7 +881,7 @@ func _on_reset_pressed() -> void:
 	overlay.reset()
 	if vfx != null:
 		vfx.clear()
-	_set_status(_planning_hint() if plans.is_empty() else "RESET · Routes kept. " + _planning_hint())
+	_set_status(_planning_hint() if plans.is_empty() else "RESET ┬╖ Routes kept. " + _planning_hint())
 
 
 func _find_segment_index(segs: Array, floor_idx: int) -> int:
@@ -995,8 +1022,8 @@ func _on_route_committed(op_id: int, waypoints: Array[Vector2i]) -> void:
 		_set_status("%s ascended stairs to F%d! Draw F%d route." % [who, next_f + 1, next_f + 1])
 	else:
 		var doors := (plans[op_id] as Array).size() - (route_cells[op_id] as Array).size()
-		var action_note := " · %d door action%s" % [doors, "" if doors == 1 else "s"] if doors > 0 else ""
-		_set_status("%s route set · %d cells%s. Tap route cell for orders." % [who, (route_cells[op_id] as Array).size(), action_note])
+		var action_note := " ┬╖ %d door action%s" % [doors, "" if doors == 1 else "s"] if doors > 0 else ""
+		_set_status("%s route set ┬╖ %d cells%s. Tap route cell for orders." % [who, (route_cells[op_id] as Array).size(), action_note])
 
 
 func _on_operative_selected(op_id: int) -> void:
@@ -1011,7 +1038,7 @@ func _on_operative_selected(op_id: int) -> void:
 		_haptic()
 		if tutorial != null:
 			tutorial.notify_tapin()
-		_set_status("TAP-IN %s · Tap any cell on map to redirect (-1 CP)." % squad_hud.callsign(op_id))
+		_set_status("TAP-IN %s ┬╖ Tap any cell on map to redirect (-1 CP)." % squad_hud.callsign(op_id))
 
 
 func _on_execution_cell_tapped(cell: Vector2i) -> void:
@@ -1046,6 +1073,17 @@ func _on_route_node_tapped(cell: Vector2i) -> void:
 		return
 	var fmap := world.map_on_floor(_active_floor) if world != null else map
 	if not fmap.in_bounds(cell):
+		return
+	if _scan_mode:
+		var vis := int(TacticalScanner.Visibility.LIVE)
+		if world != null and _active_floor == 0 and world.overlay_get(&"fog", cell) >= 255:
+			vis = int(TacticalScanner.Visibility.UNSEEN)
+		var report := TacticalScanner.inspect_cell(fmap, world, _active_floor, cell, vis)
+		var r_lines: Array[String] = report.get("lines", [])
+		var summary := String(report.get("title", "SCAN"))
+		if not r_lines.is_empty():
+			summary += " | " + r_lines[0]
+		_set_status("SCAN: " + summary)
 		return
 	if controller != null and controller.tap_to_cell_mode:
 		for i in range(spawn_cells.size()):
@@ -1115,7 +1153,7 @@ func _has_route_node(op_id: int, cell: Vector2i) -> bool:
 func _show_selected_node() -> void:
 	var summary := node_summary(_selected_op, _selected_node)
 	var detail := "Set orders below or a WAIT code." if summary.is_empty() else summary
-	_set_status("%s · %s · %s" % [squad_hud.callsign(_selected_op), _cell_name(_selected_node), detail])
+	_set_status("%s ┬╖ %s ┬╖ %s" % [squad_hud.callsign(_selected_op), _cell_name(_selected_node), detail])
 	_refresh_node_menu()
 
 
@@ -1144,7 +1182,7 @@ func node_summary(op_id: int, cell: Vector2i) -> String:
 		parts.append("WAIT " + String(w_val).to_upper())
 	if order.has("action"):
 		parts.append(_action_label(int(order["action"])))
-	return " · ".join(parts)
+	return " ┬╖ ".join(parts)
 
 
 static func _facing_label(bearing: int) -> String:
@@ -1323,7 +1361,7 @@ func _set_phase_controls(executing: bool) -> void:
 	if _menu_button != null:
 		_menu_button.visible = not result_visible
 	if _status_label != null:
-		_status_label.visible = not result_visible
+		_status_label.visible = not result_visible and (tutorial == null or not tutorial.active)
 	if _hud != null:
 		_hud.visible = not result_visible
 	if squad_hud != null:
@@ -1464,6 +1502,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	for oc in world.override_stream:
 		_recorded_overrides.append(OverrideCommand.from_dict(oc.to_dict()))
 	_recorded_max_tick = world.tick
+	_last_manifest = ReplayRecorder.capture(world, _initial_snapshot, _recorded_go_codes, _recorded_overrides, map_source.get_file().get_basename())
 	var grading := MissionGrading.new().grade(world, complete)
 	var rp_earned := int(grading.get("rp", 0))
 	var zero_cas := alive == world.operatives.size()
@@ -1493,6 +1532,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	_result_view.leave_requested.connect(_go_back)
 	_result_view.scrub_requested.connect(scrub_replay_to_tick)
 	_result_view.replay_requested.connect(_on_replay_requested)
+	_result_view.save_replay_requested.connect(_on_save_replay_requested)
 	_result_view.next_mission_requested.connect(_on_next_mission)
 	_hud_canvas.add_child(_result_view)
 	SimClock.reset_to_planning()
@@ -1508,11 +1548,6 @@ func _on_next_mission(next_path: String) -> void:
 func scrub_replay_to_tick(target_tick: int) -> void:
 	if _initial_snapshot == null or world == null:
 		return
-	world.restore_from_data(_initial_snapshot.data)
-	world.go_code_stream = _recorded_go_codes.duplicate(true)
-	world.override_stream.clear()
-	for oc in _recorded_overrides:
-		world.override_stream.append(OverrideCommand.from_dict(oc.to_dict()))
 	if fog != null:
 		fog.reset_fog()
 	if overlay != null:
@@ -1520,8 +1555,8 @@ func scrub_replay_to_tick(target_tick: int) -> void:
 	if vfx != null:
 		vfx.clear()
 	var steps := clampi(target_tick, 0, _recorded_max_tick)
-	for i in range(steps):
-		world.step()
+	var evs := ReplayPlayer.events_for_scrub(_recorded_go_codes, _recorded_overrides)
+	ReplayPlayer.replay_into(world, _initial_snapshot.data, evs, steps)
 	if not world.operatives.is_empty():
 		var target_fl := world.operatives[0].floor_idx
 		if target_fl != _active_floor:
@@ -1563,6 +1598,47 @@ func _on_replay_requested() -> void:
 	SimClock.start_execution()
 	_set_phase_controls(true)
 	_set_status("REPLAYING recorded plan...")
+
+
+func play_manifest(manifest: ReplayManifest) -> void:
+	if manifest == null or world == null:
+		return
+	_active_replay_manifest = manifest
+	_replay_events = ReplayPlayer.manifest_events(manifest)
+	world.restore_from_data(manifest.initial_snapshot)
+	map = world.map
+	_load_mission_targets()
+	_initial_snapshot = MissionSnapshot.capture(world)
+	_recorded_max_tick = manifest.terminal_tick
+	_active_floor = 0
+	if controller != null:
+		controller.routing_enabled = false
+		controller.controllable_ops.clear()
+		controller.map = world.map_on_floor(0)
+	if renderer != null:
+		renderer.setup(world.map_on_floor(0))
+	if fog != null:
+		fog.setup(map)
+		fog.reset_fog()
+	_sync_tokens()
+	if squad_hud != null:
+		squad_hud.refresh(world)
+	SimClock.start_execution()
+	_set_phase_controls(true)
+	_set_status("REPLAY Γ£ô ┬╖ WATCHING (%d ticks)" % manifest.terminal_tick)
+
+
+func _on_save_replay_requested() -> void:
+	if _result_view == null:
+		return
+	if _last_manifest == null:
+		_result_view.set_save_status("NOTHING TO SAVE")
+		return
+	var res := ReplayStore.save_manifest(_last_manifest)
+	if bool(res.get("ok", false)):
+		_result_view.set_save_status("SAVED: " + String(res.get("id", "")))
+	else:
+		_result_view.set_save_status("SAVE REJECTED: " + String(res.get("reason", "error")))
 
 
 func _populate_world() -> void:

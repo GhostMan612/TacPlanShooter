@@ -24,6 +24,8 @@ var _rng := RandomNumberGenerator.new()
 var bgm: Node = null
 var _sfx_pool: Dictionary = {}
 var _sfx_cursor: Dictionary = {}
+var _budget := VoiceBudgetRouter.new()
+var _pitch_step: int = 0
 
 
 func _ready() -> void:
@@ -149,8 +151,22 @@ func _play_squelch(kind: StringName) -> void:
 	_play_path(path, bus)
 
 
-func _play_path(path: String, bus_name: StringName) -> void:
+func play_anim_event(event_id: StringName) -> bool:
+	var spec := VoiceBudgetRouter.resolve_anim_event(event_id)
+	if spec.is_empty():
+		return false
+	var essential := bool(spec.get("essential", false))
+	var dur_ms := int(spec.get("dur_ms", 250))
+	if not _budget.request_voice(Time.get_ticks_msec(), dur_ms, essential):
+		return false
+	_play_path(String(spec["path"]), spec["bus"] as StringName, essential)
+	return true
+
+
+func _play_path(path: String, bus_name: StringName, essential: bool = true) -> void:
 	if not is_inside_tree() or not ResourceLoader.exists(path):
+		return
+	if not _budget.request_voice(Time.get_ticks_msec(), 300, essential):
 		return
 	var stream := ResourceLoader.load(path, "AudioStream") as AudioStream
 	if stream == null:
@@ -165,8 +181,13 @@ func _play_path(path: String, bus_name: StringName) -> void:
 		_sfx_pool[bus_name] = arr
 		_sfx_cursor[bus_name] = 0
 	var pool: Array[AudioStreamPlayer] = _sfx_pool[bus_name]
-	var idx: int = int(_sfx_cursor[bus_name]) % SFX_POOL_SLOTS
-	var pl := pool[idx]
-	_sfx_cursor[bus_name] = idx + 1
+	var idx: int = _budget.next_variant_index(bus_name, SFX_POOL_SLOTS, _pitch_step) - 1
+	var pl := pool[posmod(idx, SFX_POOL_SLOTS)]
+	_sfx_cursor[bus_name] = int(_sfx_cursor[bus_name]) + 1
+	_pitch_step += 1
+	if bus_name == &"RadioComms":
+		pl.pitch_scale = VoiceBudgetRouter.next_pitch_scale(_pitch_step)
+	else:
+		pl.pitch_scale = 1.0
 	pl.stream = stream
 	pl.play()

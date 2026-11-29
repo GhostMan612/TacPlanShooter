@@ -6,7 +6,7 @@ class_name ScreenRouter
 extends RefCounted
 
 
-enum Stage { SPLASH, TITLE, LOADING, PREP, IN_MISSION, AAR, CAMPAIGN, SETTINGS, HQ, CREDITS, MAP_EDITOR, TWO_PLAYER }
+enum Stage { SPLASH, TITLE, LOADING, PREP, IN_MISSION, AAR, CAMPAIGN, SETTINGS, HQ, CREDITS, MAP_EDITOR, TWO_PLAYER, REPLAYS }
 
 
 signal advanced(stage: int)
@@ -45,6 +45,8 @@ static func scene_for(s: int) -> String:
 			return "res://scenes/map_editor.tscn"
 		Stage.TWO_PLAYER:
 			return "res://scenes/two_player.tscn"
+		Stage.REPLAYS:
+			return "res://scenes/replays.tscn"
 	return ""
 
 
