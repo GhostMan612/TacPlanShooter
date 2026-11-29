@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://do0l8ncaq5nd"
-path="res://.godot/imported/hostage_8dir.png-70080a0f322d8a71122a64ce41b8e604.ctex"
+uid="uid://p5hostage_8dir"
+path="res://.godot/imported/hostage_8dir.png-8dir.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/sprites/8dir/hostage_8dir.png"
-dest_files=["res://.godot/imported/hostage_8dir.png-70080a0f322d8a71122a64ce41b8e604.ctex"]
+dest_files=["res://.godot/imported/hostage_8dir.png-8dir.ctex"]
 
 [params]
 

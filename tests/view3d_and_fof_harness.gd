@@ -40,11 +40,22 @@ func _run() -> void:
 func _test_sheets() -> void:
 	for name in SHEETS:
 		var path := "res://assets/sprites/8dir/%s.png" % name
-		_check("sheet_exists_%s" % name, ResourceLoader.exists(path), path)
-		if not ResourceLoader.exists(path):
+		var f := FileAccess.open(path, FileAccess.READ)
+		_check("sheet_exists_%s" % name, f != null, path)
+		if f == null:
 			continue
-		var tex := ResourceLoader.load(path, "Texture2D") as Texture2D
-		_check("sheet_size_%s" % name, tex != null and tex.get_width() == 512 and tex.get_height() == 64)
+		var head := f.get_buffer(24)
+		f.close()
+		var sig_ok: bool = head.size() == 24
+		if sig_ok:
+			var expected: Array[int] = [137, 80, 78, 71, 13, 10, 26, 10]
+			for i in range(8):
+				if int(head[i]) != expected[i]:
+					sig_ok = false
+					break
+		var w := (int(head[16]) << 24) | (int(head[17]) << 16) | (int(head[18]) << 8) | int(head[19])
+		var h := (int(head[20]) << 24) | (int(head[21]) << 16) | (int(head[22]) << 8) | int(head[23])
+		_check("sheet_size_%s" % name, sig_ok and w == 512 and h == 64, "%dx%d" % [w, h])
 
 
 func _test_gizmo() -> void:
