@@ -182,6 +182,8 @@ func _ready() -> void:
 	for i in range(spawn_cells.size()):
 		squads.add_member(_assigned_squad_for(i), i)
 	_setup_hud()
+	if tutorial != null and tutorial.active and _status_label != null:
+		_status_label.visible = false
 	if view3d != null and not view3d.is_active() and DisplayServer.get_name() != "headless":
 		_toggle_view3d()
 	_apply_turn_controllability()
