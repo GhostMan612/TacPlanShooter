@@ -38,6 +38,9 @@ var _initial_snapshot: MissionSnapshot = null
 var _recorded_go_codes: Array[Dictionary] = []
 var _recorded_overrides: Array[OverrideCommand] = []
 var _recorded_max_tick: int = 0
+var _last_manifest: ReplayManifest = null
+var _active_replay_manifest: ReplayManifest = null
+var _replay_events: Array[Dictionary] = []
 
 const OPERATIVE_COUNT := 2
 const NODE_BUTTON_PX := 56
@@ -183,6 +186,12 @@ func _ready() -> void:
 		_toggle_view3d()
 	_apply_turn_controllability()
 	_set_phase_controls(false)
+	var incoming_replay: Variant = ScreenRouter.get_param("replay_manifest", null)
+	ScreenRouter.clear_param("replay_manifest")
+	if typeof(incoming_replay) == TYPE_DICTIONARY:
+		var rep_m := ReplayManifest.from_dict(incoming_replay as Dictionary)
+		if rep_m.integrity_ok():
+			play_manifest(rep_m)
 	print("[TacPlan] planning map=%s size=%dx%d floors=%d" % [map_source, map.width_cells, map.height_cells, map.floor_count])
 
 
@@ -248,11 +257,19 @@ func _physics_process(_delta: float) -> void:
 		radial_menu.open_at(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y / 2.0))
 	if world != null and SimClock.phase == SimClock.Phase.EXECUTION:
 		_follow_execution_camera()
-		if lockstep != null and lockstep.session_active:
-			lockstep.process_tick(world)
-		for code in _pending_go_codes:
-			world.schedule_go_code(code)
-		_pending_go_codes.clear()
+		if _active_replay_manifest != null:
+			for re in _replay_events:
+				if int(re.get("tick", 0)) == world.tick + 1:
+					if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+						world.schedule_go_code(StringName(String(re.get("code", ""))))
+					else:
+						world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
+		else:
+			if lockstep != null and lockstep.session_active:
+				lockstep.process_tick(world)
+			for code in _pending_go_codes:
+				world.schedule_go_code(code)
+			_pending_go_codes.clear()
 		var journal_start := world.journal.size()
 		world.step()
 		_emit_audio_events(journal_start)
@@ -264,7 +281,14 @@ func _physics_process(_delta: float) -> void:
 		_update_fog()
 		if squad_hud != null:
 			squad_hud.refresh(world)
-		_maybe_aar()
+		if _active_replay_manifest == null:
+			_maybe_aar()
+		elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
+			var alive_count := 0
+			for op in world.operatives:
+				if op.is_alive():
+					alive_count += 1
+			_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
 	if view3d != null and view3d.is_active():
 		view3d.sync_from_world(world, _active_floor, local_faction_id)
 
@@ -1464,6 +1488,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	for oc in world.override_stream:
 		_recorded_overrides.append(OverrideCommand.from_dict(oc.to_dict()))
 	_recorded_max_tick = world.tick
+	_last_manifest = ReplayRecorder.capture(world, _initial_snapshot, _recorded_go_codes, _recorded_overrides, map_source.get_file().get_basename())
 	var grading := MissionGrading.new().grade(world, complete)
 	var rp_earned := int(grading.get("rp", 0))
 	var zero_cas := alive == world.operatives.size()
@@ -1493,6 +1518,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	_result_view.leave_requested.connect(_go_back)
 	_result_view.scrub_requested.connect(scrub_replay_to_tick)
 	_result_view.replay_requested.connect(_on_replay_requested)
+	_result_view.save_replay_requested.connect(_on_save_replay_requested)
 	_result_view.next_mission_requested.connect(_on_next_mission)
 	_hud_canvas.add_child(_result_view)
 	SimClock.reset_to_planning()
@@ -1508,11 +1534,6 @@ func _on_next_mission(next_path: String) -> void:
 func scrub_replay_to_tick(target_tick: int) -> void:
 	if _initial_snapshot == null or world == null:
 		return
-	world.restore_from_data(_initial_snapshot.data)
-	world.go_code_stream = _recorded_go_codes.duplicate(true)
-	world.override_stream.clear()
-	for oc in _recorded_overrides:
-		world.override_stream.append(OverrideCommand.from_dict(oc.to_dict()))
 	if fog != null:
 		fog.reset_fog()
 	if overlay != null:
@@ -1520,8 +1541,8 @@ func scrub_replay_to_tick(target_tick: int) -> void:
 	if vfx != null:
 		vfx.clear()
 	var steps := clampi(target_tick, 0, _recorded_max_tick)
-	for i in range(steps):
-		world.step()
+	var evs := ReplayPlayer.events_for_scrub(_recorded_go_codes, _recorded_overrides)
+	ReplayPlayer.replay_into(world, _initial_snapshot.data, evs, steps)
 	if not world.operatives.is_empty():
 		var target_fl := world.operatives[0].floor_idx
 		if target_fl != _active_floor:
@@ -1563,6 +1584,47 @@ func _on_replay_requested() -> void:
 	SimClock.start_execution()
 	_set_phase_controls(true)
 	_set_status("REPLAYING recorded plan...")
+
+
+func play_manifest(manifest: ReplayManifest) -> void:
+	if manifest == null or world == null:
+		return
+	_active_replay_manifest = manifest
+	_replay_events = ReplayPlayer.manifest_events(manifest)
+	world.restore_from_data(manifest.initial_snapshot)
+	map = world.map
+	_load_mission_targets()
+	_initial_snapshot = MissionSnapshot.capture(world)
+	_recorded_max_tick = manifest.terminal_tick
+	_active_floor = 0
+	if controller != null:
+		controller.routing_enabled = false
+		controller.controllable_ops.clear()
+		controller.map = world.map_on_floor(0)
+	if renderer != null:
+		renderer.setup(world.map_on_floor(0))
+	if fog != null:
+		fog.setup(map)
+		fog.reset_fog()
+	_sync_tokens()
+	if squad_hud != null:
+		squad_hud.refresh(world)
+	SimClock.start_execution()
+	_set_phase_controls(true)
+	_set_status("REPLAY ✓ · WATCHING (%d ticks)" % manifest.terminal_tick)
+
+
+func _on_save_replay_requested() -> void:
+	if _result_view == null:
+		return
+	if _last_manifest == null:
+		_result_view.set_save_status("NOTHING TO SAVE")
+		return
+	var res := ReplayStore.save_manifest(_last_manifest)
+	if bool(res.get("ok", false)):
+		_result_view.set_save_status("SAVED: " + String(res.get("id", "")))
+	else:
+		_result_view.set_save_status("SAVE REJECTED: " + String(res.get("reason", "error")))
 
 
 func _populate_world() -> void:

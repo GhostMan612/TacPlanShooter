@@ -15,6 +15,7 @@ const SCREENS: Array[String] = [
 	"res://scenes/hq.tscn",
 	"res://scenes/credits.tscn",
 	"res://scenes/map_editor.tscn",
+	"res://scenes/replays.tscn",
 	"res://scenes/planning.tscn",
 ]
 
@@ -108,14 +109,14 @@ func _check(ok: bool, what: String) -> void:
 func _inspect(path: String, inst: Node) -> void:
 	if inst is TitleScreen:
 		var title := inst as TitleScreen
-		_check(title.buttons.size() == 7, "title has 7 menu buttons")
+		_check(title.buttons.size() == 8, "title has 8 menu buttons")
 		var enabled := 0
 		for k in title.buttons.keys():
 			var b: Button = title.buttons[k]
 			_check(b.get_combined_minimum_size().y >= float(ThemeManager.TOUCH_MIN_STANDARD), "title button touch height " + String(k))
 			if not b.disabled:
 				enabled += 1
-		_check(enabled == 7, "title enabled buttons = 7")
+		_check(enabled == 8, "title enabled buttons = 8")
 	elif inst is MissionPrepScreen:
 		var mp := inst as MissionPrepScreen
 		_check(mp.tab_buttons.size() == 5 and mp.build_loadout().size() == 2, "prep mounts 5 tabs and default 2-op loadout")
