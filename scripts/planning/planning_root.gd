@@ -1473,6 +1473,10 @@ func _maybe_aar() -> void:
 			_reached_checkpoints[c3] = true
 		at_exit = at_exit or (op.done and _exits.has(c3))
 	var mission := world.check_mission()
+	var rules := MissionRules.evaluate(world)
+	if bool(rules.get("failed", false)):
+		_show_result(false, String(rules.get("reason", "ROE violation.")), alive, true)
+		return
 	if alive == 0:
 		_show_result(false, "No operatives remaining.", alive, halted)
 	elif bool(mission.get("complete", false)) and all_finished and world.pending.is_empty() and world.entities.is_empty():
@@ -1668,6 +1672,14 @@ func _populate_world() -> void:
 					continue
 				world.add_enemy(eid, cell, StringName(String(entry.get("archetype", ""))), float(entry.get("facing_deg", 0.0)), fl)
 				eid += 1
+	var hid := 0
+	for fl in range(world.floor_maps.size()):
+		var fm := world.floor_maps[fl]
+		for entry in fm.hostage_spawns:
+			var hcell := MapEditorValidator.cell_of(entry)
+			if fm.in_bounds(hcell) and not fm.is_solid(hcell):
+				world.add_hostage(hid, hcell, fl)
+				hid += 1
 
 
 func _load_session_configs() -> void:

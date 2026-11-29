@@ -110,3 +110,11 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ⬜ Route B requires JDK 11 and the SDK platform, build-tools, and NDK versions pinned by the generated template.
 - ⬜ Release signing flow (deferred until store-ready; debug keystore only, never committed)
 
+## GOD-TIER v1.0 Gold Master (P2–P6) — gates remapped after Wave 2
+- ✅ P2: live `SimHostage` rescue/escort/extract/KIA + custody + `MissionRules` ROE + grading bonuses (CP-111) — `[HOSTAGE_ROE] RESULT PASS failures=0` (Session 34).
+- ⬜ P3: `LOCKPICK` / `UNDERDOOR_CAM` / `SMOKE` + `GhostPreviewSim` collision preview (CP-112).
+- ⬜ P4: `SquadDoctrine` branch tree + loadout-to-sim skill/CP bridge + OP-02..OP-10 encounters (CP-113).
+- ⬜ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114).
+- ⬜ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110).
+- ⬜ USER gate still open: CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025.
+

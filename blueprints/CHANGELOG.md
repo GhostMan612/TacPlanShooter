@@ -3,6 +3,13 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 34 — 2026-11-29 — GOD-TIER P2 hostage rescue, custody & ROE (CP-111)
+- Completed the live hostage layer already partly present in `SimWorld`: `SimHostage` captive/following/extracted/KIA state machine with escort, ducking, extraction-cell detection and frag casualties; `MissionRules.evaluate()` for ROE failure on any hostage KIA; surrendered-enemy custody via `secured_enemies`.
+- Wired `PlanningRoot` to spawn hostages from every floor's `hostage_spawns` and fail the mission immediately on an ROE violation; `TacticalOverlay` now draws captive/following, extracted and KIA hostage markers. `MissionGrading` awards `+20` RP per extraction, `+15` per secured enemy and `-50` per hostage KIA while leaving Wave 1 RP totals unchanged when no hostages exist.
+- Gate IDs in the GOD-TIER roadmap were remapped: CP-105–CP-109 are owned by Wave 2, so P2 becomes **CP-111** (P3→CP-112, P4→CP-113, P5→CP-114, P6→CP-110).
+- Adaptation: the custody harness sets the surrendered enemy to 1000 HP and the operative to ADVANCE mode because Wave 1's combat duel deliberately fires until death; no production combat behavior was changed.
+- Gates: `[HOSTAGE_ROE] RESULT PASS failures=0` (4/4), determinism/replay/release `failures=0`, `[SMOKE] RESULT PASS failures=0`, `[PARSE_ALL] RESULT PASS`, `ci_gate.sh` gate ok on all six logs, `HYGIENE_COMMENTS=0 SIM_PURITY_BAD=0`, editor class cache already contains `SimHostage`/`MissionRules`. CP-111 flipped PASSED.
+
 ## Session 33 — 2026-11-29 — Wave 2 Phase E Android 16, battery & release (CP-109)
 - Added `PowerGovernor` with visual-only FPS/VFX budgets (planning 30, nominal 60, eco 45, critical 30, high-refresh up to 120) wired into `SimClock`; `Engine.physics_ticks_per_second` remains 60 and the 30→60→30 planning/execution behavior is preserved.
 - Added `GamepadMapper` deadzone/profile/glyph mapping, `UiKit.foldable_content_margins()` 920px foldable column, smooth skippable `SplashScreen` fade (instant in headless), `ProgressionSave` TPSAVE1 SHA-256 envelope with tamper rejection and union/peak-RP conflict merge, and `tools/verify_apk_release.py` Android 16 ELF/manifest/security auditor with `--self-test`.

@@ -121,3 +121,14 @@ func _draw() -> void:
 			var fade := clampf(1.0 - age_sec / 20.0, 0.25, 1.0)
 			draw_polyline(closed, Color(hostile_color.r, hostile_color.g, hostile_color.b, 0.7 * fade), 1.0)
 			draw_string(font, px + Vector2(-DIAMOND_RADIUS, -DIAMOND_RADIUS - 2.0), "?%ds" % int(age_sec), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, Color(ink.r, ink.g, ink.b, fade))
+	for h in world.hostages:
+		if h.floor_idx != view_floor:
+			continue
+		var px: Vector2 = h.pos * s
+		if h.state == int(SimHostage.State.KIA):
+			draw_line(px + Vector2(-5, -5), px + Vector2(5, 5), Color(1.0, 0.25, 0.2), 2.0)
+			draw_line(px + Vector2(5, -5), px + Vector2(-5, 5), Color(1.0, 0.25, 0.2), 2.0)
+		elif h.state == int(SimHostage.State.EXTRACTED):
+			draw_rect(Rect2(px - Vector2(5, 5), Vector2(10, 10)), Color(0.3, 0.95, 0.45))
+		else:
+			draw_rect(Rect2(px - Vector2(5, 5), Vector2(10, 10)), Color(0.2, 0.85, 0.95))
