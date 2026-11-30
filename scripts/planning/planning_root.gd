@@ -554,7 +554,7 @@ func _place_hud() -> void:
 	_cpu_label.text = "CP %d/%d" % [world.tapin_points if world != null else 0, SimConstants.TAPIN_COMMAND_POINTS_MAX]
 	_cpu_label.position = Vector2(vp.x - 116.0, top_y + 4.0)
 	if _status_label != null:
-		_status_label.position = Vector2(margin, 70.0 + top_inset)
+		_status_label.position = Vector2(margin, 132.0 + top_inset)
 		_status_label.size = Vector2(row_w, 32.0)
 		_status_label.visible = tutorial == null or not tutorial.active
 	if squad_hud != null:

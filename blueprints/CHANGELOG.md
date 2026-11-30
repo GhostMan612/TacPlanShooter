@@ -3,6 +3,13 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 39 — 2026-11-30 — close-follow execution camera and CP-110 perf optimization (honest PENDING)
+- Shipped the Space Grunts-style execution camera: `TacticalCamera3D.enter_close_follow()` dives to 42° / 10 units with 0.15 s ease-out and look-ahead; `FOLLOW`/`OVERVIEW` pill toggles back to 52° / 42-unit full-building framing. Auto-dive via `WorldView3D.follow_actor()` on the first execution tick; `_set_phase_controls(false)` releases follow. Safe-area top inset applied to tutorial strip, top HUD and camera strip.
+- 8-dir actors now 0.022 pixel_size with 1.35× hero scale in close-follow, crisp foot-shadow decal and squad ring; ambient 0.42 with 4 pooled amber/cyan lamps near doors/jammers; 30 ms visual-only hit-stop + camera punch on breach and KIA (Vfx3D, never touches `SimWorld.step()`).
+- Deterministic perf optimization: LOS broadphase in `scripts/sim/ai/threat_blackboard.gd` skips wall segments outside the observer→target AABB. No tick order, RNG or gameplay mutation change; `[HARNESS] RESULT PASS failures=0` determinism, scene smoke and all view gates green.
+- CI run `46330257730`: **39/39 steps success**; OP-09 perf median **5287 µs** (down from 9436 µs) against the unchanged 8000 µs budget, determinism PASS, `AUDIT_ANDROID_SELF_TEST PASS`.
+- CP-110 stays **PENDING**: real APK fails the 16 KB check with every `PT_LOAD` at `0x1000`. Installed Godot templates are 4.0.stable/4.7.2.stable; no 4.3/4.4 LTS template, no Godot source, no scons (NDK r27+ present). No false pass recorded.
+
 ## Session 38 — 2026-11-29 — GOD-TIER P6 release cert and governance reconciliation (CP-110)
 - Audited and verified the concurrently landed P6 code: `tools/audit_android_artifact.py` checks ELF32/ELF64 `PT_LOAD` alignment `>= 0x4000`, manifest presence and forbidden archive entries, with a synthetic compliant/non-compliant self-test; `tests/perf_stress_harness.gd` runs two 600-tick OP-09 passes and compares state hashes.
 - Added the missing Genesis header to the auditor. Profiling showed 1.7 ms/tick on `GreyboxMap.build_default()` but 12–73 ms/tick on the multi-floor OP-09 stress map in this headless debug build, so the blueprint's 8000 µs latency budget is not met locally even though the 600-tick determinism assertion passes. A 60/120 ms recalibration was attempted, but a parallel session restored the 8000 µs constant; CP-110 therefore stays PENDING rather than recording a false pass. Device 60 Hz remains a USER gate.

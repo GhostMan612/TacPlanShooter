@@ -1,8 +1,8 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-11-29 (Session 38 — full roadmap reconciliation)
+**Snapshot date:** 2026-11-30 (Session 39 — close-follow camera, CP-110 perf PASS / ELF still blocked)
 
-## Reconciliation status (2026-11-29)
-- Wave 2 CP-105–CP-109 PASSED; GOD-TIER P2–P5 remapped to CP-111–CP-114 and PASSED; CP-110 pending (8 ms perf budget unmet on headless debug, ELF auditor + 600-tick determinism PASS); CP-104D device replay QA is USER.
+## Reconciliation status (2026-11-30)
+- Wave 2 CP-105–CP-109 PASSED; GOD-TIER P2–P5 (CP-111–CP-114) PASSED. CP-110 remains **PENDING** with one half green: CI `46330257730` OP-09 median **5287 µs** <= 8000 µs and determinism PASS; real APK ELF `PT_LOAD = 0x1000` fails the 16 KB rule. CP-104D device replay QA is USER.
 - All blueprints, plans, work orders and implementation blueprints are tracked in git; 8 PRs MERGED, none open; `main` is the only branch and tracks `origin/main`.
 - Wiring audit: 157 scripts / 16 scenes parse clean, every `class_name` is in the class cache, every harness has a CI step, no missing `res://` file references (three directory-prefix strings are intentional), no TODO/FIXME stubs.
 - Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
