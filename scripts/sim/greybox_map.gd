@@ -25,6 +25,8 @@ var hostage_spawns := []
 var jammer_nodes := []
 var stair_links := []
 var floor_slices := []
+var _wall_segments_cache: Array = []
+var _wall_segments_dirty: bool = true
 var victory_rules := []
 var defeat_rules := []
 var switches := []
@@ -64,6 +66,7 @@ func is_solid(cell: Vector2i) -> bool:
 
 func open_door(cell: Vector2i) -> void:
 	if door_cells.has(cell):
+		_wall_segments_dirty = true
 		door_open[cell] = true
 		if door_states.has(cell) and door_states[cell] != &"BREACHED_DESTROYED":
 			door_states[cell] = &"OPEN"
@@ -93,6 +96,8 @@ func occludes(cell: Vector2i) -> bool:
 
 
 func get_wall_segments() -> Array:
+	if not _wall_segments_dirty:
+		return _wall_segments_cache
 	var segs := []
 	var w := width_cells
 	var h := height_cells
@@ -118,6 +123,8 @@ func get_wall_segments() -> Array:
 	segs.append([Vector2(w, 0), Vector2(w, h)])
 	segs.append([Vector2(w, h), Vector2(0, h)])
 	segs.append([Vector2(0, h), Vector2(0, 0)])
+	_wall_segments_cache = segs
+	_wall_segments_dirty = false
 	return segs
 
 
