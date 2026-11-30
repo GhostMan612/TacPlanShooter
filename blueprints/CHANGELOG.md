@@ -3,6 +3,9 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 41 — 2026-11-30 — final USER gate CP-104D closed
+- USER confirmed on-device replay QA: OP-01 → AAR → Save/Export → Import → REPLAY → scrub of the translucent `ReplayScrubber`, no errors/crashes. `CP-104D` flipped to PASSED; all GOD-TIER / Wave 2 / replay gates are now green.
+
 ## Session 40 — 2026-11-30 — Godot 4.7.2-stable migration closes CP-110
 - Two-pass headless reimport with `C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`; fixed the 3D touch-raycast harness by moving its legacy `_initialize()` body to a deferred `_run()` (early legacy hook had zero-sized viewport under 4.7); camera `_apply()` now calls `force_update_transform()`.
 - Pinned `.github/workflows/headless-ci.yml` to `4.7.2-stable` (7 references). Local 4.7.2 battery: parse/boot/scene/view3d/perf + 9 phase harnesses all PASS; OP-09 p50 2789 µs <= 8000 µs.

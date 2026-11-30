@@ -21,7 +21,7 @@
 
 All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-**CP-110 is PASSED**: Godot **4.7.2-stable** baseline (CI pinned), fresh arm64 APK `PT_LOAD = 0x4000`, `AUDIT_ANDROID PASS failures=0`, `[APK_AUDIT] RESULT PASS`, OP-09 p50 2789 µs <= 8000 µs. Remaining open: **CP-104D** device replay QA (USER). `main` is the only branch.
+**All gates PASSED**: CP-110 (Godot **4.7.2-stable**, arm64 `PT_LOAD = 0x4000`, both auditors PASS, OP-09 p50 2789 µs <= 8000 µs) and CP-104D (USER confirmed on-device replay save/import/watch/scrub). Gold Master is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`. `main` is the only branch.
 
 **FULL ACCESS + FULL ALLOW granted (2026-11-24, user-directed):** RULES.md §1.1 (external dirs writable), AGENTS.md "Hard boundaries" flipped. All denies → FULL ALLOW.
 
