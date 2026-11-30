@@ -15,6 +15,7 @@ func _init() -> void:
 func _initialize() -> void:
 	await _check_raycast_roundtrip()
 	await _check_world_view_build()
+	await _check_follow_camera()
 	print("[VIEW3D] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -45,6 +46,32 @@ func _check_raycast_roundtrip() -> void:
 				_check(got == cell, "raycast tier=%d yaw=%.0f cell=%s -> %s" % [tier, yaw, str(cell), str(got)])
 	root.remove_child(cam)
 	cam.free()
+	await process_frame
+
+
+func _check_follow_camera() -> void:
+	var m := GreyboxMap.build_default()
+	var w := SimWorld.new()
+	w.setup(m, 4242)
+	var op := w.add_operative(0, Vector2i(4, 4), [], 0)
+	var view := WorldView3D.new()
+	root.add_child(view)
+	view.setup(w, m, 0, Vector2(720.0, 1612.0))
+	view.set_active(true)
+	view.follow_actor(op)
+	for i in range(3):
+		view.camera._process(0.5)
+	_check(view.camera.follow_active, "execution close-follow engages on lead operative")
+	_check(absf(view.camera.current_pitch_deg() - 42.0) < 2.0, "close-follow pitch is 42 degrees (got %.1f)" % view.camera.current_pitch_deg())
+	_check(absf(view.camera.distance - 10.0) < 0.5, "close-follow distance frames ~7-9 cells (got %.1f)" % view.camera.distance)
+	view.camera.toggle_follow()
+	for i in range(3):
+		view.camera._process(0.5)
+	_check(not view.camera.follow_active, "OVERVIEW toggle exits close-follow")
+	_check(absf(view.camera.current_pitch_deg() - 52.0) < 2.0, "OVERVIEW restores 52-degree planning pitch (got %.1f)" % view.camera.current_pitch_deg())
+	_check(absf(view.camera.distance - 42.0) < 0.5, "OVERVIEW restores full-building distance (got %.1f)" % view.camera.distance)
+	root.remove_child(view)
+	view.free()
 	await process_frame
 
 

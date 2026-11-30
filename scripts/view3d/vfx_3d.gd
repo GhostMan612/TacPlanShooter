@@ -26,6 +26,14 @@ var _rubble_vel: Array[Vector3] = []
 var _rubble_life: Array[float] = []
 var _glows: Array[Sprite3D] = []
 var _glow_life: Array[float] = []
+var camera: TacticalCamera3D = null
+var hitstop_left: float = 0.0
+
+
+func impact(punch: float = 0.28) -> void:
+	hitstop_left = 0.03
+	if camera != null:
+		camera.shake(punch)
 
 
 func _ready() -> void:
@@ -132,6 +140,7 @@ func spawn_glow(pos: Vector3, tex_idx: int, scale: float) -> void:
 
 
 func breach(pos: Vector3) -> void:
+	impact(0.2)
 	_spawn_light(pos + Vector3.UP * 0.6, Color(1.0, 0.45, 0.1), 14.0)
 	_spawn_ring(pos, 2.4)
 	spawn_breach_rubble(pos)
@@ -210,31 +219,35 @@ func _oldest_ring() -> int:
 
 
 func _process(delta: float) -> void:
+	var visual_delta := delta
+	if hitstop_left > 0.0:
+		hitstop_left = maxf(0.0, hitstop_left - delta)
+		visual_delta = delta * 0.12
 	for i in range(_life.size()):
 		if _life[i] <= 0.0:
 			continue
-		_life[i] -= delta
+		_life[i] -= visual_delta
 		_lights[i].light_energy = maxf(0.0, _life[i] * 60.0)
 	for i in range(_tracer_life.size()):
 		if _tracer_life[i] <= 0.0:
 			continue
-		_tracer_life[i] -= delta
+		_tracer_life[i] -= visual_delta
 		if _tracer_life[i] <= 0.0:
 			_tracers[i].visible = false
 	for i in range(_ring_life.size()):
 		if _ring_life[i] <= 0.0:
 			continue
-		_ring_life[i] -= delta
-		_rings[i].scale *= 1.0 + delta * 1.8
+		_ring_life[i] -= visual_delta
+		_rings[i].scale *= 1.0 + visual_delta * 1.8
 		if _ring_life[i] <= 0.0:
 			_rings[i].visible = false
 	for i in range(RUBBLE_POOL):
 		if _rubble_life[i] <= 0.0:
 			continue
-		_rubble_life[i] -= delta
-		_rubble_vel[i].y -= 7.8 * delta
-		_rubble[i].position += _rubble_vel[i] * delta
-		_rubble[i].rotation += _rubble_vel[i] * delta * 0.35
+		_rubble_life[i] -= visual_delta
+		_rubble_vel[i].y -= 7.8 * visual_delta
+		_rubble[i].position += _rubble_vel[i] * visual_delta
+		_rubble[i].rotation += _rubble_vel[i] * visual_delta * 0.35
 		if _rubble[i].position.y < 0.1:
 			_rubble[i].position.y = 0.1
 			_rubble_vel[i].y = absf(_rubble_vel[i].y) * 0.34
@@ -245,7 +258,7 @@ func _process(delta: float) -> void:
 	for i in range(_glow_life.size()):
 		if _glow_life[i] <= 0.0:
 			continue
-		_glow_life[i] -= delta
-		_glows[i].scale *= 1.0 + delta * 2.0
+		_glow_life[i] -= visual_delta
+		_glows[i].scale *= 1.0 + visual_delta * 2.0
 		if _glow_life[i] <= 0.0:
 			_glows[i].visible = false

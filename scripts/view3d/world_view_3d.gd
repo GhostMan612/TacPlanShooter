@@ -32,6 +32,7 @@ var _floor_material: StandardMaterial3D = null
 var _wall_material: ShaderMaterial = null
 var _actor_textures: Array[Texture2D] = []
 var _dir_textures: Dictionary = {}
+var _lamps: Array[OmniLight3D] = []
 
 
 func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
@@ -84,10 +85,20 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.05, 0.08, 0.12)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.42, 0.52, 0.66)
-	e.ambient_light_energy = 0.6
+	e.ambient_light_color = Color(0.30, 0.40, 0.54)
+	e.ambient_light_energy = 0.42
 	env.environment = e
 	add_child(env)
+	for i in range(4):
+		var lamp := OmniLight3D.new()
+		lamp.name = "AmbientLamp%d" % i
+		lamp.light_color = Color(1.0, 0.702, 0.278)
+		lamp.light_energy = 0.0
+		lamp.omni_range = 7.0
+		add_child(lamp)
+		_lamps.append(lamp)
+	if vfx != null:
+		vfx.camera = camera
 	_box_mesh = BoxMesh.new()
 	_floor_material = StandardMaterial3D.new()
 	_floor_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
@@ -233,9 +244,18 @@ func cycle_pitch() -> void:
 
 
 func follow_actor(o: SimOperative) -> void:
-	if camera != null and o != null:
-		camera.focus(actor_to_world(o))
-		camera.enter_tap_in_follow()
+	if camera == null or o == null:
+		return
+	var point := actor_to_world(o)
+	if camera.follow_active:
+		camera.update_follow_target(point, o.facing_deg)
+	else:
+		camera.enter_close_follow(point, o.facing_deg)
+
+
+func release_follow() -> void:
+	if camera != null and camera.follow_active:
+		camera.exit_close_follow()
 
 
 func release_tap_in() -> void:
@@ -453,6 +473,7 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 			_sync_actor(enemy as SimOperative, seen, local_faction)
 	for h in w.hostages:
 		_sync_hostage(h, seen)
+	_update_lamps(w)
 	for id in _actors.keys():
 		if not seen.has(id):
 			var stale := _actors[id] as Node3D
@@ -485,6 +506,66 @@ func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
 	node.global_position = Vector3(h.pos.x * CELL_UNITS, float(h.floor_idx) * FLOOR_RISE + ACTOR_LIFT, h.pos.y * CELL_UNITS)
 
 
+func _update_lamps(w: SimWorld) -> void:
+	if _lamps.is_empty() or w == null or camera == null:
+		return
+	var focus := camera.focus_point
+	var candidates: Array = []
+	for raw in w.map.door_cells.keys():
+		var cell: Variant = raw
+		if not (cell is Vector2i):
+			continue
+		var c := cell as Vector2i
+		if c.y >= w.map.height_cells or c.x >= w.map.width_cells:
+			continue
+		var pos := cell_to_world(c, 0)
+		candidates.append({"pos": pos, "warm": true, "d": pos.distance_to(focus)})
+	for raw in w.map.jammer_nodes:
+		var cell_data: Variant = raw.get("cell", []) if raw is Dictionary else raw
+		var jc := MapEditorValidator.cell_of(cell_data)
+		var pos := cell_to_world(jc, 0)
+		candidates.append({"pos": pos, "warm": false, "d": pos.distance_to(focus)})
+	candidates.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
+	for i in range(_lamps.size()):
+		var lamp := _lamps[i]
+		if i >= candidates.size():
+			lamp.light_energy = 0.0
+			continue
+		var entry: Dictionary = candidates[i]
+		lamp.global_position = (entry["pos"] as Vector3) + Vector3(0.0, 2.1, 0.0)
+		lamp.light_color = Color(1.0, 0.702, 0.278) if bool(entry["warm"]) else Color(0.176, 0.831, 0.745)
+		lamp.light_energy = 1.5 if i < 2 else 1.0
+
+
+func _add_ground_decals(node: Node3D, friendly: bool) -> void:
+	var shadow := MeshInstance3D.new()
+	shadow.name = "FootShadow"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.1, 0.7)
+	shadow.mesh = plane
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.0, 0.0, 0.0, 0.45)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow.material_override = smat
+	shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	shadow.position = Vector3(0.0, -0.9, 0.0)
+	node.add_child(shadow)
+	var ring := MeshInstance3D.new()
+	ring.name = "SquadRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.48
+	torus.outer_radius = 0.54
+	ring.mesh = torus
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.25, 0.9, 0.55, 0.85) if friendly else Color(1.0, 0.35, 0.25, 0.85)
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rmat
+	ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	ring.position = Vector3(0.0, -0.88, 0.0)
+	node.add_child(ring)
+
+
 func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 	if o == null:
 		return
@@ -496,6 +577,7 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 		if rig.configure(is_friendly, tint):
 			_actor_root.add_child(rig)
 			_actors[o.id] = rig
+			_add_ground_decals(rig, is_friendly)
 		else:
 			rig.free()
 			var sprite := Sprite3D.new()
@@ -514,11 +596,13 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 				sprite.texture = _actor_textures[posmod(idx, _actor_textures.size())]
 			_actor_root.add_child(sprite)
 			_actors[o.id] = sprite
+			_add_ground_decals(sprite, is_friendly)
 	var node := _actors[o.id] as Node3D
 	if node == null:
 		return
 	seen[o.id] = true
 	node.visible = o.floor_idx == active_floor and o.is_alive()
+	node.scale = Vector3.ONE * (1.35 if camera != null and camera.follow_active else 1.0)
 	if node is Unit8DirSpriteRig:
 		node.update_from_sim(actor_to_world(o), deg_to_rad(o.facing_deg), camera)
 	elif node is Sprite3D:

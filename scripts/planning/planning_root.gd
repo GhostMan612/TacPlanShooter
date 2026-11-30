@@ -285,9 +285,11 @@ func _physics_process(_delta: float) -> void:
 		world.step()
 		_emit_audio_events(journal_start)
 		for i in range(journal_start, world.journal.size()):
-			if world.journal[i]["ev"] == &"breach_opened":
+			var ev_name := String(world.journal[i].get("ev", ""))
+			if ev_name == "breach_opened":
 				renderer.refresh()
-				break
+			elif ev_name == "kia" and view3d != null and view3d.vfx != null:
+				view3d.vfx.impact(0.3)
 		_sync_tokens()
 		_update_fog()
 		if squad_hud != null:
@@ -1402,6 +1404,8 @@ func _rebuild_world() -> void:
 
 func _set_phase_controls(executing: bool) -> void:
 	var result_visible := _result_view != null
+	if not executing and view3d != null and view3d.is_active():
+		view3d.release_follow()
 	if _menu_button != null:
 		_menu_button.visible = not result_visible
 	if _status_label != null:

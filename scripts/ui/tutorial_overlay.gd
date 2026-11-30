@@ -64,7 +64,9 @@ func _build() -> void:
 	sb.set_border_width_all(2)
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_panel.position = Vector2(12.0, 70.0)
+	var vp: Vector2 = get_viewport().size
+	var safe := UiKit.safe_area_margins(vp)
+	_panel.position = Vector2(12.0, 70.0 + float(safe.get("top", 0.0)))
 	_panel.custom_minimum_size = Vector2(maxf(320.0, get_viewport().size.x - 24.0), 42.0)
 	_label = Label.new()
 	_label.name = "TutorialText"

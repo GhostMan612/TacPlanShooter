@@ -117,8 +117,22 @@ func _cone_visible_with_limit(observer: Vector2, target: Vector2, facing_deg: fl
 		return false
 	if not focal and dist > FOCAL_MAX_RANGE * PERIPHERAL_RANGE_MULT:
 		return false
+	var lo_x := minf(observer.x, target.x) - 0.001
+	var hi_x := maxf(observer.x, target.x) + 0.001
+	var lo_y := minf(observer.y, target.y) - 0.001
+	var hi_y := maxf(observer.y, target.y) + 0.001
 	for s in segs:
-		var t := Visibility._ray_hit_t(observer, d, s[0], s[1])
+		var seg_a: Variant = s[0]
+		var seg_b: Variant = s[1]
+		if not (seg_a is Vector2) or not (seg_b is Vector2):
+			continue
+		var a: Vector2 = seg_a
+		var b: Vector2 = seg_b
+		if maxf(a.x, b.x) < lo_x or minf(a.x, b.x) > hi_x:
+			continue
+		if maxf(a.y, b.y) < lo_y or minf(a.y, b.y) > hi_y:
+			continue
+		var t := Visibility._ray_hit_t(observer, d, a, b)
 		if t > 0.000001 and t < 0.999999:
 			return false
 	return true

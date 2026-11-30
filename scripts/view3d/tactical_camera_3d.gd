@@ -15,6 +15,10 @@ const MIN_PITCH := 18.0
 const MAX_PITCH := 88.0
 const MIN_DISTANCE := 8.0
 const MAX_DISTANCE := 96.0
+const FOLLOW_PITCH: float = 42.0
+const FOLLOW_DISTANCE: float = 10.0
+const FOLLOW_BLEND_TAU: float = 0.15
+const FOLLOW_TRANSITION_SEC: float = 0.45
 
 
 var tier: int = int(Tier.TACTICAL)
@@ -39,6 +43,10 @@ var _hud_buttons: Dictionary = {}
 var _shake_amount: float = 0.0
 var _smooth_target: Vector3 = Vector3.ZERO
 var _has_smooth_target: bool = false
+var follow_active: bool = false
+var _follow_point: Vector3 = Vector3.ZERO
+var _follow_facing: float = 0.0
+var _blend_left: float = 0.0
 
 
 func shake(amount: float) -> void:
@@ -57,6 +65,51 @@ func release_tap_in() -> void:
 	distance = DISTANCES[tier]
 
 
+func enter_close_follow(point: Vector3, facing_deg: float = 0.0) -> void:
+	follow_active = true
+	_follow_point = point
+	_follow_facing = facing_deg
+	_pitch_override = FOLLOW_PITCH
+	tier = int(Tier.TACTICAL)
+	distance = FOLLOW_DISTANCE
+	_blend_left = FOLLOW_TRANSITION_SEC
+	set_smooth_focus(point)
+	_sync_follow_pill()
+
+
+func exit_close_follow() -> void:
+	if not follow_active:
+		return
+	follow_active = false
+	_pitch_override = -1.0
+	tier = int(Tier.TACTICAL)
+	distance = DISTANCES[tier]
+	_blend_left = FOLLOW_TRANSITION_SEC
+	_sync_follow_pill()
+
+
+func update_follow_target(point: Vector3, facing_deg: float) -> void:
+	_follow_point = point
+	_follow_facing = facing_deg
+
+
+func toggle_follow() -> void:
+	if follow_active:
+		exit_close_follow()
+	else:
+		enter_close_follow(focus_point, _follow_facing)
+
+
+func current_pitch_deg() -> float:
+	return absf(_current_pitch)
+
+
+func _sync_follow_pill() -> void:
+	var btn: Variant = _hud_buttons.get("FOLLOW", null)
+	if btn is Button:
+		(btn as Button).text = "OVERVIEW" if follow_active else "FOLLOW"
+
+
 func _ready() -> void:
 	mount_hud()
 
@@ -64,7 +117,15 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not active:
 		return
-	var k: float = 1.0 - exp(-delta / DAMP_SECONDS)
+	var tau: float = DAMP_SECONDS
+	if _blend_left > 0.0:
+		_blend_left = maxf(0.0, _blend_left - delta)
+		tau = FOLLOW_BLEND_TAU
+	var k: float = 1.0 - exp(-delta / tau)
+	if follow_active:
+		var rad := deg_to_rad(_follow_facing)
+		var lead := Vector3(cos(rad), 0.0, sin(rad)) * 1.5
+		set_smooth_focus(_follow_point + lead)
 	yaw_deg = rad_to_deg(lerp_angle(deg_to_rad(yaw_deg), deg_to_rad(target_yaw), k))
 	var want_pitch := _pitch_override if _pitch_override >= 0.0 else PITCHES[clampi(tier, 0, 2)]
 	_current_pitch = lerpf(_current_pitch, -want_pitch, k)
@@ -162,13 +223,17 @@ func mount_hud() -> void:
 	_hud.name = "CameraControlHud"
 	_hud.layer = 5
 	add_child(_hud)
+	var vp: Vector2 = get_viewport().size
+	var safe := UiKit.safe_area_margins(vp)
+	var top_inset := float(safe.get("top", 0.0))
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	box.position = Vector2(-62.0, 140.0)
+	box.position = Vector2(-62.0, 140.0 + top_inset)
 	_hud.add_child(box)
 	_add_pill(box, "MAP", "MAP", int(Tier.MAP))
 	_add_pill(box, "2.5D", "2.5D", int(Tier.TACTICAL))
 	_add_pill(box, "EYE", "EYE", int(Tier.EYE))
+	_hud_buttons["FOLLOW"] = _add_pill(box, "FOLLOW", "FOLLOW", 0)
 	var left := _add_pill(box, "↺", "CCW", -1)
 	var right := _add_pill(box, "↻", "CW", 1)
 	_hud_buttons["CCW"] = left
@@ -176,7 +241,7 @@ func mount_hud() -> void:
 	var rose := CompassRose.new()
 	rose.name = "CompassRose"
 	rose.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	rose.position = Vector2(16.0, 118.0)
+	rose.position = Vector2(16.0, 118.0 + top_inset)
 	rose.size = Vector2(44.0, 44.0)
 	_hud.add_child(rose)
 
@@ -203,6 +268,11 @@ func _on_pill(key: String, value: int) -> void:
 	if key == "CCW" or key == "CW":
 		snap_yaw(value)
 		return
+	if key == "FOLLOW":
+		toggle_follow()
+		return
+	follow_active = false
+	_sync_follow_pill()
 	_pitch_override = -1.0
 	tier = clampi(value, 0, 2)
 	distance = DISTANCES[tier]
