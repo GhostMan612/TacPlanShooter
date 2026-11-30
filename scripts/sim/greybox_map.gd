@@ -97,7 +97,7 @@ func occludes(cell: Vector2i) -> bool:
 
 func get_wall_segments() -> Array:
 	if not _wall_segments_dirty:
-		return _wall_segments_cache
+		return _wall_segments_cache.duplicate(false)
 	var segs := []
 	var w := width_cells
 	var h := height_cells
@@ -123,7 +123,7 @@ func get_wall_segments() -> Array:
 	segs.append([Vector2(w, 0), Vector2(w, h)])
 	segs.append([Vector2(w, h), Vector2(0, h)])
 	segs.append([Vector2(0, h), Vector2(0, 0)])
-	_wall_segments_cache = segs
+	_wall_segments_cache = segs.duplicate(false)
 	_wall_segments_dirty = false
 	return segs
 
