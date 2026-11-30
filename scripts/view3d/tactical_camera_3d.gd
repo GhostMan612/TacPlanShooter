@@ -341,5 +341,6 @@ func _apply() -> void:
 	if _shake_amount > 0.0:
 		global_position += Vector3(sin(Time.get_ticks_msec() * 0.13), cos(Time.get_ticks_msec() * 0.19), 0.0) * _shake_amount
 	look_at(focus_point, Vector3.UP)
+	force_update_transform()
 	if cutaway_material != null:
 		cutaway_material.set_shader_parameter("focus_pos", focus_point)

@@ -6,7 +6,7 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-11-30 (Session 39 — execution close-follow camera shipped; CP-110 perf PASS on CI Linux 5287 µs, ELF 16 KB still PENDING; CP-104D USER)
+**Last updated:** 2026-11-30 (Session 40 — Godot 4.7.2-stable migration; CP-110 PASSED with 0x4000 arm64 ELF; CP-104D USER)
 **Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main`
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.0.4.stable / 4.0.stable (`C:\Godot\Godot_v4.0-stable_win64_console.exe`) for headless gates & Route A export.
@@ -21,7 +21,7 @@
 
 All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-Remaining open: **CP-110** — the perf half now PASSES on CI Linux (`46330257730`: median 5287 µs <= 8000 µs, 600-tick determinism PASS, LOS broadphase) but the real APK's `PT_LOAD` alignment is `0x1000` on both arm64 libs, so the 16 KB half still FAILS; no false pass. Missing prerequisites: Godot 4.3/4.4 LTS export template, Godot source and scons (NDK r27+ is installed). **CP-104D** device replay QA remains a USER gate. `main` is the only branch.
+**CP-110 is PASSED**: Godot **4.7.2-stable** baseline (CI pinned), fresh arm64 APK `PT_LOAD = 0x4000`, `AUDIT_ANDROID PASS failures=0`, `[APK_AUDIT] RESULT PASS`, OP-09 p50 2789 µs <= 8000 µs. Remaining open: **CP-104D** device replay QA (USER). `main` is the only branch.
 
 **FULL ACCESS + FULL ALLOW granted (2026-11-24, user-directed):** RULES.md §1.1 (external dirs writable), AGENTS.md "Hard boundaries" flipped. All denies → FULL ALLOW.
 

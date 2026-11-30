@@ -3,6 +3,11 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 40 — 2026-11-30 — Godot 4.7.2-stable migration closes CP-110
+- Two-pass headless reimport with `C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`; fixed the 3D touch-raycast harness by moving its legacy `_initialize()` body to a deferred `_run()` (early legacy hook had zero-sized viewport under 4.7); camera `_apply()` now calls `force_update_transform()`.
+- Pinned `.github/workflows/headless-ci.yml` to `4.7.2-stable` (7 references). Local 4.7.2 battery: parse/boot/scene/view3d/perf + 9 phase harnesses all PASS; OP-09 p50 2789 µs <= 8000 µs.
+- Fresh 4.7.2 export: `builds\TacPlan-debug.apk` 50,465,232 B; `tools/audit_android_artifact.py` → `AUDIT_ANDROID PASS failures=0`, `tools/verify_apk_release.py` → `[APK_AUDIT] RESULT PASS`; arm64 libs `PT_LOAD = 0x4000`. **CP-110 flipped to PASS** — no false pass, both halves genuinely green.
+
 ## Session 39 — 2026-11-30 — close-follow execution camera and CP-110 perf optimization (honest PENDING)
 - Shipped the Space Grunts-style execution camera: `TacticalCamera3D.enter_close_follow()` dives to 42° / 10 units with 0.15 s ease-out and look-ahead; `FOLLOW`/`OVERVIEW` pill toggles back to 52° / 42-unit full-building framing. Auto-dive via `WorldView3D.follow_actor()` on the first execution tick; `_set_phase_controls(false)` releases follow. Safe-area top inset applied to tutorial strip, top HUD and camera strip.
 - 8-dir actors now 0.022 pixel_size with 1.35× hero scale in close-follow, crisp foot-shadow decal and squad ring; ambient 0.42 with 4 pooled amber/cyan lamps near doors/jammers; 30 ms visual-only hit-stop + camera punch on breach and KIA (Vfx3D, never touches `SimWorld.step()`).

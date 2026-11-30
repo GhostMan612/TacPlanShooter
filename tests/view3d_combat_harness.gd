@@ -6,13 +6,18 @@ extends SceneTree
 
 
 var failures: int = 0
+var _started: bool = false
 
 
 func _init() -> void:
 	failures = 0
+	call_deferred("_run")
 
 
-func _initialize() -> void:
+func _run() -> void:
+	if _started:
+		return
+	_started = true
 	await _check_raycast_roundtrip()
 	await _check_world_view_build()
 	await _check_follow_camera()

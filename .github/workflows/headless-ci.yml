@@ -18,13 +18,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ./bin/godot
-          key: godot-4.0.4-linux-headless
-      - name: Download Godot 4.0.4 headless (Linux x86_64)
+          key: godot-4.7.2-linux-headless
+      - name: Download Godot 4.7.2 headless (Linux x86_64)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p bin
-          curl -sSL -o bin/Godot_v4.0.4-stable_linux.x86_64.zip https://github.com/godotengine/godot/releases/download/4.0.4-stable/Godot_v4.0.4-stable_linux.x86_64.zip
-          (cd bin && unzip -o Godot_v4.0.4-stable_linux.x86_64.zip && mv Godot_v4.0.4-stable_linux.x86_64 godot && chmod +x godot)
+          curl -sSL -o bin/Godot_v4.7.2-stable_linux.x86_64.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          (cd bin && unzip -o Godot_v4.7.2-stable_linux.x86_64.zip && mv Godot_v4.7.2-stable_linux.x86_64 godot && chmod +x godot)
           ls -la bin
       - name: Import pass 1 (waits for the editor scan to write the class cache)
         run: |
