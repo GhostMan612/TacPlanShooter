@@ -6,10 +6,10 @@ class_name ThemeRegistry
 extends Object
 
 const DEFAULT_ID: StringName = &"tactical_compound"
-const REGISTRY_PATH := "res://addons/godot4-asset-vault/themes/registry.json"
+const REGISTRY_PATH := "res://addons/tacplanshooter_themes/registry.json"
 
 
-const FILTER_BUILTIN_DIR := "res://addons/godot4-asset-vault/themes/filter/"
+const FILTER_BUILTIN_DIR := "res://addons/tacplanshooter_themes/filter/"
 const FILTER_USER_DIR := "user://theme_overrides/"
 
 

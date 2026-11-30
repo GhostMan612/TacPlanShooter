@@ -20,10 +20,6 @@ REFERENCE_FILES = [
 
 def tracked(root: Path, rel: Path) -> bool:
     repo = root
-    parts = rel.parts
-    if len(parts) > 2 and parts[0] == "addons" and parts[1] == "godot4-asset-vault":
-        repo = root / "addons" / "godot4-asset-vault"
-        rel = Path(*parts[2:])
     result = subprocess.run(["git", "-C", str(repo), "ls-files", "--error-unmatch", rel.as_posix()], capture_output=True)
     return result.returncode == 0
 
@@ -59,9 +55,6 @@ def main() -> int:
     root = Path(args.root).resolve()
     failures = 0
     search_roots = [root / p for p in ("assets", "themes") if (root / p).exists()]
-    sub = root / "addons" / "godot4-asset-vault"
-    if sub.exists():
-        search_roots += [sub / p for p in ("assets", "themes") if (sub / p).exists()]
     for base in search_roots:
         for path in base.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in ASSET_SUFFIXES:
@@ -89,7 +82,7 @@ def main() -> int:
                 print(f"BAD IMAGE {path.relative_to(root)} {exc}")
                 failures += 1
     if args.game:
-        pattern = re.compile(r'res://(assets|addons/godot4-asset-vault)/[A-Za-z0-9_./-]+')
+        pattern = re.compile(r'res://(assets|addons/tacplanshooter_hd|addons/tacplanshooter_themes)/[A-Za-z0-9_./-]+')
         for rel in REFERENCE_FILES:
             f = root / rel
             if not f.exists():
