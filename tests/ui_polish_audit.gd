@@ -13,10 +13,10 @@ func _init() -> void:
 
 func _ensure_initialized() -> void:
 	if not _initialized:
-		_initialize()
+		_run_initialize()
 
 
-func _initialize() -> void:
+func _run_initialize() -> void:
 	if _initialized:
 		return
 	_initialized = true
