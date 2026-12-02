@@ -17,12 +17,25 @@ const MODES: Array[Dictionary] = [
 		"label": "CO-OP ASSAULT  (2-PLAYER BREACH)",
 		"desc": "P1 commands Red 1 and P2 commands Blue 1 in a joint assault against GOAP CPU Defenders.",
 	},
+	{
+		"key": "pvp",
+		"submode": "extraction",
+		"label": "PVP: EXTRACTION SKIRMISH",
+		"desc": "Blind-planning extraction contest. Both sides race to secure the objective and reach extraction with equal RP budgets.",
+	},
 ]
 
 
 var settings: Dictionary = {}
+const PLAN_TIMERS: Array[int] = [60, 90, 120]
+
+
 var mode_index: int = 0
 var map_index: int = 0
+var timer_index: int = 1
+var equal_rp: bool = true
+var timer_button: Button = null
+var fair_button: Button = null
 var session: LockstepSession = null
 var host_ip_input: LineEdit = null
 var status_label: Label = null
@@ -118,6 +131,14 @@ func _ready() -> void:
 	map_button.add_theme_font_size_override("font_size", 24)
 	map_button.clip_text = true
 	col.add_child(map_button)
+	timer_button = UiKit.button("", _cycle_timer, settings)
+	timer_button.name = "TimerButton"
+	timer_button.add_theme_font_size_override("font_size", 24)
+	col.add_child(timer_button)
+	fair_button = UiKit.button("", _toggle_fair_play, settings)
+	fair_button.name = "FairPlayButton"
+	fair_button.add_theme_font_size_override("font_size", 24)
+	col.add_child(fair_button)
 	col.add_child(UiKit.heading("PASS & PLAY  (1 PHONE)", pal, 36))
 	col.add_child(UiKit.caption("P1 plans and locks a salted SHA-256 commitment. Routes hide automatically before handing the phone to P2.", pal))
 	var pass_btn := UiKit.button("START PASS & PLAY MATCH", start_pass_and_play, settings)
@@ -180,13 +201,15 @@ func _process(_delta: float) -> void:
 				ScreenRouter.clear_param("map_json")
 			ScreenRouter.set_param("map_path", m_path)
 			ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.TWO_PLAYER))
-			ScreenRouter.set_param("two_player_config", {
-				"transport": "lan",
-				"role": "client",
-				"host_ip": target_ip,
-				"mode": m_mode,
-				"seed": m_seed,
-			})
+			var cfg := _match_config()
+			cfg["transport"] = "lan"
+			cfg["role"] = "client"
+			cfg["host_ip"] = target_ip
+			cfg["mode"] = m_mode
+			cfg["seed"] = m_seed
+			cfg["plan_timer"] = int(pkt.get("plan_timer", selected_plan_timer()))
+			cfg["equal_rp"] = bool(pkt.get("equal_rp", equal_rp))
+			ScreenRouter.set_param("two_player_config", cfg)
 			ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 			return
 
@@ -205,6 +228,20 @@ func _cycle_map() -> void:
 	_refresh_labels()
 
 
+func _cycle_timer() -> void:
+	timer_index = (timer_index + 1) % PLAN_TIMERS.size()
+	_refresh_labels()
+
+
+func _toggle_fair_play() -> void:
+	equal_rp = not equal_rp
+	_refresh_labels()
+
+
+func selected_plan_timer() -> int:
+	return PLAN_TIMERS[clampi(timer_index, 0, PLAN_TIMERS.size() - 1)]
+
+
 func _refresh_labels() -> void:
 	var m: Dictionary = MODES[mode_index]
 	if mode_button != null:
@@ -214,6 +251,19 @@ func _refresh_labels() -> void:
 	if map_button != null:
 		var entry := selected_map_entry()
 		map_button.text = "MAP: " + String(entry.get("label", "OP-01"))
+	if timer_button != null:
+		timer_button.text = "BLIND PLAN TIMER: %ds" % selected_plan_timer()
+	if fair_button != null:
+		fair_button.text = "EQUAL RP BUDGET: %s" % ("ON" if equal_rp else "OFF")
+
+
+func _match_config() -> Dictionary:
+	var m: Dictionary = MODES[mode_index]
+	return {
+		"plan_timer": selected_plan_timer(),
+		"equal_rp": equal_rp,
+		"submode": String(m.get("submode", "")),
+	}
 
 
 func start_pass_and_play() -> void:
@@ -223,11 +273,11 @@ func start_pass_and_play() -> void:
 	_prepare_selected_map_param()
 	ScreenRouter.set_param("map_path", selected_map_path())
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.TWO_PLAYER))
-	ScreenRouter.set_param("two_player_config", {
-		"transport": "pass_play",
-		"mode": selected_mode_key(),
-		"seed": 2026,
-	})
+	var cfg := _match_config()
+	cfg["transport"] = "pass_play"
+	cfg["mode"] = selected_mode_key()
+	cfg["seed"] = 2026
+	ScreenRouter.set_param("two_player_config", cfg)
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 
 
@@ -276,18 +326,20 @@ func launch_lan_match() -> void:
 				"map_json": inline_json,
 				"mode": selected_mode_key(),
 				"seed": 2026,
+				"plan_timer": selected_plan_timer(),
+				"equal_rp": equal_rp,
 			})
 		session.close_session()
 	ScreenRouter.clear_param("mission_loadout")
 	ScreenRouter.set_param("map_path", selected_map_path())
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.TWO_PLAYER))
-	ScreenRouter.set_param("two_player_config", {
-		"transport": "lan",
-		"role": role,
-		"host_ip": addr,
-		"mode": selected_mode_key(),
-		"seed": 2026,
-	})
+	var cfg := _match_config()
+	cfg["transport"] = "lan"
+	cfg["role"] = role
+	cfg["host_ip"] = addr
+	cfg["mode"] = selected_mode_key()
+	cfg["seed"] = 2026
+	ScreenRouter.set_param("two_player_config", cfg)
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 
 

@@ -50,6 +50,7 @@ func _run() -> void:
 	_check_door_route()
 	_check_wall_graze_and_multifloor()
 	await _check_prep_tapin_and_pvp()
+	await _mission_prep_flow_smoke()
 	print("[SMOKE] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -98,6 +99,39 @@ func _check_wall_graze_and_multifloor() -> void:
 			break
 	var reached := GridUtil.cell_of(sim.operatives[0].pos)
 	_check(sim.operatives[0].done and sim.operatives[0].floor_idx == 1 and reached == exit_cell, "operative uses stairs from F1 to F2 and finishes at exit (%s fl=%d)" % [str(reached), sim.operatives[0].floor_idx])
+
+
+func _mission_prep_flow_smoke() -> void:
+	print("[SMOKE] mission_prep_flow_smoke")
+	var stages := MissionPrepFlow.Stage
+	_check(int(stages.PLANNING) == 5 and int(stages.BRIEFING) == 0, "prep flow six stages Briefing..Planning")
+	var flow := MissionPrepFlow.new()
+	var visited: Array[StringName] = []
+	for i in range(int(stages.PLANNING) + 1):
+		visited.append(flow.stage_name())
+		flow.advance()
+	_check(visited.size() == 6 and visited[0] == &"Briefing" and visited[5] == &"Planning", "prep breadcrumb walks all five tabs")
+	var ps := ProgressionSave.new()
+	ps.campaign_state["total_rp"] = 500
+	var spent := ps.unlock_item(&"heartbeat_sensor", 100)
+	_check(spent and int(ps.campaign_state["total_rp"]) == 400, "Kit RP spend persists in ProgressionSave")
+	var packed := load("res://scenes/prep.tscn") as PackedScene
+	_check(packed != null, "prep scene loads for handoff")
+	if packed != null:
+		var prep := packed.instantiate() as MissionPrepScreen
+		get_tree().root.add_child(prep)
+		for i in range(3):
+			await get_tree().process_frame
+		var loadout: Array[Dictionary] = prep.build_loadout()
+		ScreenRouter.set_param("mission_loadout", loadout)
+		var handed: Variant = ScreenRouter.get_param("mission_loadout", [])
+		_check(handed is Array and (handed as Array).size() >= 2, "Team deploys configured loadout into PlanningRoot")
+		ScreenRouter.clear_param("mission_loadout")
+		ScreenRouter.clear_param("map_path")
+		ScreenRouter.clear_param("return_stage")
+		get_tree().root.remove_child(prep)
+		prep.queue_free()
+		await get_tree().process_frame
 
 
 func _check(ok: bool, what: String) -> void:
