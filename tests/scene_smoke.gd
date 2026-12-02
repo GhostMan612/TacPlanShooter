@@ -19,6 +19,35 @@ const SCREENS: Array[String] = [
 	"res://scenes/planning.tscn",
 ]
 
+# Vault pack load proof. The tacplanshooter_hd pack is consumed as a
+# vendored under addons/tacplanshooter_hd/ (PR #11), so its internal
+# paths are relative (vault PR #1). Nothing else in CI loads the pack's scene or
+# its .tres files, so this check loads every one of them: the scene
+# (which exercises its shader + script ext_resources), a configure()
+# call (which exercises the script's runtime, script-relative shader
+# load), and all 13 .tres files (which exercise the relative texture /
+# canvas references). Any broken path fails the smoke gate.
+const VAULT_PACK := "res://addons/tacplanshooter_hd/"
+const VAULT_SCENE := VAULT_PACK + "scenes/modular_operative.tscn"
+const VAULT_LAYERS: Array[String] = [
+	"BodyLayer", "VestLayer", "HelmetLayer", "WeaponLayer", "SquadRingLayer",
+]
+const VAULT_RESOURCES: Array[String] = [
+	VAULT_PACK + "materials/env_props_drones_25d_sheet_canvas.tres",
+	VAULT_PACK + "materials/hostiles_25d_sheet_canvas.tres",
+	VAULT_PACK + "materials/operators_25d_sheet_canvas.tres",
+	VAULT_PACK + "materials/operators_pointman_breacher_anim_canvas.tres",
+	VAULT_PACK + "materials/operators_recon_shield_anim_canvas.tres",
+	VAULT_PACK + "materials/props_vfx_25d_sheet_canvas.tres",
+	VAULT_PACK + "materials/spacegrunts_25d_expansion_tileset_canvas.tres",
+	VAULT_PACK + "materials/spacegrunts_25d_tileset_canvas.tres",
+	VAULT_PACK + "resources/pointman_breacher_anim_frames.tres",
+	VAULT_PACK + "resources/recon_shield_anim_frames.tres",
+	VAULT_PACK + "resources/spacegrunts_25d_tileset.tres",
+	VAULT_PACK + "resources/units_8dir/opfor_enforcer_8dir_mat.tres",
+	VAULT_PACK + "resources/units_8dir/operative_carbine_8dir_mat.tres",
+]
+
 
 var failures := 0
 
@@ -47,12 +76,37 @@ func _run() -> void:
 		get_tree().root.remove_child(inst)
 		inst.queue_free()
 		await get_tree().process_frame
+	_check_vault_pack()
 	_check_door_route()
 	_check_wall_graze_and_multifloor()
 	await _check_prep_tapin_and_pvp()
 	await _mission_prep_flow_smoke()
 	print("[SMOKE] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _check_vault_pack() -> void:
+	var packed := load(VAULT_SCENE) as PackedScene
+	_check(packed != null, "vault pack scene loads " + VAULT_SCENE)
+	if packed == null:
+		for path in VAULT_RESOURCES:
+			_check(load(path) != null, "vault pack resource loads " + path)
+		return
+	var inst := packed.instantiate()
+	get_tree().root.add_child(inst)
+	if inst.has_method("configure"):
+		inst.call("configure", 0, &"POINTMAN", &"light", &"smg")
+	for layer in VAULT_LAYERS:
+		var node := inst.get_node_or_null(layer)
+		_check(node != null, "vault operative mounts layer " + layer)
+		if node == null:
+			continue
+		var mat := (node as CanvasItem).material as ShaderMaterial
+		_check(mat != null and mat.shader != null, "vault operative layer carries palette shader " + layer)
+	get_tree().root.remove_child(inst)
+	inst.queue_free()
+	for path in VAULT_RESOURCES:
+		_check(load(path) != null, "vault pack resource loads " + path)
 
 
 func _check_wall_graze_and_multifloor() -> void:
