@@ -35,11 +35,12 @@ static func count() -> int:
 static func icon(name: StringName) -> Texture2D:
 	if not is_icon(name):
 		return null
+	# m45: the third fallback (the vendored pack's icons/ directory) was
+	# removed: that directory does not exist, and all 40 ICONS resolve at
+	# the first path, so the fallback could never succeed.
 	var p := "res://assets/icons/" + str(name) + ".svg"
 	if not ResourceLoader.exists(p):
 		p = "res://assets/icons/svg/" + str(name) + ".svg"
-	if not ResourceLoader.exists(p):
-		p = "res://addons/tacplanshooter_hd/icons/" + str(name) + ".svg"
 	if not ResourceLoader.exists(p):
 		return null
 	return ResourceLoader.load(p, "Texture2D") as Texture2D

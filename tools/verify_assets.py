@@ -31,14 +31,15 @@ IMPORT_REPORT_ROOTS = ("addons/tacplanshooter_hd",)
 # construction rather than by a literal res:// path, so a literal scan
 # cannot see the references. Verified in code: TacticalAudio builds
 # res://assets/audio/<name>.wav (tactical_audio.gd) and IconRegistry builds
-# res://assets/icons/<name>.svg with svg/ and hd-icons fallbacks
-# (icon_registry.gd). A new dynamic loader must add its directory here or
-# its assets will be reported as unreferenced.
+# res://assets/icons/<name>.svg with an svg/ fallback (icon_registry.gd).
+# The hd-icons fallback was removed from IconRegistry (PR-A fixup, m45:
+# the directory does not exist), so it is no longer listed here. A new
+# dynamic loader must add its directory here or its assets will be
+# reported as unreferenced.
 CONSTRUCTED_PATH_DIRS = (
     "res://assets/audio/",
     "res://assets/icons/",
     "res://assets/icons/svg/",
-    "res://addons/tacplanshooter_hd/icons/",
 )
 # m36: file types scanned for res:// references. Docs (.md) and scripts
 # (.py/.ps1) are deliberately excluded: a mention in a blueprint is not a
@@ -95,6 +96,37 @@ def _collect_references(root: Path) -> set:
             continue
         refs.update(pattern.findall(text))
     return refs
+
+
+def _is_dynamic_prefix(root: Path, rel_path: str) -> int:
+    """Count of real files built from a dynamic path stem, or 0.
+
+    Code that builds a path with a format string (e.g.
+    "res://assets/audio/sfx_ui_squelch_%02d.wav") leaves only the literal
+    stem ("res://assets/audio/sfx_ui_squelch_") in the source, and the
+    --game regex captures that stem, which names no real file. Such a stem
+    is a live dynamic prefix — not a missing reference — when at least one
+    real file in the same directory starts with it. The rule is
+    deliberately narrow so it cannot mask a real failure:
+
+    - a match ending in "/" is a directory reference, never a stem;
+    - a match ending in a file extension (".wav", ".svg", ...) is a
+      complete filename, never a stem — if it does not exist, it fails;
+    - only files (not directories) in the stem's own directory count, and
+      ".import" sidecars do not count (they share the stem but are not
+      files the code builds a path to).
+    """
+    if rel_path.endswith("/"):
+        return 0
+    stem = Path(rel_path)
+    if stem.suffix:
+        return 0
+    parent = root / stem.parent
+    if not parent.is_dir():
+        return 0
+    return sum(1 for child in parent.iterdir()
+               if child.is_file() and not child.name.endswith(".import")
+               and child.name.startswith(stem.name))
 
 
 def main() -> int:
@@ -160,9 +192,18 @@ def main() -> int:
                 continue
             for match in pattern.findall(f.read_text(encoding="utf-8")):
                 target = root / match.replace("res://", "")
-                if not target.exists():
-                    print(f"MISSING REFERENCE {match} in {rel}")
-                    failures += 1
+                if target.exists():
+                    continue
+                # A format-string stem (e.g. sfx_ui_squelch_%02d) names no
+                # real file by itself: the files built from it live beside
+                # it. _is_dynamic_prefix() distinguishes that live stem
+                # from a genuinely missing reference.
+                built = _is_dynamic_prefix(root, match.replace("res://", ""))
+                if built:
+                    print(f"DYNAMIC PREFIX {match} in {rel} ({built} files)")
+                    continue
+                print(f"MISSING REFERENCE {match} in {rel}")
+                failures += 1
         # m36: reverse dead-asset check. The forward check above proves
         # referenced paths exist; this proves assets are referenced at all.
         # REPORT-ONLY by default: the audit's known-dead sets (per-theme
