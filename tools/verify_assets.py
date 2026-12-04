@@ -11,11 +11,39 @@ import sys
 import zlib
 from pathlib import Path
 
-ASSET_SUFFIXES = {".png", ".svg", ".wav"}
+ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".svg", ".wav"}
 REFERENCE_FILES = [
     "scripts/tileset_theme_registry.gd", "scripts/ui/icon_registry.gd",
     "scripts/audio/tactical_audio.gd", "scripts/view3d/world_view_3d.gd",
 ]
+# m48: roots whose files must ship a committed .import (fail if missing).
+# "themes" does not exist in the tree (themes live under addons/); it is
+# kept so a future themes/ directory is gated the same way assets/ is.
+IMPORT_STRICT_ROOTS = ("assets", "themes", "addons/tacplanshooter_themes")
+# m48: the vendored pack. All 42 of its importable files ship with NO
+# committed .import, so a missing .import here is REPORTED, not failed:
+# "MISSING IMPORT (known, PR-I)". PR-I commits the generated .import files;
+# once it lands, move this entry into IMPORT_STRICT_ROOTS so the gate fails
+# on any regression. Until then a strict scan would turn CI red on the
+# current tree for a known, pre-existing gap.
+IMPORT_REPORT_ROOTS = ("addons/tacplanshooter_hd",)
+# m36 (reverse check): directories whose contents are loaded by string
+# construction rather than by a literal res:// path, so a literal scan
+# cannot see the references. Verified in code: TacticalAudio builds
+# res://assets/audio/<name>.wav (tactical_audio.gd) and IconRegistry builds
+# res://assets/icons/<name>.svg with svg/ and hd-icons fallbacks
+# (icon_registry.gd). A new dynamic loader must add its directory here or
+# its assets will be reported as unreferenced.
+CONSTRUCTED_PATH_DIRS = (
+    "res://assets/audio/",
+    "res://assets/icons/",
+    "res://assets/icons/svg/",
+    "res://addons/tacplanshooter_hd/icons/",
+)
+# m36: file types scanned for res:// references. Docs (.md) and scripts
+# (.py/.ps1) are deliberately excluded: a mention in a blueprint is not a
+# reference by the game.
+REVERSE_SCAN_SUFFIXES = {".gd", ".tscn", ".tres", ".json", ".godot"}
 
 
 def tracked(root: Path, rel: Path) -> bool:
@@ -47,15 +75,44 @@ def png_alpha(path: Path) -> tuple:
     return (True, raw[4])
 
 
+def _collect_references(root: Path) -> set:
+    """Every literal res:// path mentioned in code/scene/resource/data files.
+
+    Only exact paths are collected: a directory mention such as
+    "res://assets/icons/" does not by itself mark the files under it as
+    referenced (see CONSTRUCTED_PATH_DIRS for the verified exceptions).
+    """
+    pattern = re.compile(r"res://[A-Za-z0-9_./-]+")
+    refs = set()
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in REVERSE_SCAN_SUFFIXES:
+            continue
+        if ".git" in path.parts or ".godot" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        refs.update(pattern.findall(text))
+    return refs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     ap.add_argument("--game", action="store_true")
+    ap.add_argument("--fail-on-unreferenced", action="store_true",
+                    help="m36: fail the gate on unreferenced assets instead of "
+                    "only reporting them (off by default; flip on once PR-I "
+                    "has deleted or wired the known-dead sets)")
     args = ap.parse_args()
     root = Path(args.root).resolve()
     failures = 0
+    warnings = 0
     search_roots = [root / p for p in ("assets", "themes") if (root / p).exists()]
-    for base in search_roots:
+    # m48: strict .import scan. This now covers addons/tacplanshooter_themes/
+    # (25 media files, all with a committed .import on the current tree).
+    for base in [root / p for p in IMPORT_STRICT_ROOTS if (root / p).exists()]:
         for path in base.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in ASSET_SUFFIXES:
                 continue
@@ -66,6 +123,16 @@ def main() -> int:
             elif not tracked(root, path.relative_to(root)) or not tracked(root, imp.relative_to(root)):
                 print(f"UNTRACKED {path.relative_to(root)}")
                 failures += 1
+    # m48: report-only .import scan for the vendored pack (see
+    # IMPORT_REPORT_ROOTS). Missing .import files are printed so the gap
+    # stays visible in the log, but they do not fail the gate.
+    for base in [root / p for p in IMPORT_REPORT_ROOTS if (root / p).exists()]:
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in ASSET_SUFFIXES:
+                continue
+            if not Path(str(path) + ".import").exists():
+                print(f"MISSING IMPORT (known, PR-I) {path.relative_to(root)}")
+                warnings += 1
     for base in search_roots:
         for path in base.rglob("*.png"):
             if "sprites" not in path.parts:
@@ -82,7 +149,11 @@ def main() -> int:
                 print(f"BAD IMAGE {path.relative_to(root)} {exc}")
                 failures += 1
     if args.game:
-        pattern = re.compile(r'res://(assets|addons/tacplanshooter_hd|addons/tacplanshooter_themes)/[A-Za-z0-9_./-]+')
+        # M8: non-capturing group. With a capturing group, findall() returned
+        # only the directory prefix ("assets", "addons/..."), which always
+        # exists, so MISSING REFERENCE could never print. With (?:...) it
+        # returns the full res:// path, and the existence check below is real.
+        pattern = re.compile(r'res://(?:assets|addons/tacplanshooter_hd|addons/tacplanshooter_themes)/[A-Za-z0-9_./-]+')
         for rel in REFERENCE_FILES:
             f = root / rel
             if not f.exists():
@@ -92,10 +163,43 @@ def main() -> int:
                 if not target.exists():
                     print(f"MISSING REFERENCE {match} in {rel}")
                     failures += 1
+        # m36: reverse dead-asset check. The forward check above proves
+        # referenced paths exist; this proves assets are referenced at all.
+        # REPORT-ONLY by default: the audit's known-dead sets (per-theme
+        # atlases, raster icons, screen refs, portraits, vehicle/drone
+        # sprites, the pack's android_icons/raw/screens files) are still in
+        # the tree, and failing on them now would turn CI red. PR-I deletes
+        # or wires those sets; pass --fail-on-unreferenced (or move the flip
+        # into CI) once it lands. An asset counts as referenced if its exact
+        # res:// path appears in a scanned file, or if it sits under a
+        # CONSTRUCTED_PATH_DIRS directory (dynamic loading, verified).
+        refs = _collect_references(root)
+        unreferenced = []
+        for base in [root / "assets", root / "addons/tacplanshooter_themes",
+                     root / "addons/tacplanshooter_hd"]:
+            if not base.exists():
+                continue
+            for path in base.rglob("*"):
+                if not path.is_file() or path.suffix.lower() not in ASSET_SUFFIXES:
+                    continue
+                rel = "res://" + path.relative_to(root).as_posix()
+                if rel in refs:
+                    continue
+                if any(rel.startswith(d) for d in CONSTRUCTED_PATH_DIRS):
+                    continue
+                unreferenced.append(rel)
+        for rel in sorted(unreferenced):
+            print(f"UNREFERENCED ASSET {rel}")
+        if unreferenced:
+            print(f"UNREFERENCED ASSET count={len(unreferenced)} (report-only; PR-I deletes or wires these)")
+            if args.fail_on_unreferenced:
+                failures += len(unreferenced)
+            else:
+                warnings += len(unreferenced)
     if not (root / "PROVENANCE.md").exists() and not (root / "THIRD_PARTY_LICENSES.md").exists():
         print("MISSING PROVENANCE.md")
         failures += 1
-    print(f"VERIFY_ASSETS {'PASS' if failures == 0 else 'FAIL'} failures={failures}")
+    print(f"VERIFY_ASSETS {'PASS' if failures == 0 else 'FAIL'} failures={failures} warnings={warnings}")
     return 1 if failures else 0
 
 

@@ -77,12 +77,37 @@ func _run() -> void:
 		inst.queue_free()
 		await get_tree().process_frame
 	_check_vault_pack()
+	await _check_aar_and_loading()
 	_check_door_route()
 	_check_wall_graze_and_multifloor()
 	await _check_prep_tapin_and_pvp()
 	await _mission_prep_flow_smoke()
 	print("[SMOKE] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+# m63: the two scenes the SCREENS loop never instantiated — aar.tscn and
+# loading.tscn — are instantiated here instead of joining SCREENS: the loop
+# requires every scene to build children, and loading.tscn is a bare Control
+# whose script has no _ready, so it would fail that check by construction.
+# Instantiation alone is the check here (LoadingScreen.advance() is never
+# called in prod either; driving the loading screen is PR-J, not this PR).
+# AarScreen._ready builds its UI from an empty result, so it instantiates
+# cleanly with no params set.
+func _check_aar_and_loading() -> void:
+	for path in ["res://scenes/aar.tscn", "res://scenes/loading.tscn"]:
+		var packed := load(path) as PackedScene
+		_check(packed != null, "load " + path)
+		if packed == null:
+			continue
+		var inst := packed.instantiate()
+		get_tree().root.add_child(inst)
+		for i in range(4):
+			await get_tree().process_frame
+		_check(inst != null and is_instance_valid(inst), "instantiates " + path)
+		get_tree().root.remove_child(inst)
+		inst.queue_free()
+		await get_tree().process_frame
 
 
 func _check_vault_pack() -> void:

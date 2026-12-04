@@ -45,4 +45,9 @@ func _initialize() -> void:
 		ok = ok and is_equal_approx(ta._duck_factor, 1.0)
 		ta.free()
 	print("[HARNESS] ui_audio_smoke %s" % ("PASS" if ok else "FAIL"))
-	quit()
+	# m34: exit non-zero on failure, like every other harness. Bare quit()
+	# used to exit 0 even on FAIL, leaving ci_gate.sh's grep as the only
+	# guard. The RESULT line is what the hardened ci_gate.sh requires for
+	# bare-"PASS" gates (M23): without it a harness killed mid-run passes.
+	print("[HARNESS] RESULT %s failures=%d" % ["PASS" if ok else "FAIL", 0 if ok else 1])
+	quit(1 if not ok else 0)
