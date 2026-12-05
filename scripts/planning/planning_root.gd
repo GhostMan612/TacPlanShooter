@@ -1706,7 +1706,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 					up = candidate
 					break
 			if up == null and defaults_by_id.has(oid):
-				up = (defaults_by_id[oid] as UnitProfile).duplicate(true)
+				up = (defaults_by_id[oid] as UnitProfile).duplicate()
 				ps.profiles.append(up)
 			if up != null:
 				squad_profiles.append(up)

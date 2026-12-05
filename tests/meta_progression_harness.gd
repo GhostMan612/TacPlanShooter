@@ -211,6 +211,21 @@ func _test_xp_roles() -> int:
 	p.earn_xp(50)
 	p.assign_role(UnitProfile.Role.MEDIC_RESCUE)
 	ok = ok and p.xp == 50 and p.role == int(UnitProfile.Role.MEDIC_RESCUE)
+	# PR-G (M22): duplicate() round-trips every field and is independent.
+	var q := UnitProfile.new()
+	q.operative_id = 4
+	q.codename = &"specter"
+	q.assign_role(UnitProfile.Role.MARKSMAN_OVERWATCH)
+	q.earn_xp(80)
+	q.add_ribbon(&"RIBBON_S_RANK")
+	q.equip(&"weapon_smg_standard")
+	q.training_tiers[&"firearms"] = 2
+	var qc := q.duplicate()
+	ok = ok and qc != null and qc.operative_id == 4 and qc.codename == &"specter" and qc.role == int(UnitProfile.Role.MARKSMAN_OVERWATCH)
+	ok = ok and qc.xp == 80 and qc.mission_ribbons.has(&"RIBBON_S_RANK") and qc.equipped.has(&"weapon_smg_standard") and qc.stat_tier(&"firearms") == 2
+	qc.earn_xp(20)
+	qc.training_tiers[&"firearms"] = 3
+	ok = ok and q.xp == 80 and q.stat_tier(&"firearms") == 2
 	print("[HARNESS] mp_xp_roles %s" % ("PASS" if ok else "FAIL"))
 	return 0 if ok else 1
 
