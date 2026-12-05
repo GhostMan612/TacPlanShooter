@@ -44,8 +44,18 @@ func _ready() -> void:
 		return
 	var grade_str := String(result.get("grade", ""))
 	var rp_val := int(result.get("rp", 0))
+	# PR-G (M22): the heading shows RP actually banked, not RP merely
+	# computed — on a failed mission only the partial credit is banked,
+	# and on a practice / two-player mission nothing is banked at all.
+	var rp_banked := int(result.get("rp_banked", rp_val))
+	var rp_forfeited := int(result.get("rp_forfeited", 0))
 	if grade_str != "" or rp_val > 0:
-		col.add_child(UiKit.heading("GRADE %s · +%d RP" % [grade_str if grade_str != "" else "B", rp_val], pal, 32))
+		col.add_child(UiKit.heading("GRADE %s · +%d RP" % [grade_str if grade_str != "" else "B", rp_banked], pal, 32))
+	if result.has("rp_banked") and (not bool(result.get("completed", false)) or rp_forfeited > 0):
+		col.add_child(UiKit.caption("BANKED +%d RP · FORFEITED %d RP" % [rp_banked, rp_forfeited], pal, false))
+	var xp_recipients := int(result.get("xp_recipients", 0))
+	if xp_recipients > 0:
+		col.add_child(UiKit.caption("SQUAD XP +%d SPLIT %d WAYS" % [int(result.get("xp_pool", rp_banked)), xp_recipients], pal, false))
 	col.add_child(UiKit.caption(String(result["reason"]), pal, false))
 	var summary := "%d/%d checkpoints reached · %d/%d operatives standing · %.1f s" % [
 		int(result["reached"]), int(result["checkpoints"]), int(result["alive"]),

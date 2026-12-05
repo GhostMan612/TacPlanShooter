@@ -1655,17 +1655,50 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	var eb2 := get_node_or_null("/root/EventBus")
 	if eb2 != null:
 		eb2.mission_completed.emit(StringName(letter))
-	if complete and map_source != "" and map_source != GREYBOX_SOURCE and two_player_config.is_empty():
+	# PR-G (M22) — save policy (Glenn's call, adopted default): a failed
+	# mission banks the independently-computed partial credit (hostage /
+	# extraction RP actually earned — MissionGrading.grade's rp_banked)
+	# and XP is split across the squad instead of every operative
+	# receiving the full RP as XP. Practice/greybox and two-player
+	# missions still persist nothing; the per-map letter is still
+	# recorded only on completion, so a failed retry never overwrites
+	# an earned grade with an F. Banking goes through the PR-F save
+	# path (ProgressionSave.save_to_disk: atomic write, versioned
+	# backups); nothing here bypasses it. rp_banked / rp_forfeited
+	# below describe what actually persisted, so the AAR can show
+	# banked vs. forfeited honestly (0 banked when the gate did not run).
+	var rp_banked := 0
+	var rp_forfeited := rp_earned
+	var xp_recipients := 0
+	if map_source != "" and map_source != GREYBOX_SOURCE and two_player_config.is_empty():
+		rp_banked = int(grading.get("rp_banked", rp_earned))
+		rp_forfeited = int(grading.get("rp_forfeited", 0))
 		var ps := ProgressionSave.load_from_disk()
-		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_earned
-		ps.campaign_state[map_source] = letter
+		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_banked
+		if complete:
+			ps.campaign_state[map_source] = letter
 		var defaults_by_id: Dictionary = {}
 		for base_p in ArmoryScreen.default_roster():
 			defaults_by_id[base_p.operative_id] = base_p
+		# Recipients are the loadout's operative ids. If no loadout was
+		# passed (direct launch), the squad that fought is
+		# world.operatives, whose spawn ids are the default-roster ids —
+		# without this fallback those operatives earned XP for nobody.
+		var recipient_ids: Array[int] = []
 		for cfg in mission_loadout:
 			var oid := int(cfg.get("operative_id", -1))
-			if oid < 0:
-				continue
+			if oid >= 0 and not recipient_ids.has(oid):
+				recipient_ids.append(oid)
+		if recipient_ids.is_empty():
+			for op in world.operatives:
+				if not recipient_ids.has(op.id):
+					recipient_ids.append(op.id)
+		# Resolve the squad's profiles first so the XP split is computed
+		# over the actual recipient count (an id with no stored profile
+		# and no default-roster entry resolves to nothing and does not
+		# dilute the split), then award each share.
+		var squad_profiles: Array[UnitProfile] = []
+		for oid in recipient_ids:
 			var up: UnitProfile = null
 			for stored in ps.profiles:
 				var candidate := stored as UnitProfile
@@ -1676,9 +1709,13 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 				up = (defaults_by_id[oid] as UnitProfile).duplicate(true)
 				ps.profiles.append(up)
 			if up != null:
-				up.earn_xp(rp_earned)
-				if letter == "S" and not up.mission_ribbons.has(&"RIBBON_S_RANK"):
-					up.add_ribbon(&"RIBBON_S_RANK")
+				squad_profiles.append(up)
+		xp_recipients = squad_profiles.size()
+		var shares := MissionGrading.split_xp(rp_banked, xp_recipients)
+		for i in range(squad_profiles.size()):
+			squad_profiles[i].earn_xp(shares[i])
+			if complete and letter == "S" and not squad_profiles[i].mission_ribbons.has(&"RIBBON_S_RANK"):
+				squad_profiles[i].add_ribbon(&"RIBBON_S_RANK")
 		ps.save_to_disk()
 	_result_view = AarScreen.new()
 	_result_view.name = "OperationResult"
@@ -1694,6 +1731,10 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 		"seed": _mission_seed,
 		"grade": letter,
 		"rp": rp_earned,
+		"rp_banked": rp_banked,
+		"rp_forfeited": rp_forfeited,
+		"xp_pool": rp_banked,
+		"xp_recipients": xp_recipients,
 		"next_map_path": _next_campaign_map(),
 		"journal": world.journal.duplicate(true),
 	}

@@ -43,6 +43,46 @@ func _test_mission_grading() -> int:
 	var ok := rp == MissionGrading.RP_OBJECTIVE + MissionGrading.RP_ZERO_CASUALTIES
 	ok = ok and int(g.grade(w, false)["rp"]) == MissionGrading.RP_ZERO_CASUALTIES
 	ok = ok and xp == rp
+	# PR-G (M22): on success everything computed is banked; on failure
+	# only independently-computed achievement credit is banked and the
+	# objective / zero-casualty / speed bonuses are forfeited.
+	var gs := g.grade(w, true)
+	ok = ok and int(gs["rp_banked"]) == rp and int(gs["rp_forfeited"]) == 0
+	var gf := g.grade(w, false)
+	ok = ok and int(gf["rp_banked"]) == 0 and int(gf["rp_forfeited"]) == MissionGrading.RP_ZERO_CASUALTIES
+	# Partial credit: one hostage extracted + one enemy secured on a
+	# failed mission banks 20 + 15; the zero-casualty bonus is forfeited.
+	var w2 := SimWorld.new()
+	w2.setup(GreyboxMap.build_default(), 1337)
+	var h2 := w2.add_hostage(0, Vector2i(5, 5), 0)
+	h2.state = int(SimHostage.State.EXTRACTED)
+	w2.secured_enemies[10] = true
+	var gp := g.grade(w2, false)
+	ok = ok and int(gp["rp"]) == MissionGrading.RP_ZERO_CASUALTIES + MissionGrading.RP_HOSTAGE_EXTRACTED + MissionGrading.RP_ENEMY_SECURED
+	ok = ok and int(gp["rp_banked"]) == MissionGrading.RP_HOSTAGE_EXTRACTED + MissionGrading.RP_ENEMY_SECURED
+	ok = ok and int(gp["rp_forfeited"]) == MissionGrading.RP_ZERO_CASUALTIES
+	# Hostage KIA on a failed mission: the penalty wipes the partial
+	# credit too (banked clamps at 0); nothing is banked.
+	var w3 := SimWorld.new()
+	w3.setup(GreyboxMap.build_default(), 1337)
+	var h3 := w3.add_hostage(0, Vector2i(5, 5), 0)
+	h3.state = int(SimHostage.State.KIA)
+	var gk := g.grade(w3, false)
+	ok = ok and int(gk["rp"]) == 0 and int(gk["rp_banked"]) == 0 and int(gk["rp_forfeited"]) == 0
+	# XP split: exact, deterministic, remainder to the front of the squad.
+	var sh100 := MissionGrading.split_xp(100, 4)
+	ok = ok and sh100.size() == 4 and sh100[0] == 25 and sh100[1] == 25 and sh100[2] == 25 and sh100[3] == 25
+	var sh101 := MissionGrading.split_xp(101, 4)
+	ok = ok and sh101.size() == 4 and sh101[0] == 26 and sh101[1] == 25 and sh101[2] == 25 and sh101[3] == 25
+	var sh101_sum := 0
+	for v in sh101:
+		sh101_sum += v
+	ok = ok and sh101_sum == 101
+	var sh0 := MissionGrading.split_xp(0, 3)
+	ok = ok and sh0.size() == 3 and sh0[0] == 0 and sh0[2] == 0
+	ok = ok and MissionGrading.split_xp(10, 0).is_empty()
+	var sh7 := MissionGrading.split_xp(7, 1)
+	ok = ok and sh7.size() == 1 and sh7[0] == 7
 	print("[HARNESS] mp_mission_grading %s (rp=%d)" % ["PASS" if ok else "FAIL", rp])
 	return 0 if ok else 1
 
