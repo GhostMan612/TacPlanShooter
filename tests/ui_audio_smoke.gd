@@ -25,7 +25,7 @@ func _initialize() -> void:
 	# canonical SFX / Music / UI buses, with RadioComms / StressHeartbeat
 	# as SFX sub-buses and Ambient as the BP-08 duck/filter bus. The old
 	# runtime-only "BGM" / "TacticalSFX" names must not come back.
-	var ok := ProjectSettings.get_setting("audio/buses/default_bus_layout") == "res://default_bus_layout.tres"
+	var ok: bool = String(ProjectSettings.get_setting("audio/buses/default_bus_layout")) == "res://default_bus_layout.tres"
 	ok = ok and AudioServer.get_bus_index(&"Music") >= 0
 	ok = ok and AudioServer.get_bus_index(&"SFX") >= 0
 	ok = ok and AudioServer.get_bus_index(&"UI") >= 0
@@ -59,7 +59,7 @@ func _initialize() -> void:
 		ok = ok and is_equal_approx(ta._duck_factor, 1.0)
 		# PR-K (m1): one-shot samples play through an AudioStreamRandomizer
 		# with the handbook random_pitch = 1.12, one stream per Randomizer.
-		var rz := ta._randomized_stream("res://assets/audio/sfx_gun_loud.wav")
+		var rz: AudioStream = ta._randomized_stream("res://assets/audio/sfx_gun_loud.wav")
 		ok = ok and rz is AudioStreamRandomizer
 		if rz is AudioStreamRandomizer:
 			ok = ok and is_equal_approx(rz.random_pitch, 1.12)
