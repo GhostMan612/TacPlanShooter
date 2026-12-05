@@ -22,6 +22,7 @@ var _row: HBoxContainer = null
 var _cp_label: Label = null
 var _op_buttons: Dictionary = {}
 var _op_dots: Dictionary = {}
+var _op_stance_icons: Dictionary = {}
 var _roster_key := ""
 
 
@@ -141,6 +142,7 @@ func _rebuild() -> void:
 	_roster_key = _roster_signature()
 	_op_buttons.clear()
 	_op_dots.clear()
+	_op_stance_icons.clear()
 	_cp_label = null
 	if _row == null:
 		return
@@ -188,9 +190,20 @@ func _rebuild() -> void:
 			dot.position = Vector2(8, 8)
 			dot.size = Vector2(DOT_PX if total_ops <= 2 else 16.0, DOT_PX if total_ops <= 2 else 16.0)
 			b.add_child(dot)
+			# PR-I (M4): stance icon — the registry's first prod call site.
+			# TextureRect child, not Button.icon: the 64 px SVG would
+			# crowd the callsign out of the narrow operative button.
+			var stance_icon := TextureRect.new()
+			stance_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stance_icon.position = Vector2(btn_w - 30.0, 8)
+			stance_icon.size = Vector2(DOT_PX if total_ops <= 2 else 16.0, DOT_PX if total_ops <= 2 else 16.0)
+			stance_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			stance_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			b.add_child(stance_icon)
 			buttons.add_child(b)
 			_op_buttons[o.id] = b
 			_op_dots[o.id] = dot
+			_op_stance_icons[o.id] = stance_icon
 	_cp_label = Label.new()
 	_cp_label.name = "CommandPoints"
 	_cp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -221,4 +234,7 @@ func _update_live() -> void:
 			status = " DONE"
 		b.text = "   " + callsign(o.id) + status
 		dot.color = health_color(o)
+		var stance_tex: TextureRect = _op_stance_icons.get(o.id, null)
+		if stance_tex != null:
+			stance_tex.texture = IconRegistry.icon(StringName("stance_" + String(o.stance)))
 		b.modulate = Color(1, 1, 1, 1) if selected_op < 0 or selected_op == o.id else Color(1, 1, 1, 0.6)
