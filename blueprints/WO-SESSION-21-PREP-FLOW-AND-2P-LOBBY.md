@@ -29,7 +29,7 @@ Flow as shipped: `CampaignScreen` (select OP-01..OP-10) -> `MissionPrepScreen` (
 
 ### Already done — do not rebuild
 - T1a `mission_prep_screen.gd` (355 lines, 5 tabs, `build_loadout()`, `deploy_to_planning()`) — `15831fc`.
-- T1b Campaign -> Prep routing: `campaign_screen.gd:_launch()` -> `Stage.PREP`; router `PREP` -> `prep.tscn` (`screen_router.gd:32-33`); Quick Operation still goes straight to `planning.tscn` (`title_screen.gd:_on_quick()`).
+- T1b Campaign -> Prep routing: `campaign_screen.gd:_launch()` -> `Stage.PREP`; router `PREP` -> `prep.tscn` (`screen_router.gd:25-26`); Quick Operation still goes straight to `planning.tscn` (`title_screen.gd:_on_quick()`).
 - T1c `mission_prep_flow_smoke` exists in `tests/scene_smoke.gd:191` (walks 6 stages, loads `prep.tscn`, `build_loadout()` 2 ops).
 - T1d Briefing live from `opXX_*.json` (codename/objectives/floors/RP; `op01 rp_reward: 150` verified on current main).
 - T1e `ProgressionSave` persists RP (`total_rp`, `unlock_item()`, `train_operative_stat()`, AAR award at `planning_root.gd:_show_result()`; PR-G #20 banks partial credit on failed missions and splits XP — see `planning_root.gd:_show_result()`).
