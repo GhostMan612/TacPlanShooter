@@ -16,9 +16,11 @@ static func build_screen(screen: Control, pal: Dictionary) -> VBoxContainer:
 	screen.mouse_filter = Control.MOUSE_FILTER_PASS
 	var bg := ColorRect.new()
 	bg.name = "Background"
+	bg.unique_name_in_owner = true
 	bg.color = pal["bg"]
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(bg)
+	bg.owner = screen
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var margin := MarginContainer.new()
 	margin.name = "Margin"

@@ -9,7 +9,7 @@
 **Last updated:** 2026-11-30 (Session 40 — Godot 4.7.2-stable migration; CP-110 PASSED with 0x4000 arm64 ELF; CP-104D USER)
 **Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main`
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
-**Godot:** 4.0.4.stable / 4.0.stable (`C:\Godot\Godot_v4.0-stable_win64_console.exe`) for headless gates & Route A export.
+**Godot:** 4.7.2.stable (`C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`) for headless gates & Route A export.
 
 ---
 
@@ -23,7 +23,7 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 **All gates PASSED**: CP-110 (Godot **4.7.2-stable**, arm64 `PT_LOAD = 0x4000`, both auditors PASS, OP-09 p50 2789 µs <= 8000 µs) and CP-104D (USER confirmed on-device replay save/import/watch/scrub). Gold Master is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`. `main` is the only branch.
 
-**FULL ACCESS + FULL ALLOW granted (2026-11-24, user-directed):** RULES.md §1.1 (external dirs writable), AGENTS.md "Hard boundaries" flipped. All denies → FULL ALLOW.
+**Glenn is the only merge authority:** work lands as ready PRs; nothing commits, pushes, or merges without his explicit word (RULES.md §1.1, §5.2).
 
 - **Session 21 (`CP-074`, `CP-075`, `CP-102` ✅ PASSED):** Shipped interactive `ArmoryScreen` RP unlocks + `ProgressionSave`, 5-tab `MissionPrepScreen` (`scenes/prep.tscn` — `BRIEF`/`INTEL`/`ROSTER`/`KIT`/`SQUAD` deploying 2–4 operatives with weapon caliber, armor class, heartbeat sensor, and squad colors), live `TapInController` cell-redirect during Execution (`-1 CP`, `REL AI`, deterministic `override_stream` replay), and 2-Player Co-Op/PvP (`TitleScreen` 7/7 enabled -> `scenes/two_player.tscn` / `TwoPlayerScreen` Pass-and-Play blind SHA-256 `CommitReveal` + `LockstepSession` UDP 7600 `create_server`/`connect_on_port`).
 - Exported & `apksigner`-verified `builds\TacPlan-debug.apk` (`28,399,175` bytes, `v1`/`v2`/`v3`, `INTERNET` + `ACCESS_NETWORK_STATE`) and verified end-to-end on BOTH **Moto G (2025)** (`ZT4222BMWN`, Android 16, `720x1604`) and **BLU `B160V`** (`7040016025040287`, Android 14, `720x1612`) with `0` `godot:E`/`AndroidRuntime:E` logcat errors, plus all 12 headless CI gates green (`HYGIENE_COMMENTS=0`).
@@ -50,9 +50,9 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 | G10 | Touch pipeline: decimation threshold (tail preserved) → Catmull-Rom Curve2D Bezier → `get_baked_points()` → Line2D. Raw touch coords never hit pathfinding or rendering directly. |
 | G11 | External dirs READ-ONLY: `pathfinder_god`, `Recovery for All`, `Sovereign Nodes`, `sovereign_mantle`, `sovereign_tagger*`. venv-hub ask-first. C:\android & C:\src are tool homes — never restructure. |
 | G12 | NEVER build/export binaries. USER builds/exports locally (`C:\android\sdk`). Agent lane ends at parse-clean source. |
-| G13 | `blueprints\` gitignored by design — no history protection there. Stage by explicit path only. |
+| G13 | `blueprints\` is tracked in the remote repo. Stage by explicit path only. |
 | G14 | PowerShell 5.1 corrupts UTF-8 round-trips (`Get-Content \| Set-Content`) AND `Set-Content -Encoding utf8` writes BOMs that break `.tscn` headers ("Expected '['" at char 1) — use file tools or BOM-free writes; verify first bytes when parse errors point at char 1. |
-| G15 | Godot 4.0 `--quit` ALWAYS exits code 1 even on clean runs (empty-project control proven). NEVER use exit codes as pass/fail — filter logs for `ERROR\|SCRIPT ERROR\|Parse`. Also: `--check-only --script` compiles standalone WITHOUT autoload globals → scripts referencing autoloads fail there by design; the project-level headless boot is the authoritative gate. |
+| G15 | Godot `--quit` exit codes are NOT a pass/fail signal — CI gates on log markers, never the exit code. NEVER use exit codes as pass/fail — filter logs for `ERROR\|SCRIPT ERROR\|Parse`. Also: `--check-only --script` compiles standalone WITHOUT autoload globals → scripts referencing autoloads fail there by design; the project-level headless boot is the authoritative gate. |
 | G16 | First-import class-cache quirk: a brand-new `class_name` referenced by existing scripts fails ONE editor import ("Identifier not declared") — run the import twice before judging. |
 
 ## Session-end protocol

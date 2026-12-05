@@ -25,7 +25,7 @@ func _ready() -> void:
 	var settings := ThemeManager.load_settings()
 	var pal := tm.palette()
 	var col := UiKit.build_screen(self, pal)
-	_bg_rect = get_node_or_null("Background") as ColorRect
+	_bg_rect = get_node_or_null("%Background") as ColorRect
 	if _bg_rect != null:
 		var c: Color = pal["bg"]
 		_bg_rect.color = Color(c.r, c.g, c.b, 0.72)

@@ -1,4 +1,6 @@
 # WORK ORDER: VAULT SHOWCASE, MODULAR KITBASHING & TACPLANSHOOTER INTEGRATION
+
+> **STATUS: SUPERSEDED (2026-12-04, PR-L).** Do not follow this work order. The vault-submodule plan it describes was abandoned: the HD pack was vendored into this repo under `addons/tacplanshooter_hd/` (PR #11, 30 Nov 2026; see `PROVENANCE.md`), the vault submodule was removed the same day, and the repo has no submodules (no `.gitmodules`, no gitlinks). The `git submodule add ... addons/godot4-asset-vault` step in TRACK 3, the `res://addons/godot4-asset-vault/...` paths, and the `submodules: recursive` checkout it prescribes must not be re-introduced. The file is kept as a historical record, not deleted.
 Repos:
 - Vault: `GhostMan612/godot4-asset-vault` (local vault repo)
 - Game: `C:\TacPlan Shooter` (`GhostMan612/TacPlanShooter`, branch: `main`)

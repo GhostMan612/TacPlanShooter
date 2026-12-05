@@ -50,7 +50,7 @@ func _check_raycast_roundtrip() -> void:
 				var got := TouchRaycaster3D.screen_to_cell(cam, screen, 0, Vector2(720.0, 1612.0))
 				_check(got == cell, "raycast tier=%d yaw=%.0f cell=%s -> %s" % [tier, yaw, str(cell), str(got)])
 	root.remove_child(cam)
-	cam.free()
+	cam.queue_free()
 	await process_frame
 
 
@@ -76,7 +76,7 @@ func _check_follow_camera() -> void:
 	_check(absf(view.camera.current_pitch_deg() - 52.0) < 2.0, "OVERVIEW restores 52-degree planning pitch (got %.1f)" % view.camera.current_pitch_deg())
 	_check(absf(view.camera.distance - 42.0) < 0.5, "OVERVIEW restores full-building distance (got %.1f)" % view.camera.distance)
 	root.remove_child(view)
-	view.free()
+	view.queue_free()
 	await process_frame
 
 
@@ -112,5 +112,5 @@ func _check_world_view_build() -> void:
 		view.update_routes({&"red": [Vector2i(2, 2), Vector2i(3, 2)]})
 		_check(view.route_overlay.get_child_count() >= 3, "route overlay built for " + path)
 		root.remove_child(view)
-		view.free()
+		view.queue_free()
 		await process_frame

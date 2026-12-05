@@ -4,24 +4,20 @@ Godot 4 top-down tactical planning game (Android-first, pure planning-phase loop
 Read `CLAUDE.md` too — its §1–§5 (token conservation, filtered output, explicit-path commits,
 determinism laws) are binding, and `RULES.md` WINS over everything.
 
-## Hard boundaries (2026-11-24, user-directed — FULL ALLOW granted by the user; "push, pull, sync" is a go-ahead signal)
+## Hard boundaries (Glenn is the only merge authority)
 
-- **FULL ACCESS:** no read-only denies — the agent may read/write/build across `C:\pathfinder_god`, `C:\Recovery for All`, `C:\Sovereign Nodes`, `C:\sovereign_mantle`, `C:\sovereign_tagger*`, `C:\android`, `C:\src`, `C:\venv-hub`, and `C:\TacPlan Shooter`.
-- `C:\venv-hub` — use AS-IS.
+- **Merges/commits:** nothing commits, pushes, or merges without Glenn's explicit word for that action. Work lands as ready PRs against `main`; never commit directly to `main`, never auto-commit after a phase.
 - **Repo changes:** commit by explicit paths; don't use `git add -A` unless explicitly told; never commit binaries.
 - Copy FROM external dirs into this project as useful.
 - **Binary builds:** user-granted (2026-11-23); agent builds only via direct Godot export and may run Gradle APK assembly in Android Studio; USER tests/runs the artifacts.
-- **AUTO-COMMIT (user-granted, standing):** after each verified phase/gate batch, commit
-  immediately without asking. Explicit paths only; never `blueprints\`.
 
-## Commands (Godot 4.0-stable at `C:\Godot\Godot_v4.0-stable_win64_console.exe`)
+## Commands (Godot 4.7.2-stable at `C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`)
 
 ```bash
 godot --headless --path . --quit                             # AUTHORITATIVE gate: boot smoke (autoloads+scripts compile)
 godot --headless --path . --check-only --script <res://…>    # per-script parse (fails on autoload refs by design — see G15)
 ```
-Filter output for `ERROR|SCRIPT ERROR|Parse` only — **exit codes are NOT a signal**: Godot 4.0 `--quit`
-always exits 1 even clean (proven via empty-project control). Launch long runs DETACHED and poll logs.
+Filter output for `ERROR|SCRIPT ERROR|Parse` only — **exit codes are NOT a signal**: CI gates on log markers, never the exit code (the 4.0-era `--quit`-exits-1-even-when-clean behavior is why). Launch long runs DETACHED and poll logs.
 
 ## Hard-won gotchas
 
@@ -30,8 +26,7 @@ always exits 1 even clean (proven via empty-project control). Launch long runs D
   ("Expected '['"). Use file tools; check first bytes when parse errors point at char 1.
 - `.rtf` files are markup soup — extract text via .NET RichTextBox (`System.Windows.Forms.RichTextBox.Rtf = ...; .Text`)
   instead of regex stripping. Canonical extraction lives at `blueprints\architecture-blueprint-source.txt`.
-- `blueprints\` is gitignored BY DESIGN (house rule inherited from sibling projects) — no history
-  protection there; do not "fix".
+- `blueprints\` is tracked in the remote repo (specs sync via `git pull`); `_archive\` is gitignored.
 - Simulation code must never touch `randi()`/`randf()`/`randomize()` globals — seeded
   `RandomNumberGenerator` only, seed persisted in the mission snapshot.
 - Autoload singletons deliberately have NO `class_name` (avoids "class hides autoload" warnings);

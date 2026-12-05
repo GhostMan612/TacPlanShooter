@@ -59,9 +59,9 @@ func _rebuild() -> void:
 	if _ribbon == null:
 		return
 	for child in _nodes.get_children():
-		child.free()
+		child.queue_free()
 	for child in _beacons.get_children():
-		child.free()
+		child.queue_free()
 	var lines := ImmediateMesh.new()
 	var added := false
 	lines.surface_begin(Mesh.PRIMITIVE_LINES)

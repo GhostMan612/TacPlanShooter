@@ -7,12 +7,17 @@
 script = ExtResource("2")
 
 [node name="BodyLayer" type="Sprite2D" parent="."]
+unique_name_in_owner = true
 
 [node name="VestLayer" type="Sprite2D" parent="."]
+unique_name_in_owner = true
 
 [node name="HelmetLayer" type="Sprite2D" parent="."]
+unique_name_in_owner = true
 
 [node name="WeaponLayer" type="Sprite2D" parent="."]
+unique_name_in_owner = true
 
 [node name="SquadRingLayer" type="Sprite2D" parent="."]
+unique_name_in_owner = true
 

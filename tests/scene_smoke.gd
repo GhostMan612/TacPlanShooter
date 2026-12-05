@@ -586,7 +586,7 @@ func _check_prep_tapin_and_pvp() -> void:
 	_check(host_err == OK and net.session_active, "LockstepSession ENet create_server opens UDP port")
 	net.close_session()
 	get_tree().root.remove_child(net)
-	net.free()
+	net.queue_free()
 
 	ScreenRouter.set_param("map_path", "res://data/maps/op01_glass_house.json")
 	ScreenRouter.set_param("two_player_config", {"transport": "pass_play", "mode": "pvp", "seed": 2026})
