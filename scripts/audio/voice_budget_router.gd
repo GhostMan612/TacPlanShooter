@@ -25,11 +25,6 @@ func next_variant_index(bank_key: StringName, variant_count: int, seed_step: int
 	return candidate
 
 
-static func next_pitch_scale(step_idx: int) -> float:
-	var table: Array[float] = [0.96, 1.0, 1.03, 0.98, 1.04, 0.97, 1.02]
-	return table[posmod(step_idx, table.size())]
-
-
 func request_voice(now_msec: int, duration_msec: int, essential: bool) -> bool:
 	_prune_expired(now_msec)
 	var exp := now_msec + clampi(duration_msec, 40, 8000)
@@ -67,17 +62,17 @@ func active_counts(now_msec: int) -> Dictionary:
 static func resolve_anim_event(event_id: StringName) -> Dictionary:
 	match event_id:
 		&"footstep_light":
-			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"TacticalSFX", "essential": false, "dur_ms": 180}
+			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"SFX", "essential": false, "dur_ms": 180}
 		&"footstep_heavy":
-			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"TacticalSFX", "essential": false, "dur_ms": 220}
+			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"SFX", "essential": false, "dur_ms": 220}
 		&"pin_pull":
-			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 200}
+			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"SFX", "essential": true, "dur_ms": 200}
 		&"mag_out":
-			return {"path": "res://assets/audio/sfx_door_locked.wav", "bus": &"TacticalSFX", "essential": false, "dur_ms": 200}
+			return {"path": "res://assets/audio/sfx_door_locked.wav", "bus": &"SFX", "essential": false, "dur_ms": 200}
 		&"mag_in":
-			return {"path": "res://assets/audio/sfx_ui_blip_02.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 200}
+			return {"path": "res://assets/audio/sfx_ui_blip_02.wav", "bus": &"SFX", "essential": true, "dur_ms": 200}
 		&"door_charge_set":
-			return {"path": "res://assets/audio/sfx_breach_c4.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 900}
+			return {"path": "res://assets/audio/sfx_breach_c4.wav", "bus": &"SFX", "essential": true, "dur_ms": 900}
 		&"switch_flip":
 			return {"path": "res://assets/audio/sfx_ui_blip_03.wav", "bus": &"RadioComms", "essential": true, "dur_ms": 180}
 		_:

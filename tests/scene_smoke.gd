@@ -251,7 +251,8 @@ func _inspect(path: String, inst: Node) -> void:
 	elif inst is SettingsScreen:
 		var st := inst as SettingsScreen
 		_check(st.theme_buttons.size() == ThemeManager.style_count(), "settings theme choices")
-		_check(st.sliders.size() == 4, "settings volume sliders")
+		# PR-K (m1): 5 sliders now — the new UI bus gets its own volume slider.
+		_check(st.sliders.size() == 5 and st.sliders.has("ui"), "settings volume sliders")
 	elif inst is ArmoryScreen:
 		var hq := inst as ArmoryScreen
 		_check(hq.roster.size() == 6, "hq roster populated")
