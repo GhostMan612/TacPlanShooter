@@ -36,6 +36,7 @@ var two_player_config: Dictionary = {}
 # the same dice. Shown in the HUD seed label and the AAR.
 var _mission_seed: int = 0
 var _seed_label: Label = null
+var _handshake_announced := false
 var _tactical_constants := TacticalConstants.new()
 var _pass_play_stage: int = 0
 var _p1_plan_json: String = ""
@@ -197,6 +198,15 @@ func _ready() -> void:
 		_status_label.visible = false
 	for i in range(spawn_cells.size()):
 		squads.add_member(_assigned_squad_for(i), i)
+	for i in range(spawn_cells.size()):
+		if i >= mission_loadout.size():
+			break
+		var entry: Dictionary = mission_loadout[i] as Dictionary
+		if bool(entry.get("leader", false)):
+			var sq := _assigned_squad_for(i)
+			squads.promote(sq, i)
+			var skills: Dictionary = entry.get("skills", {}) as Dictionary
+			squads.set_leader_leadership(sq, int(skills.get("leadership", 50)))
 	_setup_hud()
 	if tutorial != null and tutorial.active and _status_label != null:
 		_status_label.visible = false
@@ -271,6 +281,7 @@ func _physics_process(_delta: float) -> void:
 	if lockstep != null and lockstep.session_active:
 		lockstep.poll()
 		_consume_lan_packets()
+		_announce_lan_handshake()
 	if radial_menu != null and Input.is_action_just_pressed(&"ui_right"):
 		radial_menu.open_at(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y / 2.0))
 	if world != null and SimClock.phase == SimClock.Phase.EXECUTION:
@@ -1716,6 +1727,20 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 			squad_profiles[i].earn_xp(shares[i])
 			if complete and letter == "S" and not squad_profiles[i].mission_ribbons.has(&"RIBBON_S_RANK"):
 				squad_profiles[i].add_ribbon(&"RIBBON_S_RANK")
+		for up in squad_profiles:
+			var lived: SimOperative = null
+			for op in world.operatives:
+				if op.id == up.operative_id:
+					lived = op
+					break
+			if lived == null:
+				continue
+			if not lived.is_alive():
+				up.status = &"kia"
+			elif String(lived.health) == "wounded":
+				up.status = &"wounded"
+			else:
+				up.status = &"healthy"
 		ps.save_to_disk()
 	_result_view = AarScreen.new()
 	_result_view.name = "OperationResult"
@@ -1916,8 +1941,30 @@ func _load_session_configs() -> void:
 			lockstep.connect_on_port(String(two_player_config.get("host_ip", "127.0.0.1")), LockstepSession.PORT)
 			if _is_pvp():
 				local_faction_id = 1
+		_send_lan_handshake()
 	if overlay != null:
 		overlay.local_faction_id = local_faction_id
+
+
+func _send_lan_handshake() -> void:
+	if lockstep == null or not lockstep.session_active:
+		return
+	var mission_sha := String(two_player_config.get("mission_sha256", ""))
+	if mission_sha == "" and map_source != "" and FileAccess.file_exists(map_source):
+		mission_sha = FileAccess.get_file_as_string(map_source).sha256_text()
+	var rng_state := DeterministicRng.from_seed(_resolve_mission_seed()).to_state()
+	lockstep.send_handshake(mission_sha, _tactical_constants.canonical_sha256(), rng_state)
+
+
+func _announce_lan_handshake() -> void:
+	if lockstep == null or _handshake_announced:
+		return
+	if lockstep.handshake_verified:
+		_handshake_announced = true
+		_set_status("HASH VERIFIED — peer mission, constants and seed match.")
+	elif lockstep.handshake_error != "" and lockstep.handshake_error != "local_handshake_missing":
+		_handshake_announced = true
+		_set_status("HASH MISMATCH: %s — peer mission, constants or seed differ." % lockstep.handshake_error)
 
 
 func _is_2p() -> bool:

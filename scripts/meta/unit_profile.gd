@@ -20,6 +20,16 @@ var role := int(Role.POINTMAN)
 var mission_ribbons: Array[StringName] = []
 var equipped: Array[StringName] = []
 var training_tiers: Dictionary = {}
+var status: StringName = &"healthy"
+
+
+func status_label() -> String:
+	match status:
+		&"wounded":
+			return "WOUNDED"
+		&"kia":
+			return "KIA"
+	return "HEALTHY"
 
 
 func assign_role(role: int) -> void:
@@ -80,6 +90,7 @@ func to_dict() -> Dictionary:
 	var out := {
 		"operative_id": operative_id,
 		"codename": String(codename),
+		"status": String(status),
 		"xp": xp,
 		"role": role,
 		"mission_ribbons": ribs,
@@ -101,6 +112,7 @@ static func from_dict(d: Dictionary) -> UnitProfile:
 	p.codename = StringName(String(d.get("codename", "")))
 	p.xp = int(d.get("xp", 0))
 	p.role = int(d.get("role", int(Role.POINTMAN)))
+	p.status = StringName(String(d.get("status", "healthy")))
 	for r in d.get("mission_ribbons", []):
 		p.mission_ribbons.append(StringName(String(r)))
 	for e in d.get("equipped", []):

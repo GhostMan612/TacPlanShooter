@@ -23,6 +23,8 @@ static func intel_summary(m: GreyboxMap) -> Dictionary:
 	var out := {
 		"enemies": 0,
 		"archetypes": {},
+		"hostages": 0,
+		"jammers": 0,
 		"doors": 0,
 		"objectives": 0,
 		"extractions": 0,
@@ -34,6 +36,8 @@ static func intel_summary(m: GreyboxMap) -> Dictionary:
 	out["floors"] = maxi(1, m.floor_count)
 	for fl in range(maxi(1, m.floor_count)):
 		var fm: GreyboxMap = m if fl == 0 else m.slice_map(fl)
+		out["hostages"] = int(out["hostages"]) + fm.hostage_spawns.size()
+		out["jammers"] = int(out["jammers"]) + fm.jammer_nodes.size()
 		out["doors"] = int(out["doors"]) + fm.door_cells.size()
 		out["objectives"] = int(out["objectives"]) + fm.objectives.size()
 		out["extractions"] = int(out["extractions"]) + fm.extraction_zones.size()
@@ -87,9 +91,9 @@ func load_panels() -> void:
 	add_child(flow)
 	set_content(PrepPanel.BRIEFING, "Mission objectives, threat background, commander notes")
 	set_content(PrepPanel.INTEL, "Categorized dossiers (People, Organizations, Misc) + floor-plan markers")
-	set_content(PrepPanel.ROSTER, "Synthetic operative pool (OPR_xx); 5 traits + 5 skills; select up to 4 from the unit pool")
-	set_content(PrepPanel.KIT, "Primary + secondary weapons; 2 equipment slots; Light/Medium/Heavy armor")
-	set_content(PrepPanel.TEAM, "Split up to 4 operatives into Red/Blue/Green/Gold squads; promote a leader")
+	set_content(PrepPanel.ROSTER, "Live roster from UnitProfile / ProgressionSave; skill bars, health status, select 2-4 operatives")
+	set_content(PrepPanel.KIT, "Cycle unlocked weapons, armor and tools; unlock locked gear with the shared HQ Armory RP balance")
+	set_content(PrepPanel.TEAM, "Split selected operatives into Red/Blue/Green/Gold squads; promote a squad leader (leadership Tap-In bonus shown)")
 	set_content(PrepPanel.PLANNING, "Color-coded routes on the 16 px grid; synchronized Go-Codes (Alpha/Bravo/Charlie/Delta); 3 ROE modes per waypoint")
 
 

@@ -42,6 +42,8 @@ func send_handshake(mission_sha256: String, constants_sha256: String, rng_seed: 
 	handshake_verified = false
 	handshake_error = ""
 	send_packet(local_handshake)
+	if not remote_handshake.is_empty():
+		verify_remote_handshake(remote_handshake)
 	return local_handshake
 
 
