@@ -35,10 +35,11 @@ const ARMOR_KEYS := {
 	&"heavy": &"heavy_iii_iv",
 	&"shield": &"shield",
 }
+const MODE_CLEAR := &"clear"
 const MODE_ENGAGE := &"engage"
 const MODE_ADVANCE := &"advance"
 const MODE_ESCORT := &"escort"
-const MODES: Array[StringName] = [&"engage", &"advance", &"escort"]
+const MODES: Array[StringName] = [&"clear", &"engage", &"advance", &"escort"]
 const STANCE_ACCURACY := {
 	&"cautious": 0.75,
 	&"normal": 0.6,
@@ -102,7 +103,8 @@ static func mode_of(o: SimOperative) -> StringName:
 
 
 func holds_position(o: SimOperative) -> bool:
-	return mode_of(o) == MODE_ENGAGE and sight.has(o.id)
+	var m := mode_of(o)
+	return (m == MODE_ENGAGE or m == MODE_CLEAR) and sight.has(o.id)
 
 
 func register_enemy(id: int, archetype: StringName) -> void:
@@ -169,7 +171,7 @@ func pick_target(shooter: SimOperative, all: Array[SimOperative], world: SimWorl
 		var d := shooter.pos.distance_to(t.pos)
 		if d > ENGAGE_RANGE_CELLS:
 			continue
-		if absf(angle_diff(angle_to(shooter.pos, t.pos), shooter.facing_deg)) > ENGAGE_HALF_ANGLE_DEG:
+		if mode_of(shooter) != MODE_CLEAR and absf(angle_diff(angle_to(shooter.pos, t.pos), shooter.facing_deg)) > ENGAGE_HALF_ANGLE_DEG:
 			continue
 		if not segs_by_floor.has(shooter.floor_idx):
 			segs_by_floor[shooter.floor_idx] = world.map_on_floor(shooter.floor_idx).get_wall_segments()
@@ -247,7 +249,7 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		# magazine, not from thin air.
 		shooter.ammo = maxi(shooter.ammo - 1, 0)
 	var dist := shooter.pos.distance_to(target.pos)
-	if world.ai.enemies.has(shooter.id):
+	if world.ai.enemies.has(shooter.id) or mode_of(shooter) == MODE_CLEAR:
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
 	elif shooter.field_of_fire_deg < 0:
 		# M15: a friendly shooter snaps to its target like a hostile does,

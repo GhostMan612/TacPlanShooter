@@ -550,10 +550,10 @@ func _step_enemy_queue(world: SimWorld, actor: SimOperative) -> void:
 	if actor.cooldown_ticks > 0:
 		actor.cooldown_ticks -= 1
 		return
-	if actor.wait_code != &"":
-		if not world.go_codes_issued.has(actor.wait_code) and not commander.has_go_code(actor.wait_code):
+	if actor.pending_go_code != &"":
+		if not world.go_codes_issued.has(actor.pending_go_code) and not commander.has_go_code(actor.pending_go_code):
 			return
-		actor.wait_code = &""
+		actor.clear_pending_go_code()
 		actor.queue.advance_cursor()
 	while true:
 		var cmd: AgentCommand = actor.queue.peek_next()
@@ -571,7 +571,7 @@ func _step_enemy_queue(world: SimWorld, actor: SimOperative) -> void:
 			if world.go_codes_issued.has(cmd.go_code) or commander.has_go_code(cmd.go_code):
 				actor.queue.advance_cursor()
 			else:
-				actor.wait_code = cmd.go_code
+				actor.set_pending_go_code(cmd.go_code)
 				return
 		elif cmd.command_type == AgentCommand.CommandType.MOVE_TO_CELL:
 			if _follow_grid_path(world, actor, cmd.target_cell):

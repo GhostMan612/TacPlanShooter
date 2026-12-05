@@ -6,7 +6,7 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-11-30 (Session 40 — Godot 4.7.2-stable migration; CP-110 PASSED with 0x4000 arm64 ELF; CP-104D USER)
+**Last updated:** 2026-12-05 (Session 42 — N64 R6 behavioral parity: CLEAR mode, pending_go_code 4-squad dispatcher, live WAIT→MODE SquadHud pills; CP-104D unchanged USER gate)
 **Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main`
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.7.2.stable (`C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`) for headless gates & Route A export.
@@ -30,7 +30,8 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 ## Immediate next actions
 
-1. USER: CP-104D replay save/import/watch and scrub on BLU `B160V` + Moto G 2025; CP-110 device 60 Hz benchmark once a 16 KB-aligned Godot template exists.
+1. USER: build/install the Session 42 parity build and confirm on-device: CLEAR (`CLR`) node-menu mode, `WAIT A` amber SquadHud pill flipping to the operative mode on go-code issue, and the 3D `ALPHA GO — …` callout. CP-110 device 60 Hz benchmark once a 16 KB-aligned Godot template exists.
+2. USER: CP-104D replay save/import/watch and scrub on BLU `B160V` + Moto G 2025 (unchanged USER gate).
 2. USER: confirm the close-follow EXECUTION camera (42°, `FOLLOW`/`OVERVIEW` toggle), hero-scale sprites and amber lamps on both handsets; screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
 3. Optional 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`).
 

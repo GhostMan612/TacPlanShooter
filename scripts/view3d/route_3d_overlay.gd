@@ -18,10 +18,12 @@ const GO_COLORS: Array[Color] = [Color(1.0, 0.75, 0.1), Color(0.2, 0.9, 0.5), Co
 
 
 var routes: Dictionary = {}
+var node_modes: Dictionary = {}
 var active_floor: int = 0
 var _ribbon: MeshInstance3D = null
 var _nodes: Node3D = null
 var _beacons: Node3D = null
+var _labels: Node3D = null
 var _line_material: StandardMaterial3D = null
 var _sphere: SphereMesh = null
 var _box: BoxMesh = null
@@ -43,6 +45,9 @@ func _ready() -> void:
 	_beacons = Node3D.new()
 	_beacons.name = "GoCodeBeacons"
 	add_child(_beacons)
+	_labels = Node3D.new()
+	_labels.name = "ModeLabels"
+	add_child(_labels)
 	_sphere = SphereMesh.new()
 	_sphere.radius = 0.16
 	_sphere.height = 0.32
@@ -55,6 +60,11 @@ func set_routes(src: Dictionary, floor: int) -> void:
 	_rebuild()
 
 
+func set_node_modes(modes: Dictionary) -> void:
+	node_modes = modes.duplicate(true)
+	_rebuild()
+
+
 func _rebuild() -> void:
 	if _ribbon == null:
 		return
@@ -62,6 +72,9 @@ func _rebuild() -> void:
 		child.queue_free()
 	for child in _beacons.get_children():
 		child.queue_free()
+	if _labels != null:
+		for child in _labels.get_children():
+			child.queue_free()
 	var lines := ImmediateMesh.new()
 	var added := false
 	lines.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -90,6 +103,23 @@ func _rebuild() -> void:
 	for g in range(4):
 		var p := Vector3(float(4 + g * 3) * CELL_UNITS, float(active_floor) * FLOOR_RISE + 0.45, float(3 + active_floor) * CELL_UNITS)
 		_add_beacon(p, GO_COLORS[g])
+	if _labels != null:
+		for cell_key in node_modes.keys():
+			_add_mode_label(cell_key as Vector2i, String(node_modes[cell_key]))
+
+
+func _add_mode_label(cell: Vector2i, text: String) -> void:
+	var lab := Label3D.new()
+	lab.text = text
+	lab.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	lab.font_size = 72
+	lab.pixel_size = 0.0032
+	lab.modulate = Color(1.0, 0.92, 0.55)
+	lab.outline_size = 10
+	lab.outline_modulate = Color(0.04, 0.04, 0.07, 0.9)
+	lab.position = Vector3(float(cell.x) * CELL_UNITS + 0.75, float(active_floor) * FLOOR_RISE + 0.62, float(cell.y) * CELL_UNITS + 0.75)
+	lab.name = "Mode_%s_%d_%d" % [text, cell.x, cell.y]
+	_labels.add_child(lab)
 
 
 func _add_node(cell: Vector2i, col: Color, number: int) -> void:

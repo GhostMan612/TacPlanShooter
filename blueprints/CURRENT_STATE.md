@@ -1,8 +1,9 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-11-30 (Session 40 — Godot 4.7.2-stable migration, CP-110 PASSED)
+**Snapshot date:** 2026-12-05 (Session 42 — N64 R6 behavioral parity)
 
 ## Reconciliation status (2026-11-30)
 - All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF, 2789 µs p50) and **CP-104D** (USER on-device replay save/import/watch/scrub). Engine baseline is Godot **4.7.2-stable** (local binary + CI pin); Gold Master build is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`.
+- Session 42 (N64 R6 parity): `CLEAR` point mode, per-actor `pending_go_code` with 4-squad same-tick dispatcher + `go_code_released` journal/EventBus/audio/3D-callout path, and live `WAIT A` → mode `SquadHud` pills. Local 4.7.2 gates green (parity/determinism harnesses, parse-all, scene smoke, view3d combat, ui polish, release readiness, verify_assets); app version stays `"1.0.0"` per the release-readiness assertion. Device badge QA remains a USER gate.
 - All blueprints, plans, work orders and implementation blueprints are tracked in git; 8 PRs MERGED, none open; `main` is the only branch and tracks `origin/main`.
 - Wiring audit: 157 scripts / 16 scenes parse clean, every `class_name` is in the class cache, every harness has a CI step, no missing `res://` file references (three directory-prefix strings are intentional), no TODO/FIXME stubs.
 - Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
