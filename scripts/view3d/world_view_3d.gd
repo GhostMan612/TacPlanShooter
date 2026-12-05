@@ -145,7 +145,6 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	rebuild()
 	camera.focus(cell_to_world(Vector2i(map.width_cells / 2, map.height_cells / 2), floor))
 	camera.on_resize(viewport)
-	_on_resize(viewport)
 
 
 func is_active() -> bool:
@@ -201,11 +200,6 @@ func set_active(value: bool) -> void:
 func on_resize(size: Vector2) -> void:
 	if camera != null:
 		camera.on_resize(size)
-	_on_resize(size)
-
-
-func _on_resize(_size: Vector2) -> void:
-	pass
 
 
 static func cell_to_world(cell: Vector2i, floor: int) -> Vector3:
