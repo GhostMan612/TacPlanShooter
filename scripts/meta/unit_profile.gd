@@ -30,6 +30,17 @@ func earn_xp(amount: int) -> void:
 	xp += max(int(amount), 0)
 
 
+# PR-G (M22): UnitProfile extends RefCounted, which has no duplicate()
+# (that is a Resource method) — PlanningRoot._show_result called
+# (profile as UnitProfile).duplicate(true) to seed a fresh profile from
+# the default roster, which crashed with "Nonexistent function
+# 'duplicate'" the first time a campaign mission ended with a fresh
+# save, aborting the AAR entirely. Copy via the dict round-trip, which
+# preserves every persisted field.
+func duplicate() -> UnitProfile:
+	return UnitProfile.from_dict(to_dict())
+
+
 func add_ribbon(name: StringName) -> void:
 	mission_ribbons.append(name)
 
