@@ -1033,15 +1033,16 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
-	var thrower_faction := _thrower_faction(e.op_id)
 	for op in combat.actors(self):
 		if op.id == e.op_id or op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 			continue
-		# M14: a frag wounds only the other faction — the thrower's own squad
-		# is not wounded by its own frag. Hostages (below) are still hit:
-		# the "hostage KIA => mission failed" rule is the guard there.
-		if op.faction_id == thrower_faction:
-			continue
+		# M14 (reverted for frags): a frag is deliberately indiscriminate —
+		# it wounds the thrower's own squad too. The determinism harness
+		# pins this as intended behavior ("danger close" is a player
+		# decision): tests/determinism_harness.gd ~line 540 asserts a
+		# friendly caught in the blast takes FRAG_DAMAGE. The faction
+		# check applies to flashbangs only (above); enemy GOAP already
+		# refuses frags when a hostage is near.
 		if op.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
 			op.hp = maxi(op.hp - SimConstants.FRAG_DAMAGE, 0)
 			if op.hp == 0:
