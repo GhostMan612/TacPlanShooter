@@ -9,6 +9,7 @@ extends RefCounted
 const VERSION: int = 1
 const SCHEMA_VERSION: int = 1
 const SAVE_PATH := "user://progression.json"
+const MAX_BACKUP_GENERATIONS: int = 3
 const DEFAULT_UNLOCKS: Array[String] = [
 	"weapon_smg_standard",
 	"weapon_carbine_compact",
@@ -22,6 +23,16 @@ const DEFAULT_UNLOCKS: Array[String] = [
 
 var profiles := []
 var campaign_state := {}
+# Set by load_json on failure; "" on success. Values: "empty", "parse_error",
+# "wrong_shape", "unsupported_version", "io_error". Callers can read this
+# after a failed load instead of guessing why the save came back empty.
+var last_load_error := ""
+# True when this instance is the product of a failed load of an existing
+# on-disk file. Such an instance is deliberately read-only: save_to_disk()
+# refuses to overwrite the file it could not read, so a corrupt or
+# newer-version save is never destroyed by the act of loading it. A fresh
+# ProgressionSave.new() has this false and saves normally.
+var load_failed := false
 
 
 func save_json() -> String:
@@ -92,11 +103,33 @@ func train_operative_stat(op_id: int, codename: StringName, role: int, stat: Str
 	return true
 
 
-func save_to_disk() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(save_json())
-		f.close()
+# Atomic write (M21): write to a temp file next to the target, then rename
+# over it, so a crash or kill mid-write leaves either the old save or the
+# new save on disk — never a truncated file. A failed open fails loudly
+# (returns false + logs) instead of silently dropping the save.
+# Returns false without touching the target when this instance came from a
+# failed load (see load_failed): the unreadable file is preserved until the
+# player (or a future migrator/repair flow) explicitly discards it via
+# discard_failed_load().
+func save_to_disk() -> bool:
+	return save_to_path(SAVE_PATH)
+
+
+func save_to_path(path: String) -> bool:
+	if load_failed:
+		printerr("ProgressionSave: refusing to save to %s: this save came from a failed load (%s). The on-disk file is preserved; call discard_failed_load() to start fresh." % [path, last_load_error])
+		return false
+	var tmp_path := path + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if f == null:
+		printerr("ProgressionSave: could not open temp save file %s (error %d); nothing was written." % [tmp_path, FileAccess.get_open_error()])
+		return false
+	f.store_string(save_json())
+	f.close()
+	if DirAccess.rename_absolute(tmp_path, path) != OK:
+		printerr("ProgressionSave: could not rename temp save %s over %s; the previous save is untouched." % [tmp_path, path])
+		return false
+	return true
 
 
 static func load_from_string(raw: String) -> ProgressionSave:
@@ -106,35 +139,137 @@ static func load_from_string(raw: String) -> ProgressionSave:
 
 
 static func load_from_disk() -> ProgressionSave:
+	return load_from_path(SAVE_PATH)
+
+
+# A failed load never wipes progression (M21): the raw payload is preserved
+# in a versioned backup (see _write_versioned_backup), the failure is logged
+# with its reason in last_load_error, and the returned save is flagged
+# load_failed so save_to_disk() will not overwrite the file it could not read.
+# Callers keep using the returned object exactly as before; an empty save
+# here means "no usable save", not "the player has no progression".
+static func load_from_path(path: String) -> ProgressionSave:
 	var s := ProgressionSave.new()
-	if FileAccess.file_exists(SAVE_PATH):
-		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		if f != null:
-			var raw := f.get_as_text()
-			f.close()
-			if not s.load_json(raw):
-				var bak := FileAccess.open(SAVE_PATH + ".bak", FileAccess.WRITE)
-				if bak != null:
-					bak.store_string(raw)
-					bak.close()
-				return ProgressionSave.new()
+	if not FileAccess.file_exists(path):
+		return s
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		s.last_load_error = "io_error"
+		s.load_failed = true
+		printerr("ProgressionSave: could not open %s for reading (error %d); returning an empty save and refusing to overwrite the file." % [path, FileAccess.get_open_error()])
+		return s
+	var raw := f.get_as_text()
+	f.close()
+	if s.load_json(raw):
+		return s
+	_write_versioned_backup(path, raw)
+	s.load_failed = true
+	printerr("ProgressionSave: failed to load %s (%s); preserved the payload in a versioned backup and returning an empty save. The on-disk file was NOT overwritten." % [path, s.last_load_error])
 	return s
+
+
+# Explicit recovery after a failed load. Deletes the unreadable original file
+# (its payload already lives in a versioned backup) and clears the
+# load_failed guard so this instance can save again. Nothing calls this yet:
+# it is the hook a future repair dialog / migrator uses. Deliberately NOT
+# called automatically — silently discarding a player's save is the bug
+# this PR removes.
+func discard_failed_load(path: String = SAVE_PATH) -> bool:
+	if not load_failed:
+		return false
+	if FileAccess.file_exists(path):
+		if DirAccess.remove_absolute(path) != OK:
+			printerr("ProgressionSave: could not remove unreadable save %s; the load_failed guard stays set." % path)
+			return false
+	load_failed = false
+	last_load_error = ""
+	return true
 
 
 func load_json(json: String) -> bool:
 	if json.is_empty():
+		last_load_error = "empty"
 		return false
 	var j := JSON.new()
 	if j.parse(json) != OK:
+		last_load_error = "parse_error"
+		return false
+	# m61: valid JSON with the wrong shape (e.g. [1, 2], "x") must return
+	# false, not raise a runtime type error on the cast below.
+	if typeof(j.data) != TYPE_DICTIONARY:
+		last_load_error = "wrong_shape"
 		return false
 	var d: Dictionary = j.data
-	if int(d.get("version", 0)) != VERSION:
+	var file_version := int(d.get("version", 0))
+	if file_version != VERSION:
+		# M21: never reject-and-wipe. Try the migration hook; if no migrator
+		# exists for this version, refuse the file and let load_from_path
+		# preserve it (backup + load_failed guard) for a future migrator.
+		if not _migrate(d, file_version):
+			last_load_error = "unsupported_version"
+			return false
+	# Validate the whole document into locals first: a failed load must not
+	# half-apply (the old code cleared profiles before iterating them).
+	var profiles_raw: Variant = d.get("profiles", [])
+	if typeof(profiles_raw) != TYPE_ARRAY:
+		last_load_error = "wrong_shape"
 		return false
-	profiles.clear()
-	for pd in d.get("profiles", []):
-		profiles.append(UnitProfile.from_dict(pd))
-	campaign_state = d.get("campaign", {}).duplicate(true)
+	var campaign_raw: Variant = d.get("campaign", {})
+	if typeof(campaign_raw) != TYPE_DICTIONARY:
+		last_load_error = "wrong_shape"
+		return false
+	var new_profiles := []
+	for pd in profiles_raw:
+		if typeof(pd) != TYPE_DICTIONARY:
+			last_load_error = "wrong_shape"
+			return false
+		new_profiles.append(UnitProfile.from_dict(pd))
+	profiles = new_profiles
+	campaign_state = (campaign_raw as Dictionary).duplicate(true)
+	last_load_error = ""
 	return true
+
+
+# Migration hook (M21). When a future VERSION ships, add a branch here that
+# rewrites `d` in place from `from_version` into the current schema and
+# returns true; load_json then proceeds with the migrated document. Versions
+# with no branch return false, which makes load_json refuse the file while
+# load_from_path preserves it — a newer save is never silently downgraded
+# or wiped by an older build.
+static func _migrate(_d: Dictionary, _from_version: int) -> bool:
+	return false
+
+
+static func _backup_path(path: String, generation: int) -> String:
+	return "%s.bak.%d" % [path, generation]
+
+
+# Versioned backups (M21). .bak.1 always holds the most recent failed
+# payload; older failures rotate to .bak.2 / .bak.3 and only the oldest
+# generation is ever dropped. No failed load ever overwrites a previous
+# backup. A legacy single `.bak` written by older builds is folded into
+# the oldest free generation slot instead of being overwritten.
+static func _write_versioned_backup(path: String, raw: String) -> void:
+	for gen in range(MAX_BACKUP_GENERATIONS, 0, -1):
+		var src := _backup_path(path, gen)
+		if not FileAccess.file_exists(src):
+			continue
+		if gen >= MAX_BACKUP_GENERATIONS:
+			DirAccess.remove_absolute(src)
+		else:
+			DirAccess.rename_absolute(src, _backup_path(path, gen + 1))
+	var legacy := path + ".bak"
+	if FileAccess.file_exists(legacy):
+		for gen in range(2, MAX_BACKUP_GENERATIONS + 1):
+			if not FileAccess.file_exists(_backup_path(path, gen)):
+				DirAccess.rename_absolute(legacy, _backup_path(path, gen))
+				break
+	var bak := FileAccess.open(_backup_path(path, 1), FileAccess.WRITE)
+	if bak == null:
+		printerr("ProgressionSave: could not write backup %s (error %d); the failed payload was NOT preserved." % [_backup_path(path, 1), FileAccess.get_open_error()])
+		return
+	bak.store_string(raw)
+	bak.close()
 
 
 func export_cloud_envelope(device_tag: String = "local", updated_unix: int = 0) -> String:
