@@ -6,7 +6,7 @@ class_name FriendlyReflexAi
 extends RefCounted
 
 
-enum RoeMode { ENGAGE, ADVANCE, ESCORT }
+enum RoeMode { ENGAGE, ADVANCE, ESCORT, CLEAR }
 
 
 var mode := int(RoeMode.ENGAGE)
@@ -15,6 +15,18 @@ var suppression := 0
 
 func set_roe(m: int) -> void:
 	mode = m
+
+
+func mode_name() -> StringName:
+	match mode:
+		int(RoeMode.CLEAR):
+			return &"clear"
+		int(RoeMode.ADVANCE):
+			return &"advance"
+		int(RoeMode.ESCORT):
+			return &"escort"
+		_:
+			return &"engage"
 
 
 func snap_check(hostage_cells: Array) -> bool:

@@ -28,6 +28,7 @@ var field_of_fire_deg := -1
 var active_path := PackedVector2Array()
 var path_index := 0
 var wait_code := &""
+var pending_go_code := &""
 var done := false
 var move_carry := 0.0
 var halted := false
@@ -48,6 +49,25 @@ var escorting_hostage: bool = false
 
 func active_roe() -> int:
 	return escort_roe if escorting_hostage else move_roe
+
+
+func set_pending_go_code(code: StringName) -> void:
+	pending_go_code = code
+	wait_code = code
+
+
+func clear_pending_go_code() -> void:
+	pending_go_code = &""
+	wait_code = &""
+
+
+func get_display_status() -> String:
+	if not is_alive():
+		return "KIA"
+	if pending_go_code != &"":
+		return "WAIT " + String(pending_go_code).substr(0, 1).to_upper()
+	var m: StringName = mode_name if mode_name != &"" else &"engage"
+	return String(m).to_upper()
 
 
 func speed_cells_per_sec() -> float:
@@ -91,6 +111,7 @@ func to_dict() -> Dictionary:
 		"path": path_arr,
 		"path_index": path_index,
 		"wait": String(wait_code),
+		"pending_go_code": String(pending_go_code),
 		"done": done,
 		"carry": move_carry,
 		"halted": halted,
@@ -127,7 +148,8 @@ static func from_dict(d: Dictionary) -> SimOperative:
 		p.append(Vector2(float(pd.get("x", 0.0)), float(pd.get("y", 0.0))))
 	o.active_path = p
 	o.path_index = int(d.get("path_index", 0))
-	o.wait_code = StringName(String(d.get("wait", "")))
+	o.pending_go_code = StringName(String(d.get("pending_go_code", d.get("wait", ""))))
+	o.wait_code = o.pending_go_code
 	o.done = bool(d.get("done", false))
 	o.move_carry = float(d.get("carry", 0.0))
 	o.halted = bool(d.get("halted", false))

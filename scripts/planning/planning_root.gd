@@ -190,6 +190,7 @@ func _ready() -> void:
 		_status_label.visible = false
 	for i in range(spawn_cells.size()):
 		squads.add_member(_assigned_squad_for(i), i)
+	world.squad_config = squads
 	_setup_hud()
 	if tutorial != null and tutorial.active and _status_label != null:
 		_status_label.visible = false
@@ -323,6 +324,18 @@ func _emit_audio_events(from_idx: int) -> void:
 		elif ev == &"go_issued":
 			if eb != null:
 				eb.go_code_issued.emit(StringName(String(e.get("code", ""))))
+		elif ev == &"go_code_released":
+			var rel_code := StringName(String(e.get("code", "")))
+			var rel_squads: Array = e.get("squads", [])
+			var rel_message := String(e.get("message", ""))
+			if eb != null:
+				eb.go_code_released.emit(rel_code, rel_squads, rel_message)
+			var rel_ops: Array = e.get("ops", [])
+			if view3d != null and view3d.is_active() and view3d.vfx != null and not rel_ops.is_empty():
+				var first_op := _find_actor(int(rel_ops[0]))
+				if first_op != null:
+					var callout_text := rel_message + " — " + first_op.get_display_status()
+					view3d.vfx.spawn_go_callout(callout_text, WorldView3D.cell_to_world(GridUtil.cell_of(first_op.pos), first_op.floor_idx))
 		elif ev == &"stairs_used" and int(e.get("op", -1)) == 0:
 			var s_floor := int(e.get("floor", 0))
 			if s_floor != _active_floor:
@@ -994,11 +1007,29 @@ func _node_storage_key(cell: Vector2i) -> Variant:
 	return cell
 
 
+func _push_route_modes_3d() -> void:
+	if view3d == null or view3d.route_overlay == null:
+		return
+	var modes := {}
+	for op_id in _route_orders.keys():
+		var orders: Dictionary = _route_orders[op_id]
+		for k in orders.keys():
+			if _key_floor(k) != _active_floor:
+				continue
+			var order: Dictionary = orders[k]
+			if order.has("mode"):
+				var mode_name := StringName(String(order["mode"]))
+				var short := String(SimConstants.POINT_MODE_SHORT.get(mode_name, String(mode_name).to_upper().substr(0, 3)))
+				modes[_key_cell(k)] = short
+	view3d.route_overlay.set_node_modes(modes)
+
+
 func _on_route_committed(op_id: int, waypoints: Array[Vector2i]) -> void:
 	if tutorial != null:
 		tutorial.notify_route()
 	if view3d != null:
 		view3d.update_routes(route_cells)
+	_push_route_modes_3d()
 	if SimClock.phase != SimClock.Phase.PLANNING or op_id < 0 or op_id >= spawn_cells.size():
 		return
 	var fmap := world.map_on_floor(_active_floor) if world != null else map
@@ -1260,7 +1291,7 @@ func _build_node_menu(settings: Dictionary) -> void:
 	_node_menu.add_child(col)
 	var rows := [
 		["STANCE", "stance", [["CAUTIOUS", &"cautious"], ["NORMAL", &"normal"], ["BLITZ", &"blitz"]]],
-		["MODE", "mode", [["ENGAGE", &"engage"], ["ADVANCE", &"advance"], ["ESCORT", &"escort"]]],
+		["MODE", "mode", [["CLEAR", &"clear"], ["ENGAGE", &"engage"], ["ADVANCE", &"advance"], ["ESCORT", &"escort"]]],
 		["ACTION", "action", [["FLASH", AgentCommand.ActionKind.FLASHBANG], ["FRAG", AgentCommand.ActionKind.FRAG], ["GAS", AgentCommand.ActionKind.TEAR_GAS], ["LOCKPICK", AgentCommand.ActionKind.LOCKPICK], ["CAM", AgentCommand.ActionKind.UNDERDOOR_CAM], ["SMOKE", AgentCommand.ActionKind.SMOKE]]],
 		["FACE", "fof", [["N", 270], ["E", 0], ["S", 90], ["W", 180], ["FREE", -1]]],
 	]
@@ -1323,6 +1354,7 @@ func _set_node_order(key: String, value: Variant) -> void:
 		orders[k] = order
 	_route_orders[_selected_op] = orders
 	_compile_route(_selected_op)
+	_push_route_modes_3d()
 	_rebuild_world()
 	_show_selected_node()
 
@@ -1340,6 +1372,7 @@ func _clear_node() -> void:
 	waits.erase(_selected_node)
 	_route_waits[_selected_op] = waits
 	_compile_route(_selected_op)
+	_push_route_modes_3d()
 	_rebuild_world()
 	_show_selected_node()
 

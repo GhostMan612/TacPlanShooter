@@ -13,6 +13,7 @@ var rng := RandomNumberGenerator.new()
 var tick := 0
 var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
+var squad_config: SquadConfig = null
 var operatives: Array[SimOperative] = []
 var enemy_actors: Dictionary = {}
 var hostages: Array[SimHostage] = []
@@ -304,7 +305,7 @@ func _process_overrides() -> void:
 					o.queue.reset(empty)
 					o.active_path = PackedVector2Array()
 					o.path_index = 0
-					o.wait_code = &""
+					o.clear_pending_go_code()
 					o.halted = false
 					o.done = true
 				elif fmap.in_bounds(goal) and not fmap.is_solid(goal):
@@ -315,7 +316,7 @@ func _process_overrides() -> void:
 					o.queue.reset(cmds)
 					o.active_path = PackedVector2Array()
 					o.path_index = 0
-					o.wait_code = &""
+					o.clear_pending_go_code()
 					o.halted = false
 					o.done = false
 					o.move_blocked_from = 0
@@ -340,10 +341,44 @@ func _process_go_code_stream() -> void:
 			issue_go_code(StringName(String(e["code"])))
 
 
+func _squad_name_of(o: SimOperative) -> StringName:
+	if squad_config != null:
+		for sq in SquadConfig.SQUADS:
+			if squad_config.members(sq).has(o.id):
+				return sq
+	return SquadConfig.SQUADS[posmod(o.id, SquadConfig.SQUADS.size())]
+
+
 func issue_go_code(code: StringName) -> void:
 	if go_codes_issued.has(code):
 		return
 	go_codes_issued[code] = true
+	var released_squads: Array[StringName] = []
+	var released_ops: Array[int] = []
+	for sq in SquadConfig.SQUADS:
+		var squad_released := false
+		for o in operatives:
+			if _squad_name_of(o) != sq:
+				continue
+			if o.pending_go_code != code and o.wait_code != code:
+				continue
+			o.clear_pending_go_code()
+			if o.queue != null:
+				o.queue.advance_cursor()
+			released_ops.append(o.id)
+			squad_released = true
+			journal.append({"t": tick, "ev": &"go_released", "op": o.id, "code": String(code)})
+		if squad_released:
+			released_squads.append(sq)
+	journal.append({
+		"t": tick,
+		"ev": &"go_code_released",
+		"kind": &"go_code_released",
+		"code": String(code),
+		"squads": released_squads,
+		"ops": released_ops,
+		"message": String(code).to_upper() + " GO",
+	})
 	journal.append({"t": tick, "ev": &"go_issued", "code": String(code)})
 
 
@@ -704,10 +739,10 @@ func _step_operative(o: SimOperative) -> void:
 	if o.cooldown_ticks > 0:
 		o.cooldown_ticks -= 1
 		return
-	if o.wait_code != &"":
-		if not go_codes_issued.has(o.wait_code):
+	if o.pending_go_code != &"":
+		if not go_codes_issued.has(o.pending_go_code):
 			return
-		o.wait_code = &""
+		o.clear_pending_go_code()
 		o.queue.advance_cursor()
 		journal.append({"t": tick, "ev": &"go_released", "op": o.id})
 	if combat.holds_position(o):
@@ -734,7 +769,7 @@ func _step_operative(o: SimOperative) -> void:
 				if go_codes_issued.has(cmd.go_code):
 					o.queue.advance_cursor()
 				else:
-					o.wait_code = cmd.go_code
+					o.set_pending_go_code(cmd.go_code)
 					o.move_carry = 0.0
 					journal.append({"t": tick, "ev": &"go_wait", "op": o.id, "code": String(cmd.go_code)})
 					return

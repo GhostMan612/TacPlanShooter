@@ -39,6 +39,7 @@ func _ready() -> void:
 		eb.operative_damaged.connect(_on_operative_damaged)
 		eb.breach_detonated.connect(_on_breach)
 		eb.go_code_issued.connect(_on_go_code)
+		eb.go_code_released.connect(_on_go_code_released)
 
 
 func _setup_buses() -> void:
@@ -53,6 +54,12 @@ func _setup_buses() -> void:
 func _on_go_code(_code: StringName) -> void:
 	_play_squelch(&"ui_squelch")
 	squelch_played.emit(&"go_code")
+
+
+func _on_go_code_released(_code: StringName, _squads: Array, _message: String) -> void:
+	_play_path("res://assets/audio/sfx_gocode_chime.wav", &"RadioComms")
+	_play_squelch(&"ui_squelch")
+	squelch_played.emit(&"go_code_released")
 
 
 func play_blip(sound_name: StringName = &"") -> void:

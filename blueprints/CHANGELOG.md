@@ -3,6 +3,10 @@ Newest first. One entry per work session.
 
 ---
 
+## Session 42 — 2026-12-05 — N64 R6 behavioral parity (WO-V110)
+- Folded the verified NR6E runtime mechanics from the D: clean-room capture pipeline into the sim: fourth point mode `CLEAR` (string-keyed `"clear"` alongside engage/advance/escort; room-sweep target acquisition bypassing the facing cone and halting progression on any LOS contact), per-actor `pending_go_code` synced with legacy `wait_code` and serialized in operative snapshots, and a deterministic 4-squad (RED/BLUE/GREEN/GOLD) release dispatcher in `SimWorld.issue_go_code` that clears matching pending operatives on one tick and journals a structured `go_code_released` event. PlanningRoot forwards it to a new `EventBus.go_code_released` signal driving the RadioComms chime/squelch and a 1.5 s billboarded 3D callout (`ALPHA GO — ENGAGE`); `SquadHud` cards now show a live status pill (`WAIT A` amber → mode/KIA).
+- New `tests/n64_parity_harness.gd` plus a Headless CI step. Local Godot 4.7.2 gates green: parity harness, determinism harness, parse-all (163 scripts / 16 scenes), scene smoke, view3d combat, ui polish audit, release readiness, `verify_assets.py --game`. `application/config/version` deliberately stays `"1.0.0"` because `release_readiness_harness.gd` asserts it. No build success claimed; CP-104D unchanged (USER gate).
+
 ## Session 41 — 2026-11-30 — final USER gate CP-104D closed
 - USER confirmed on-device replay QA: OP-01 → AAR → Save/Export → Import → REPLAY → scrub of the translucent `ReplayScrubber`, no errors/crashes. `CP-104D` flipped to PASSED; all GOD-TIER / Wave 2 / replay gates are now green.
 

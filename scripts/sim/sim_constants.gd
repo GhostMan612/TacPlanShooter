@@ -28,6 +28,16 @@ const STANCE_ACOUSTIC_RADIUS_MULTIPLIERS: Dictionary = {
 
 const GO_CODES: Array[StringName] = [&"alpha", &"bravo", &"charlie", &"delta"]
 
+enum PointMode { CLEAR, ENGAGE, ADVANCE, ESCORT }
+
+const POINT_MODES: Array[StringName] = [&"clear", &"engage", &"advance", &"escort"]
+const POINT_MODE_SHORT: Dictionary = {
+	&"clear": &"CLR",
+	&"engage": &"ENG",
+	&"advance": &"ADV",
+	&"escort": &"ESC",
+}
+
 const LOS_VERTEX_EPSILON_RAD: float = 0.00001
 const TAPIN_HANDOFF_TICKS: int = 30
 const TAPIN_MAX_BURST_TICKS: int = 600

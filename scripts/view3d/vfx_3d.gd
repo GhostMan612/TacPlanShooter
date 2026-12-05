@@ -26,6 +26,8 @@ var _rubble_vel: Array[Vector3] = []
 var _rubble_life: Array[float] = []
 var _glows: Array[Sprite3D] = []
 var _glow_life: Array[float] = []
+var _callouts: Array[Label3D] = []
+var _callout_life: Array[float] = []
 var camera: TacticalCamera3D = null
 var hitstop_left: float = 0.0
 
@@ -110,6 +112,19 @@ func _ready() -> void:
 		add_child(s)
 		_glows.append(s)
 		_glow_life.append(0.0)
+	for i in range(4):
+		var lab := Label3D.new()
+		lab.name = "GoCallout%d" % i
+		lab.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		lab.font_size = 96
+		lab.pixel_size = 0.0035
+		lab.modulate = Color(1.0, 0.85, 0.35)
+		lab.outline_size = 12
+		lab.outline_modulate = Color(0.05, 0.05, 0.08, 0.9)
+		lab.visible = false
+		add_child(lab)
+		_callouts.append(lab)
+		_callout_life.append(0.0)
 
 
 func muzzle(pos: Vector3, col: Color = Color(1.0, 0.72, 0.25)) -> void:
@@ -137,6 +152,20 @@ func spawn_glow(pos: Vector3, tex_idx: int, scale: float) -> void:
 	s.scale = Vector3.ONE * scale
 	s.visible = true
 	_glow_life[idx] = 0.18
+
+
+func spawn_go_callout(text: String, pos: Vector3) -> void:
+	if _callouts.is_empty():
+		return
+	var idx := 0
+	for i in range(_callout_life.size()):
+		if _callout_life[i] < _callout_life[idx]:
+			idx = i
+	var lab := _callouts[idx]
+	lab.text = text
+	lab.position = pos + Vector3.UP * 1.1
+	lab.visible = true
+	_callout_life[idx] = 1.5
 
 
 func breach(pos: Vector3) -> void:
@@ -262,3 +291,9 @@ func _process(delta: float) -> void:
 		_glows[i].scale *= 1.0 + visual_delta * 2.0
 		if _glow_life[i] <= 0.0:
 			_glows[i].visible = false
+	for i in range(_callout_life.size()):
+		if _callout_life[i] <= 0.0:
+			continue
+		_callout_life[i] -= visual_delta
+		if _callout_life[i] <= 0.0:
+			_callouts[i].visible = false

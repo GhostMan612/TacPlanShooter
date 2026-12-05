@@ -22,6 +22,7 @@ var _row: HBoxContainer = null
 var _cp_label: Label = null
 var _op_buttons: Dictionary = {}
 var _op_dots: Dictionary = {}
+var _squad_pills: Dictionary = {}
 var _roster_key := ""
 
 
@@ -141,6 +142,7 @@ func _rebuild() -> void:
 	_roster_key = _roster_signature()
 	_op_buttons.clear()
 	_op_dots.clear()
+	_squad_pills.clear()
 	_cp_label = null
 	if _row == null:
 		return
@@ -172,6 +174,11 @@ func _rebuild() -> void:
 		header.add_theme_color_override("font_color", PlanBoard.squad_color(sq))
 		header.add_theme_font_size_override("font_size", 28 if total_ops <= 2 else 22)
 		col.add_child(header)
+		var pill := Label.new()
+		pill.name = "Status_" + String(sq)
+		pill.add_theme_font_size_override("font_size", 20)
+		col.add_child(pill)
+		_squad_pills[sq] = pill
 		var buttons := HBoxContainer.new()
 		col.add_child(buttons)
 		for o in ops:
@@ -222,3 +229,23 @@ func _update_live() -> void:
 		b.text = "   " + callsign(o.id) + status
 		dot.color = health_color(o)
 		b.modulate = Color(1, 1, 1, 1) if selected_op < 0 or selected_op == o.id else Color(1, 1, 1, 0.6)
+	for sq in _squad_pills.keys():
+		var pill := _squad_pills[sq] as Label
+		var ops := world_ops_of(sq)
+		var pill_text := "KIA"
+		var pill_color := Color(0.863, 0.149, 0.149)
+		var waiting: SimOperative = null
+		var first_alive: SimOperative = null
+		for o in ops:
+			if waiting == null and o.pending_go_code != &"":
+				waiting = o
+			if first_alive == null and o.is_alive():
+				first_alive = o
+		if waiting != null:
+			pill_text = waiting.get_display_status()
+			pill_color = Color(0.98, 0.75, 0.20)
+		elif first_alive != null:
+			pill_text = first_alive.get_display_status()
+			pill_color = PlanBoard.squad_color(sq)
+		pill.text = pill_text
+		pill.add_theme_color_override("font_color", pill_color)

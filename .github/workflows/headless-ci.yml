@@ -202,3 +202,8 @@ jobs:
           python3 tools/audit_android_artifact.py --self-test
           timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/perf_stress_harness.gd 2>&1 | tee perf.log || true
           bash tools/ci_gate.sh perf.log "[PERF] RESULT PASS"
+      - name: N64 R6 parity harness
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/n64_parity_harness.gd 2>&1 | tee n64_parity.log || true
+          bash tools/ci_gate.sh n64_parity.log "[HARNESS] RESULT PASS failures=0"
