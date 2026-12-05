@@ -18,12 +18,22 @@ func _ready() -> void:
 	_apply_fps_cap()
 
 
-func _physics_process(_delta: float) -> void:
-	if phase == Phase.EXECUTION:
-		if hitstop_ticks > 0:
-			hitstop_ticks -= 1
-			return
-		advance_tick()
+# PR-C (M11): SimClock no longer advances its own tick in
+# _physics_process. It is the single tick SOURCE — it owns the phase and
+# hitstop gates and decides whether a tick happens — but the pump lives in
+# PlanningRoot._physics_process, which calls try_advance_tick() once per
+# physics frame and steps the world only when a tick is granted. Before
+# this, SimClock ticked itself while PlanningRoot stepped the world on
+# its own second clock, so the two counters diverged whenever hitstop
+# fired — and hitstop never froze the sim at all.
+func try_advance_tick() -> bool:
+	if phase != Phase.EXECUTION:
+		return false
+	if hitstop_ticks > 0:
+		hitstop_ticks -= 1
+		return false
+	advance_tick()
+	return true
 
 
 func trigger_hitstop(ticks: int) -> void:
@@ -36,7 +46,15 @@ func is_hitstopped() -> bool:
 
 
 func start_execution() -> void:
+	# PR-C (M11): execution always starts at tick 0 — there is no
+	# pause/resume, and every execution start follows a tick-0 world
+	# (fresh setup, scrub(0), or a tick-0 snapshot restore). Resetting
+	# here keeps SimClock.tick == world.tick from the first granted tick,
+	# even if a previous mission was left mid-execution.
+	tick = 0
+	hitstop_ticks = 0
 	if phase == Phase.EXECUTION:
+		_apply_fps_cap()
 		return
 	phase = Phase.EXECUTION
 	_apply_fps_cap()

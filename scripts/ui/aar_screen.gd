@@ -52,6 +52,9 @@ func _ready() -> void:
 		int(result["operatives"]), float(result["ticks"]) * SimWorld.DT,
 	]
 	col.add_child(UiKit.caption(summary, pal))
+	if result.has("seed"):
+		# PR-C (M9): the mission seed, so a run can be reproduced exactly.
+		col.add_child(UiKit.caption("MISSION SEED %d · same seed, same dice" % int(result["seed"]), pal))
 	var next_path := String(result.get("next_map_path", ""))
 	if next_path != "" and bool(result.get("completed", false)):
 		col.add_child(UiKit.button("NEXT OPERATION", _on_next, settings))

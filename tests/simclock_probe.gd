@@ -16,6 +16,10 @@ func _ready() -> void:
 	# any mismatch. The printed lines are unchanged: CI still greps the
 	# exact cap strings (planning_cap=30, execution_cap=60,
 	# back_to_planning_cap=30).
+	# PR-C (M11): SimClock no longer ticks itself in _physics_process —
+	# PlanningRoot pumps it via try_advance_tick() once per physics frame
+	# and steps the world only when a tick is granted. The probe drives
+	# the same pump directly, so it still proves hitstop freezes the tick.
 	var planning_cap: int = Engine.max_fps
 	print("[PROBE] planning_cap=%d" % planning_cap)
 	_check(planning_cap == SimConstants.PLANNING_FPS_CAP, "planning cap is 30")
@@ -27,13 +31,13 @@ func _ready() -> void:
 	var tick_before: int = SimClock.tick
 	SimClock.trigger_hitstop(3)
 	var was_stopped: bool = SimClock.is_hitstopped()
-	SimClock._physics_process(1.0 / 60.0)
-	SimClock._physics_process(1.0 / 60.0)
-	SimClock._physics_process(1.0 / 60.0)
+	var granted_1: bool = SimClock.try_advance_tick()
+	var granted_2: bool = SimClock.try_advance_tick()
+	var granted_3: bool = SimClock.try_advance_tick()
 	var held_exact: bool = SimClock.tick == tick_before and not SimClock.is_hitstopped()
-	SimClock._physics_process(1.0 / 60.0)
-	var resumed_exact: bool = SimClock.tick == tick_before + 1
-	var hitstop_ok: bool = was_stopped and held_exact and resumed_exact
+	var resumed: bool = SimClock.try_advance_tick()
+	var resumed_exact: bool = resumed and SimClock.tick == tick_before + 1
+	var hitstop_ok: bool = was_stopped and held_exact and resumed_exact and not granted_1 and not granted_2 and not granted_3
 	print("[PROBE] hitstop_ok=%s" % str(hitstop_ok))
 	_check(hitstop_ok, "hitstop holds the tick for 3 frames then resumes")
 	SimClock.reset_to_planning()

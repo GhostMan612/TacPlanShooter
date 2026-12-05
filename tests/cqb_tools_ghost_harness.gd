@@ -101,5 +101,8 @@ func _test_ghost_preview_detects_collision() -> void:
 	c1.command_type = AgentCommand.CommandType.MOVE_TO_CELL
 	c1.target_cell = Vector2i(6, 4)
 	var plans := {0: [c0], 1: [c1]}
-	var preview := GhostPreviewSim.simulate(m, [Vector2i(2, 4), Vector2i(6, 6)], plans)
+	# PR-C (M9): GhostPreviewSim.simulate takes an explicit seed (no
+	# default). The preview here is movement-only, so any seed works;
+	# 604 continues this harness's 601/602/603 pin sequence.
+	var preview := GhostPreviewSim.simulate(m, [Vector2i(2, 4), Vector2i(6, 6)], plans, 604)
 	_check("ghost_collision_detect", not (preview["collisions"] as Array).is_empty() and int(preview["total_ticks"]) > 0)
