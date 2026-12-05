@@ -7,6 +7,13 @@ extends RefCounted
 
 const DT := 1.0 / 60.0
 
+# M19: a move blocked for this many ticks (3.0 s at 60 Hz) halts the
+# operative instead of retrying the same step forever. A halted operative
+# counts toward check_mission's all_finished, so the mission can terminate
+# (AAR / RP) instead of softlocking. Matches the collision-halt precedent,
+# which also terminates via halted = true.
+const BLOCKED_HALT_TICKS := 180
+
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
 var rng := RandomNumberGenerator.new()
@@ -771,7 +778,21 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 			o.queue.advance_cursor()
 			return
 		var path := GridPathfinder.find_path(fmap, start, goal)
-		if path.size() <= 1:
+		if path.is_empty():
+			# M20: find_path returns [] both when the goal is unreachable
+			# and when the operative's own start cell is solid (e.g. a door
+			# closed under it) — journal it instead of silently dropping
+			# the move. start == goal returns [goal] (size 1), not [].
+			var reason := "no_route"
+			if fmap.is_solid(start):
+				reason = "start_solid"
+			elif fmap.is_solid(goal):
+				reason = "goal_solid"
+			journal.append({"t": tick, "ev": &"move_unreachable", "op": o.id, "tx": int(goal.x), "ty": int(goal.y), "sx": int(start.x), "sy": int(start.y), "reason": reason})
+			o.queue.advance_cursor()
+			return
+		if path.size() == 1:
+			# start == goal: already there.
 			o.queue.advance_cursor()
 			return
 		var centers := PackedVector2Array()
@@ -807,6 +828,16 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 			if o.move_blocked_from == 0:
 				o.move_blocked_from = tick
 				journal.append({"t": tick, "ev": &"move_blocked", "op": o.id, "x": cand.x, "y": cand.y})
+			elif tick - o.move_blocked_from >= BLOCKED_HALT_TICKS:
+				# M19: blocked too long (door closed mid-route, no replan
+				# available) — halt instead of retrying forever. The halt
+				# lets check_mission's all_finished become true so the
+				# mission can reach the AAR; the journal records why.
+				o.halted = true
+				o.active_path = PackedVector2Array()
+				o.path_index = 0
+				o.move_blocked_from = 0
+				journal.append({"t": tick, "ev": &"move_blocked_halt", "op": o.id, "x": cand.x, "y": cand.y, "blocked_for": BLOCKED_HALT_TICKS})
 			break
 		o.pos = cand
 		o.path_index = next_idx

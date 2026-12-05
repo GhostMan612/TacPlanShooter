@@ -97,8 +97,10 @@ func toggle_at(floor_idx: int, cell: Vector2i, map: GreyboxMap, doors: DoorSyste
 				if doors != null:
 					doors.open(dc)
 			else:
-				map.door_open[dc] = false
-				map.door_states[dc] = &"LOCKED"
+				# M16: close via GreyboxMap.close_door so the wall-segment
+				# cache is invalidated (the old direct writes left LOS,
+				# combat and fog seeing through the re-locked door).
+				map.close_door(dc)
 				if doors != null:
 					doors.doors[dc] = {"state": int(DoorSystem.State.LOCKED), "lock_level": 1}
 			toggled_doors.append(dc)

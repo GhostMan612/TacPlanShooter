@@ -8,12 +8,21 @@ extends RefCounted
 const ORTHO: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 
-static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i) -> Array[Vector2i]:
+# M18: doors are walls unless the caller explicitly plans through them.
+# find_path defaults to door-state-aware: a closed, locked or barricaded
+# door is impassable, so bare moves (tap-in override, AI tactical movement,
+# replayed commands) can no longer path straight through one. Callers that
+# build *planned* routes — where RoutePlanner.compile_commands injects a
+# BREACH_CHARGE / LOCKPICK PERFORM_ACTION before the move into each solid
+# door cell — pass through_doors=true; the breach opens the door before the
+# operative steps into it. Map-connectivity checks use it for the same
+# reason: a closed door is a breachable connection, not a missing one.
+static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
 	var g: Dictionary = {}
 	var closed: Dictionary = {}
 	var parent: Dictionary = {}
 	var open_set: Array = [[0, 0, start]]
-	if not map.in_bounds(start) or not map.in_bounds(goal) or _is_wall(map, start) or _is_wall(map, goal):
+	if not map.in_bounds(start) or not map.in_bounds(goal) or _is_wall(map, start, through_doors) or _is_wall(map, goal, through_doors):
 		var empty: Array[Vector2i] = []
 		return empty
 	g[start] = 0
@@ -31,7 +40,7 @@ static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i) -> Array
 		closed[cell] = true
 		for d in ORTHO:
 			var nb := cell + d
-			if not map.in_bounds(nb) or _is_wall(map, nb) or closed.has(nb):
+			if not map.in_bounds(nb) or _is_wall(map, nb, through_doors) or closed.has(nb):
 				continue
 			var ng := int(g[cell]) + 1
 			if g.has(nb) and int(g[nb]) <= ng:
@@ -43,8 +52,11 @@ static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i) -> Array
 	return empty
 
 
-static func _is_wall(map: GreyboxMap, cell: Vector2i) -> bool:
-	return map.is_solid(cell) and not map.door_cells.has(cell)
+static func _is_wall(map: GreyboxMap, cell: Vector2i, through_doors: bool = false) -> bool:
+	# FIXUP (PR #17 CI): the old `(through_doors or not door)` formula was
+	# inverted — it made a closed door passable by default and a wall when
+	# planning through it. A door is a wall unless the caller plans through it.
+	return map.is_solid(cell) and not (through_doors and map.door_cells.has(cell))
 
 
 static func _less(a: Vector2i, b: Vector2i) -> bool:
