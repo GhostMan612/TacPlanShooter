@@ -159,7 +159,7 @@ func _read_text(path: String) -> String:
 
 func _remove_test_save_files(base: String) -> void:
 	for suffix in ["", ".tmp", ".bak", ".bak.1", ".bak.2", ".bak.3"]:
-		var path := base + suffix
+		var path: String = base + suffix
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
 
