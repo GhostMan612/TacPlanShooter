@@ -21,6 +21,10 @@ EventBus="*res://scripts/autoload/event_bus.gd"
 SimClock="*res://scripts/autoload/sim_clock.gd"
 TacticalAudio="*res://scripts/audio/tactical_audio.gd"
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
 [display]
 
 window/size/viewport_width=1080

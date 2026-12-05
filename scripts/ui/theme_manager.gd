@@ -71,6 +71,7 @@ static func default_settings() -> Dictionary:
 		"master": 0.8,
 		"bgm": 0.6,
 		"sfx": 0.8,
+		"ui": 0.8,
 		"radio": 0.7,
 		"haptics": true,
 		"hud_hand_side": "right",
@@ -127,7 +128,7 @@ static func load_settings() -> Dictionary:
 	out["hud_hand_side"] = "left" if String(out.get("hud_hand_side", "right")) == "left" else "right"
 	out["hud_button_scale"] = clampf(float(out.get("hud_button_scale", 1.0)), HudLayoutProfile.MIN_HUD_SCALE, HudLayoutProfile.MAX_HUD_SCALE)
 	out["hud_opacity"] = clampf(float(out.get("hud_opacity", 0.92)), HudLayoutProfile.MIN_HUD_OPACITY, HudLayoutProfile.MAX_HUD_OPACITY)
-	for k in ["master", "bgm", "sfx", "radio"]:
+	for k in ["master", "bgm", "sfx", "ui", "radio"]:
 		out[k] = clampf(float(out[k]), 0.0, 1.0)
 	return out
 

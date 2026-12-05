@@ -21,7 +21,21 @@ func _initialize() -> void:
 		return
 	_initialized = true
 	BusGraph.ensure_buses()
-	var ok := AudioServer.get_bus_index(&"BGM") >= 0
+	# PR-K (m1): the committed layout (project.godot [audio]) names the
+	# canonical SFX / Music / UI buses, with RadioComms / StressHeartbeat
+	# as SFX sub-buses and Ambient as the BP-08 duck/filter bus. The old
+	# runtime-only "BGM" / "TacticalSFX" names must not come back.
+	var ok := ProjectSettings.get_setting("audio/buses/default_bus_layout") == "res://default_bus_layout.tres"
+	ok = ok and AudioServer.get_bus_index(&"Music") >= 0
+	ok = ok and AudioServer.get_bus_index(&"SFX") >= 0
+	ok = ok and AudioServer.get_bus_index(&"UI") >= 0
+	ok = ok and AudioServer.get_bus_index(&"BGM") < 0
+	ok = ok and AudioServer.get_bus_index(&"TacticalSFX") < 0
+	ok = ok and AudioServer.get_bus_send(AudioServer.get_bus_index(&"Music")) == &"Master"
+	ok = ok and AudioServer.get_bus_send(AudioServer.get_bus_index(&"SFX")) == &"Master"
+	ok = ok and AudioServer.get_bus_send(AudioServer.get_bus_index(&"UI")) == &"Master"
+	ok = ok and AudioServer.get_bus_send(AudioServer.get_bus_index(&"RadioComms")) == &"SFX"
+	ok = ok and AudioServer.get_bus_send(AudioServer.get_bus_index(&"StressHeartbeat")) == &"SFX"
 	var tm := ThemeManager.new()
 	tm.set_theme(ThemeManager.Style.NIGHT_OPS)
 	ok = ok and tm.current == ThemeManager.Style.NIGHT_OPS
@@ -43,6 +57,27 @@ func _initialize() -> void:
 		ok = ok and ta._heartbeat_time_left > 0.0
 		ta._unduck()
 		ok = ok and is_equal_approx(ta._duck_factor, 1.0)
+		# PR-K (m1): one-shot samples play through an AudioStreamRandomizer
+		# with the handbook random_pitch = 1.12, one stream per Randomizer.
+		var rz := ta._randomized_stream("res://assets/audio/sfx_gun_loud.wav")
+		ok = ok and rz is AudioStreamRandomizer
+		if rz is AudioStreamRandomizer:
+			ok = ok and is_equal_approx(rz.random_pitch, 1.12)
+			ok = ok and rz.streams_count == 1
+			ok = ok and rz.get_stream(0) != null
+		# PR-K (m1): UI clicks route to the UI bus, gunshots to SFX, and
+		# both play through a Randomizer. Needs the tree: _play_path is a
+		# no-op until the node is inside it.
+		root.add_child(ta)
+		ta.play_blip()
+		ta.play_gun(true)
+		ok = ok and ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX")
+		if ta._sfx_pool.has(&"UI"):
+			var ui_pool: Array = ta._sfx_pool[&"UI"]
+			ok = ok and ui_pool.size() > 0 and ui_pool[0].bus == "UI" and ui_pool[0].stream is AudioStreamRandomizer
+		if ta._sfx_pool.has(&"SFX"):
+			var sfx_pool: Array = ta._sfx_pool[&"SFX"]
+			ok = ok and sfx_pool.size() > 0 and sfx_pool[0].bus == "SFX" and sfx_pool[0].stream is AudioStreamRandomizer
 		ta.free()
 	print("[HARNESS] ui_audio_smoke %s" % ("PASS" if ok else "FAIL"))
 	# m34: exit non-zero on failure, like every other harness. Bare quit()

@@ -6,6 +6,7 @@ extends Node
 
 
 const DUCK_SECONDS: float = 3.0
+const RANDOM_PITCH: float = 1.12
 const ADAPTIVE_BGM_SCRIPT := preload("res://scripts/audio/adaptive_bgm.gd")
 const BUS_GRAPH_SCRIPT := preload("res://scripts/audio/bus_graph.gd")
 const HEARTBEAT_INTERVAL_SEC: float = 1.2
@@ -17,6 +18,7 @@ var _heartbeat_hp_peak: float = 1.0
 var _heartbeat_time_left: float = 0.0
 var _heartbeat_pulse_cd: float = 0.0
 var _rng := RandomNumberGenerator.new()
+var _randomizers: Dictionary = {}
 var bgm: Node = null
 var _sfx_pool: Dictionary = {}
 var _sfx_cursor: Dictionary = {}
@@ -54,17 +56,20 @@ func play_blip(sound_name: StringName = &"") -> void:
 	var key := String(sound_name)
 	if key == "" or not ResourceLoader.exists("res://assets/audio/" + key + ".wav"):
 		key = "sfx_ui_blip_%02d" % _rng.randi_range(1, 4)
-	_play_path("res://assets/audio/" + key + ".wav", &"RadioComms")
+	# PR-K (m1): UI clicks route to the named UI bus.
+	_play_path("res://assets/audio/" + key + ".wav", &"UI")
 
 
 func _on_breach(_pos: Vector2) -> void:
 	_duck_ambient(0.251)
-	_play_path("res://assets/audio/sfx_breach_c4.wav", &"TacticalSFX")
+	# PR-K (m1): breach routes to the named SFX bus.
+	_play_path("res://assets/audio/sfx_breach_c4.wav", &"SFX")
 	_play_squelch(&"ui_squelch_strong")
 
 
 func play_gun(loud: bool) -> void:
-	_play_path("res://assets/audio/sfx_gun_loud.wav" if loud else "res://assets/audio/sfx_gun_suppressed.wav", &"TacticalSFX")
+	# PR-K (m1): gunfire routes to the named SFX bus.
+	_play_path("res://assets/audio/sfx_gun_loud.wav" if loud else "res://assets/audio/sfx_gun_suppressed.wav", &"SFX")
 
 
 func _duck_ambient(factor: float) -> void:
@@ -127,12 +132,33 @@ func _play_squelch(kind: StringName) -> void:
 	_play_path(path, bus)
 
 
+# PR-K (m1): every one-shot SFX/UI sample plays through an
+# AudioStreamRandomizer (handbook Pack 2 §2.6, random_pitch = 1.12), so a
+# repeated gunshot / blip / squelch never sounds identical twice. One
+# stream per Randomizer (no new samples invented); the Randomizer owns
+# pitch variation, so _play_path leaves pitch_scale at 1.0. Randomness
+# here is presentation-only: it uses Godot's own audio randomizer, never
+# the sim RNG (PR-C), and never mutates game state.
+func _randomized_stream(path: String) -> AudioStream:
+	if _randomizers.has(path):
+		return _randomizers[path]
+	var base := ResourceLoader.load(path, "AudioStream") as AudioStream
+	if base == null:
+		return null
+	var rz := AudioStreamRandomizer.new()
+	rz.random_pitch = RANDOM_PITCH
+	rz.random_volume_offset_db = 0.0
+	rz.add_stream(-1, base)
+	_randomizers[path] = rz
+	return rz
+
+
 func _play_path(path: String, bus_name: StringName, essential: bool = true) -> void:
 	if not is_inside_tree() or not ResourceLoader.exists(path):
 		return
 	if not _budget.request_voice(Time.get_ticks_msec(), 300, essential):
 		return
-	var stream := ResourceLoader.load(path, "AudioStream") as AudioStream
+	var stream := _randomized_stream(path)
 	if stream == null:
 		return
 	if not _sfx_pool.has(bus_name):
@@ -149,9 +175,10 @@ func _play_path(path: String, bus_name: StringName, essential: bool = true) -> v
 	var pl := pool[posmod(idx, SFX_POOL_SLOTS)]
 	_sfx_cursor[bus_name] = int(_sfx_cursor[bus_name]) + 1
 	_pitch_step += 1
-	if bus_name == &"RadioComms":
-		pl.pitch_scale = VoiceBudgetRouter.next_pitch_scale(_pitch_step)
-	else:
-		pl.pitch_scale = 1.0
+	# PR-K (m1): pitch variation lives in the AudioStreamRandomizer now;
+	# the player itself stays at unity so the two never stack. (The old
+	# RadioComms ±4% pitch table, VoiceBudgetRouter.next_pitch_scale, is
+	# deleted with this change.)
+	pl.pitch_scale = 1.0
 	pl.stream = stream
 	pl.play()

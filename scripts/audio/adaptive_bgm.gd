@@ -28,7 +28,10 @@ var track: int = 0
 var cue: int = int(CueState.PLANNING)
 var _players: Array[AudioStreamPlayer] = []
 var _weights: PackedFloat32Array = PackedFloat32Array()
-var _bus := "BGM"
+# PR-K (m1): BGM players route to the named Music bus (BusGraph/layout).
+# The old runtime-only "BGM" bus is gone; the "bgm" settings slider now
+# drives Music (BusGraph.apply_volumes).
+var _bus := "Music"
 var _built := false
 
 
