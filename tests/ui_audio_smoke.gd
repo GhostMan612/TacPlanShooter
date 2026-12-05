@@ -14,7 +14,7 @@ func _init() -> void:
 
 func _ensure_initialized() -> void:
 	if not _initialized:
-		_initialize()
+		_run_checks()
 
 
 # Records a named check: a failure flips the harness result and prints
@@ -25,7 +25,12 @@ func _check(cond: bool, label: String) -> void:
 		print("[HARNESS] ui_audio_smoke FAIL check: " + label)
 
 
-func _initialize() -> void:
+# NOTE: intentionally NOT named _initialize -- that overrides
+# MainLoop._initialize(), which the engine calls during startup init,
+# before the tree is live; `root.add_child(ta)` then leaves ta outside
+# the tree and _play_path no-ops (CI 47480761746: inside_tree=false).
+# The deferred call above runs during iteration, when the tree is live.
+func _run_checks() -> void:
 	if _initialized:
 		return
 	_initialized = true
@@ -77,8 +82,9 @@ func _initialize() -> void:
 			_check(rz.get_stream(0) != null, "randomizer stream loads")
 		# PR-K (m1): UI clicks route to the UI bus, gunshots to SFX, and
 		# both play through a Randomizer. Needs the tree: _play_path is a
-		# no-op until the node is inside it.
+		# no-op until the node is inside it (see _run_checks note above).
 		root.add_child(ta)
+		await process_frame
 		ta.play_blip()
 		ta.play_gun(true)
 		if not (ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX")):
