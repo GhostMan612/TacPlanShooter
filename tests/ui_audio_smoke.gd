@@ -81,6 +81,8 @@ func _initialize() -> void:
 		root.add_child(ta)
 		ta.play_blip()
 		ta.play_gun(true)
+		if not (ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX")):
+			print("[HARNESS] ui_audio_smoke debug inside_tree=%s blip_exists=%s gun_exists=%s pools=%s" % [ta.is_inside_tree(), ResourceLoader.exists("res://assets/audio/sfx_ui_blip_01.wav"), ResourceLoader.exists("res://assets/audio/sfx_gun_loud.wav"), ta._sfx_pool.keys()])
 		_check(ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX"), "UI and SFX pools created")
 		if ta._sfx_pool.has(&"UI"):
 			var ui_pool: Array = ta._sfx_pool[&"UI"]
