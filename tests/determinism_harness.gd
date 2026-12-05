@@ -803,7 +803,6 @@ func _test_ai_determinism_replay() -> int:
 	a.ballistics.apply_suppression(0, 8)
 	a.step()
 	var found_target := a.ai.blackboard.target_of(enemy.id) == 0 and a.operatives.size() == 1
-	print("[HARNESS] ai_determinism_replay DIAG found_target=%s target=%d" % [found_target, a.ai.blackboard.target_of(enemy.id)])
 	var snap := MissionSnapshot.capture(a)
 	var b := SimWorld.new()
 	b.setup(GreyboxMap.build_default(), 31)
@@ -811,48 +810,27 @@ func _test_ai_determinism_replay() -> int:
 	b.sound_event(Vector2i(2, 2), &"unused")
 	snap.restore_into(b)
 	var restored := b.state_hash() == a.state_hash()
-	print("[HARNESS] ai_determinism_replay DIAG restored=%s a_hash=%s b_hash=%s" % [restored, a.state_hash(), b.state_hash()])
-	_diag_dump(a, "a")
-	_diag_dump(b, "b")
 	restored = restored and b.drones.size() == 1 and b.drones[0].pos == drone.pos
 	restored = restored and b.vehicles.size() == 1 and b.vehicles[0].pos == vehicle.pos
-	restored = restored and b.ai.blackboard.acoustic.size() == 1 and b.ai.blackboard.target_of(enemy.id) == 0
+	# M13: two acoustic events, not one — the setup "sprint" plus the
+	# gunshot from the enemy's EngageDrone shot, which now resolves through
+	# CombatSystem.engage_drone and emits gunshot sound like every other
+	# shot (the old bypass destroyed the drone silently). Restored state
+	# carries both events, so this also pins that the gunshot survives
+	# snapshot/restore.
+	restored = restored and b.ai.blackboard.acoustic.size() == 2 and b.ai.blackboard.target_of(enemy.id) == 0
 	for i in range(5):
 		a.step()
 		b.step()
-		print("[HARNESS] ai_determinism_replay DIAG step=%d parity=%s a_hash=%s b_hash=%s" % [i, a.state_hash() == b.state_hash(), a.state_hash(), b.state_hash()])
-		_diag_dump(a, "a")
-		_diag_dump(b, "b")
 	var ok := found_target and restored and a.state_hash() == b.state_hash()
 	var legacy: Dictionary = snap.data.duplicate(true)
 	for key in ["ai", "enemy_actors", "drones", "vehicles", "door_system", "suppression"]:
 		legacy.erase(key)
 	b.restore_from_data(legacy)
-	print("[HARNESS] ai_determinism_replay DIAG legacy drones=%s vehicles=%s enemies=%s ai_enemies=%s doors=%s suppression=%s" % [b.drones.is_empty(), b.vehicles.is_empty(), b.enemy_actors.is_empty(), b.ai.enemies.is_empty(), b.door_system.doors.is_empty(), b.ballistics.suppression.is_empty()])
 	ok = ok and b.drones.is_empty() and b.vehicles.is_empty() and b.enemy_actors.is_empty()
 	ok = ok and b.ai.enemies.is_empty() and b.door_system.doors.is_empty() and b.ballistics.suppression.is_empty()
 	print("[HARNESS] ai_determinism_replay %s" % ("PASS" if ok else "FAIL"))
 	return 0 if ok else 1
-
-
-func _diag_dump(w: SimWorld, tag: String) -> void:
-	var brain: EnemyAi = w.ai.enemies.get(100)
-	var e: SimOperative = w.enemy_actors.get(100)
-	var d: SimDrone = w.drones[0] if not w.drones.is_empty() else null
-	print("[HARNESS] ai_determinism_replay DIAG %s tick=%d rng_state=%d enemy_pos=%s facing=%.2f ammo=%d goap=%s idx=%d state=%d drone_destroyed=%s journal=%d cooldowns=%s target=%d alert=%d" % [
-		tag, w.tick, w.rng.state,
-		e.pos if e != null else Vector2(-1, -1),
-		e.facing_deg if e != null else -1.0,
-		brain.ammo if brain != null else -1,
-		brain.goap_plan if brain != null else [],
-		brain.goap_index if brain != null else -1,
-		brain.state if brain != null else -1,
-		d.destroyed if d != null else true,
-		w.journal.size(),
-		w.combat.fire_cooldowns,
-		w.ai.blackboard.target_of(100),
-		w.ai.blackboard.alert_of(100),
-	])
 
 
 func _test_visibility_sweepline_ioi() -> int:
