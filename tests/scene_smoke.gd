@@ -68,6 +68,14 @@ func _run() -> void:
 			_check(false, "load " + path)
 			continue
 		var inst := packed.instantiate()
+		# PR-C (M9): pin the planning mission to the seed CI has always
+		# run (the old DEV_SEED). The planning checks below assert
+		# route/completion outcomes that combat dice must not decide:
+		# the long checkpoint walk has to survive, and the held squad
+		# has to die to the gunner. Dice randomness itself is pinned by
+		# determinism_harness, not here.
+		if path == "res://scenes/planning.tscn":
+			ScreenRouter.set_param("mission_seed", 1337)
 		get_tree().root.add_child(inst)
 		for i in range(4):
 			await get_tree().process_frame
@@ -539,6 +547,9 @@ func _check_prep_tapin_and_pvp() -> void:
 		{"roster_id": 2, "codename": "SLEDGE", "squad": "green", "caliber": "9mm", "armor_class": "light", "heartbeat_radius": 0},
 	])
 	var packed := load("res://scenes/planning.tscn") as PackedScene
+	# PR-C (M9): same fixed seed as the SCREENS-loop planning instance —
+	# the Tap-In walk assertions must not depend on combat dice.
+	ScreenRouter.set_param("mission_seed", 1337)
 	var pr := packed.instantiate() as PlanningRoot
 	get_tree().root.add_child(pr)
 	for i in range(4):

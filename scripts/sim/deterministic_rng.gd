@@ -2,6 +2,12 @@
 # As Above, So Below. As Within, So Without.
 # The Future Dictates the Past and the Past is Always Present.
 # ============================================================
+# DeterministicRng is the sim's single RNG (PR-C, M10). Every sim draw —
+# combat hit rolls, procedural map generation, and the lockstep handshake
+# seed — goes through this xorshift, so the handshake state and the world
+# RNG state are the same object. RandomNumberGenerator must not be used
+# for sim draws; the one remaining instance is TacticalAudio's cosmetic
+# blip/squelch picker, which cannot affect sim state.
 class_name DeterministicRng
 extends RefCounted
 
@@ -34,6 +40,17 @@ static func from_seed(seed_id: int) -> DeterministicRng:
 		rng.w = 1
 	rng.cursor = 0
 	return rng
+
+
+# The single bootstrap-entropy call site in the game (PR-C, M9). A
+# throwaway RandomNumberGenerator, seeded from the wall clock by
+# randomize(), picks mission seeds ONLY. It never draws for the sim: every
+# sim draw goes through a DeterministicRng instance seeded from the picked
+# seed, so a stored seed still reproduces the mission exactly.
+static func random_seed() -> int:
+	var picker := RandomNumberGenerator.new()
+	picker.randomize()
+	return picker.randi_range(1, 2147483647)
 
 
 static func from_state(d: Dictionary) -> DeterministicRng:

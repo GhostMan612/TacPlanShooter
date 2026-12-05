@@ -16,7 +16,12 @@ const BLOCKED_HALT_TICKS := 180
 
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
-var rng := RandomNumberGenerator.new()
+# PR-C (M10): DeterministicRng is the sim's single RNG. The combat draws
+# in CombatSystem, the procedural map generator, and the lockstep
+# handshake seed all run through this instance, so the handshake state
+# and the world RNG state are the same object.
+var rng := DeterministicRng.new()
+var rng_seed_value: int = 0
 var tick := 0
 var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
@@ -110,7 +115,8 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	floor_maps.append(map)
 	for fl in range(1, map.floor_count):
 		floor_maps.append(map.slice_map(fl))
-	rng.seed = seed_value
+	rng = DeterministicRng.from_seed(seed_value)
+	rng_seed_value = seed_value
 	tick = 0
 	go_codes_issued.clear()
 	go_code_stream.clear()
@@ -518,8 +524,8 @@ func snapshot_data() -> Dictionary:
 		vehicles_arr.append(vehicle.to_dict())
 	var snap_out := {
 		"tick": tick,
-		"rng_seed": rng.seed,
-		"rng_state": rng.state,
+		"rng_seed": rng_seed_value,
+		"rng_state": rng.to_state(),
 		"go_issued": issued_arr,
 		"map": map.to_dict(),
 		"floor_maps": extra_floors,
@@ -604,8 +610,17 @@ func restore_from_data(d: Dictionary) -> void:
 	for sp_row in d.get("secured_enemies", []):
 		secured_enemies[int(sp_row[0])] = true
 	tick = int(d["tick"])
-	rng.seed = int(d["rng_seed"])
-	rng.state = int(d["rng_state"])
+	rng_seed_value = int(d["rng_seed"])
+	# PR-C (M10): rng_state is a DeterministicRng state dict. Legacy
+	# snapshots/manifests stored a RandomNumberGenerator int state, which
+	# cannot resume this stream; for those, restart the stream from the
+	# seed. That is exact for every real use: initial snapshots are always
+	# captured at tick 0, before any draw, where from_seed IS the state.
+	var rs: Variant = d.get("rng_state", {})
+	if rs is Dictionary:
+		rng = DeterministicRng.from_state(rs as Dictionary)
+	else:
+		rng = DeterministicRng.from_seed(rng_seed_value)
 	go_codes_issued.clear()
 	for s in d.get("go_issued", []):
 		go_codes_issued[StringName(String(s))] = true

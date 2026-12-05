@@ -29,6 +29,7 @@ func _initialize() -> void:
 	failures += _test_world_snapshot_roundtrip()
 	failures += _test_determinism_same_seed()
 	failures += _test_rng_state_coverage()
+	failures += _test_handshake_seeds_world_rng()
 	failures += _test_setup_resets()
 	failures += _test_future_inputs_in_hash()
 	failures += _test_go_code_same_tick()
@@ -239,18 +240,43 @@ func _test_rng_state_coverage() -> int:
 	var h0 := w.state_hash()
 	var draws_a: Array = []
 	for i in range(5):
-		draws_a.append(w.rng.randi())
+		draws_a.append(w.rng.next_u32())
 	var hash_changed := w.state_hash() != h0
 	snap.restore_into(w)
 	var draws_b: Array = []
 	for i in range(5):
-		draws_b.append(w.rng.randi())
+		draws_b.append(w.rng.next_u32())
 	var replay_draws_equal := draws_a == draws_b
 	var ok := hash_changed and replay_draws_equal
 	print("[HARNESS] rng_state_coverage %s (hash_changed=%s replay_draws_equal=%s)" % [
 		"PASS" if ok else "FAIL",
 		str(hash_changed),
 		str(replay_draws_equal),
+	])
+	return 0 if ok else 1
+
+
+func _test_handshake_seeds_world_rng() -> int:
+	# PR-C (M10): the lockstep handshake must seed the world RNG, not a
+	# parallel one. A plan built from DeterministicRng.from_seed(S) must
+	# carry exactly the initial RNG state of a world set up with S, and
+	# two different seeds must diverge in draws.
+	var w := _build_world(4242)
+	var initial_state := w.rng.to_state()
+	var plan_rng := DeterministicRng.from_seed(4242)
+	var plan := TacticalPlanSchema.build_plan("op01_glass_house", "0".repeat(64), TacticalConstants.new(), plan_rng, [], {})
+	var handshake_matches := (plan.get("rng_seed", {}) as Dictionary) == initial_state
+	var a := DeterministicRng.from_seed(1)
+	var b := DeterministicRng.from_seed(2)
+	var diverges := false
+	for i in range(8):
+		if a.next_u32() != b.next_u32():
+			diverges = true
+	var ok := handshake_matches and diverges
+	print("[HARNESS] handshake_seeds_world_rng %s (handshake_matches=%s seeds_diverge=%s)" % [
+		"PASS" if ok else "FAIL",
+		str(handshake_matches),
+		str(diverges),
 	])
 	return 0 if ok else 1
 
@@ -354,13 +380,14 @@ func _test_go_code_same_tick() -> int:
 
 
 func _test_route_pipeline() -> int:
-	var prng := RandomNumberGenerator.new()
-	prng.seed = 77
+	# PR-C (M10): the route polyline is test input, not a sim draw — but
+	# there is no reason for a second RNG to exist even here.
+	var prng := DeterministicRng.from_seed(77)
 	var raw := PackedVector2Array()
 	raw.append(Vector2(40, 40))
 	var cur := Vector2(40, 40)
 	for i in range(400):
-		cur += Vector2(prng.randf_range(-3.0, 9.0), prng.randf_range(-4.0, 4.0))
+		cur += Vector2(prng.next_float() * 12.0 - 3.0, prng.next_float() * 8.0 - 4.0)
 		raw.append(cur)
 	var dec1 := RouteSanitizer.decimate(raw)
 	var dec2 := RouteSanitizer.decimate(raw)

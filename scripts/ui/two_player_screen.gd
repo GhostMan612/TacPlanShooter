@@ -44,6 +44,18 @@ var mode_caption: Label = null
 var map_button: Button = null
 var lan_launch_button: Button = null
 var _lan_role: String = ""
+var _match_seed: int = 0
+var _host_match_seed: int = 0
+
+
+# PR-C (M9): one random seed per match, picked once per lobby visit and
+# shared by every config the lobby emits — the match_start packet, the
+# host/client cfgs, and the procedural map. Picking it per call would let
+# the packet and the cfg disagree.
+func _ensure_match_seed() -> int:
+	if _match_seed <= 0:
+		_match_seed = DeterministicRng.random_seed()
+	return _match_seed
 
 
 static func detect_lan_ip() -> String:
@@ -77,7 +89,7 @@ func available_map_entries() -> Array[Dictionary]:
 	out.append({
 		"kind": "procedural",
 		"path": "",
-		"label": "PROCEDURAL SKIRMISH (SEED 2026)",
+		"label": "PROCEDURAL SKIRMISH (SEED %d)" % _ensure_match_seed(),
 	})
 	return out
 
@@ -100,7 +112,7 @@ func selected_map_path() -> String:
 func _prepare_selected_map_param() -> String:
 	var entry := selected_map_entry()
 	if String(entry.get("kind", "")) == "procedural":
-		var gen := ProceduralMapGenerator.generate(2026, 20, 14, 5)
+		var gen := ProceduralMapGenerator.generate(_ensure_match_seed(), 20, 14, 5)
 		var j := JSON.stringify(gen.to_dict())
 		ScreenRouter.set_param("map_json", j)
 		return j
@@ -191,7 +203,10 @@ func _process(_delta: float) -> void:
 			var m_path := String(pkt.get("map_path", selected_map_path()))
 			var m_json := String(pkt.get("map_json", ""))
 			var m_mode := String(pkt.get("mode", selected_mode_key()))
+			# Pre-PR hosts always sent 2026; keep it as the fallback for
+			# their packets. Current hosts send the match seed.
 			var m_seed := int(pkt.get("seed", 2026))
+			_host_match_seed = m_seed
 			var target_ip := host_ip_input.text.strip_edges() if host_ip_input != null else "127.0.0.1"
 			session.close_session()
 			ScreenRouter.clear_param("mission_loadout")
@@ -276,7 +291,7 @@ func start_pass_and_play() -> void:
 	var cfg := _match_config()
 	cfg["transport"] = "pass_play"
 	cfg["mode"] = selected_mode_key()
-	cfg["seed"] = 2026
+	cfg["seed"] = _ensure_match_seed()
 	ScreenRouter.set_param("two_player_config", cfg)
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 
@@ -325,7 +340,7 @@ func launch_lan_match() -> void:
 				"map_path": selected_map_path(),
 				"map_json": inline_json,
 				"mode": selected_mode_key(),
-				"seed": 2026,
+				"seed": _ensure_match_seed(),
 				"plan_timer": selected_plan_timer(),
 				"equal_rp": equal_rp,
 			})
@@ -338,7 +353,11 @@ func launch_lan_match() -> void:
 	cfg["role"] = role
 	cfg["host_ip"] = addr
 	cfg["mode"] = selected_mode_key()
-	cfg["seed"] = 2026
+	# PR-C (M9): a client that already received the host's match_start
+	# uses the host's seed, not its own — otherwise the two sides would
+	# run different dice. (The _process handler normally launches the
+	# client on receipt; this covers a LAUNCH tap racing the packet.)
+	cfg["seed"] = _host_match_seed if role == "client" and _host_match_seed > 0 else _ensure_match_seed()
 	ScreenRouter.set_param("two_player_config", cfg)
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 

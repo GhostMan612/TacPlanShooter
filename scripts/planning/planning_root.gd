@@ -5,8 +5,6 @@
 class_name PlanningRoot
 extends Node2D
 
-const DEV_SEED := 1337
-
 var map: GreyboxMap = null
 var renderer: MapRenderer = null
 var props: PropsPlacement = null
@@ -30,6 +28,15 @@ var lockstep: LockstepSession = null
 var local_faction_id: int = 0
 var mission_loadout: Array = []
 var two_player_config: Dictionary = {}
+# PR-C (M9): the mission seed. Resolved once per PlanningRoot instance in
+# _resolve_mission_seed() — a 2P config seed (host/client agreement), an
+# explicit "mission_seed" router param (replay/verification hook), or a
+# fresh random seed otherwise — and then frozen: _rebuild_world() never
+# re-rolls it, so rebuilds, retries, ghost previews, and replays all run
+# the same dice. Shown in the HUD seed label and the AAR.
+var _mission_seed: int = 0
+var _seed_label: Label = null
+var _tactical_constants := TacticalConstants.new()
 var _pass_play_stage: int = 0
 var _p1_plan_json: String = ""
 var _p1_salt: String = "tacplan_p1"
@@ -268,40 +275,54 @@ func _physics_process(_delta: float) -> void:
 		radial_menu.open_at(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y / 2.0))
 	if world != null and SimClock.phase == SimClock.Phase.EXECUTION:
 		_follow_execution_camera()
-		if _active_replay_manifest != null:
-			for re in _replay_events:
-				if int(re.get("tick", 0)) == world.tick + 1:
-					if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
-						world.schedule_go_code(StringName(String(re.get("code", ""))))
-					else:
-						world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
-		else:
-			if lockstep != null and lockstep.session_active:
-				lockstep.process_tick(world)
-			for code in _pending_go_codes:
-				world.schedule_go_code(code)
-			_pending_go_codes.clear()
-		var journal_start := world.journal.size()
-		world.step()
-		_emit_audio_events(journal_start)
-		for i in range(journal_start, world.journal.size()):
-			var ev_name := String(world.journal[i].get("ev", ""))
-			if ev_name == "breach_opened":
-				renderer.refresh()
-			elif ev_name == "kia" and view3d != null and view3d.vfx != null:
-				view3d.vfx.impact(0.3)
-		_sync_tokens()
-		_update_fog()
-		if squad_hud != null:
-			squad_hud.refresh(world)
-		if _active_replay_manifest == null:
-			_maybe_aar()
-		elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
-			var alive_count := 0
-			for op in world.operatives:
-				if op.is_alive():
-					alive_count += 1
-			_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
+		# PR-C (M11): SimClock is the single tick source. The world
+		# advances only when SimClock grants a tick (phase EXECUTION, not
+		# hitstopped), so world.tick and SimClock.tick advance in
+		# lockstep and hitstop actually freezes the sim. Everything
+		# sim-mutating in this block runs only on a granted tick; the
+		# camera follow above and the view sync below are per-frame view
+		# work and run regardless. Manual _physics_process calls (the
+		# scene-smoke driver) pump exactly one tick each, as before.
+		if SimClock.try_advance_tick():
+			if _active_replay_manifest != null:
+				for re in _replay_events:
+					if int(re.get("tick", 0)) == world.tick + 1:
+						if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+							world.schedule_go_code(StringName(String(re.get("code", ""))))
+						else:
+							world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
+			else:
+				if lockstep != null and lockstep.session_active:
+					lockstep.process_tick(world)
+				for code in _pending_go_codes:
+					world.schedule_go_code(code)
+				_pending_go_codes.clear()
+			var journal_start := world.journal.size()
+			world.step()
+			_emit_audio_events(journal_start)
+			for i in range(journal_start, world.journal.size()):
+				var ev_name := String(world.journal[i].get("ev", ""))
+				if ev_name == "breach_opened":
+					renderer.refresh()
+					# PR-C (M11): hitstop finally has a production
+					# trigger — freeze the sim for the breach beat.
+					SimClock.trigger_hitstop(_tactical_constants.breach_hitstop_ticks)
+				elif ev_name == "flash_stun":
+					SimClock.trigger_hitstop(_tactical_constants.flashbang_hitstop_ticks)
+				elif ev_name == "kia" and view3d != null and view3d.vfx != null:
+					view3d.vfx.impact(0.3)
+			_sync_tokens()
+			_update_fog()
+			if squad_hud != null:
+				squad_hud.refresh(world)
+			if _active_replay_manifest == null:
+				_maybe_aar()
+			elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
+				var alive_count := 0
+				for op in world.operatives:
+					if op.is_alive():
+						alive_count += 1
+				_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
 	if view3d != null and view3d.is_active():
 		view3d.sync_from_world(world, _active_floor, local_faction_id)
 
@@ -501,6 +522,14 @@ func _setup_hud() -> void:
 	_status_label.add_theme_font_size_override("font_size", 20)
 	_status_label.text = _planning_hint()
 	_hud_canvas.add_child(_status_label)
+	# PR-C (M9): the mission seed, shown so a run can be reproduced.
+	_seed_label = Label.new()
+	_seed_label.name = "Seed"
+	_seed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_seed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_seed_label.add_theme_font_size_override("font_size", 16)
+	_hud_canvas.add_child(_seed_label)
+	_refresh_seed_label()
 	_build_node_menu(settings)
 	_set_phase_controls(false)
 	squad_hud = SquadHud.new()
@@ -511,7 +540,7 @@ func _setup_hud() -> void:
 	squad_hud.refresh(world)
 	if squad_hud._cp_label != null:
 		squad_hud._cp_label.visible = false
-	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _hud, squad_hud, _status_label, _node_menu]:
+	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _hud, squad_hud, _status_label, _seed_label, _node_menu]:
 		if c != null:
 			(c as Control).theme = _tm.applied_theme
 	_configure_tokens(_tm.palette())
@@ -570,6 +599,10 @@ func _place_hud() -> void:
 		_status_label.position = Vector2(margin, 132.0 + top_inset)
 		_status_label.size = Vector2(row_w, 32.0)
 		_status_label.visible = tutorial == null or not tutorial.active
+	if _seed_label != null:
+		_seed_label.position = Vector2(margin, 164.0 + top_inset)
+		_seed_label.size = Vector2(row_w, 24.0)
+		_seed_label.visible = tutorial == null or not tutorial.active
 	if squad_hud != null:
 		squad_hud.place(Rect2(Vector2(margin, vp.y - dock_h - SquadHud.HEIGHT_PX - 4.0), Vector2(row_w, SquadHud.HEIGHT_PX)))
 	if _node_menu != null:
@@ -843,7 +876,7 @@ func _on_auto_pressed() -> void:
 func run_ghost_preview() -> Dictionary:
 	if map == null or spawn_cells.is_empty():
 		return {}
-	var res := GhostPreviewSim.simulate(map, spawn_cells, plans)
+	var res := GhostPreviewSim.simulate(map, spawn_cells, plans, _resolve_mission_seed())
 	if overlay != null:
 		overlay.set_ghost_preview(res)
 	var collisions: Array = res.get("collisions", [])
@@ -1406,8 +1439,31 @@ static func _cell_name(cell: Vector2i) -> String:
 	return "%s%02d" % [MapRenderer.col_letter(cell.x), cell.y + 1]
 
 
+func _resolve_mission_seed() -> int:
+	if _mission_seed != 0:
+		return _mission_seed
+	# 2P agreement wins: host and client must run the same dice, so a
+	# config seed is never re-rolled on either side.
+	if two_player_config.has("seed"):
+		_mission_seed = maxi(1, int(two_player_config.get("seed", 0)))
+	else:
+		# Explicit replay/verification hook: launching planning with a
+		# "mission_seed" router param replays that exact mission. The
+		# param is consumed here so it cannot leak into a later mission.
+		var param_seed := int(ScreenRouter.get_param("mission_seed", 0))
+		ScreenRouter.clear_param("mission_seed")
+		_mission_seed = param_seed if param_seed > 0 else DeterministicRng.random_seed()
+	_refresh_seed_label()
+	return _mission_seed
+
+
+func _refresh_seed_label() -> void:
+	if _seed_label != null:
+		_seed_label.text = "MISSION SEED %d" % _mission_seed
+
+
 func _rebuild_world() -> void:
-	var seed_val := int(two_player_config.get("seed", DEV_SEED))
+	var seed_val := _resolve_mission_seed()
 	world.setup(map, seed_val)
 	if tap_in != null:
 		tap_in.world = world
@@ -1433,6 +1489,8 @@ func _set_phase_controls(executing: bool) -> void:
 		_menu_button.visible = not result_visible
 	if _status_label != null:
 		_status_label.visible = not result_visible and (tutorial == null or not tutorial.active)
+	if _seed_label != null:
+		_seed_label.visible = not result_visible and (tutorial == null or not tutorial.active)
 	if _hud != null:
 		_hud.visible = not result_visible
 	if squad_hud != null:
@@ -1478,6 +1536,8 @@ func _set_phase_controls(executing: bool) -> void:
 func _on_tutorial_closed() -> void:
 	if _status_label != null:
 		_status_label.visible = true
+	if _seed_label != null:
+		_seed_label.visible = true
 
 
 func _set_status(msg: String) -> void:
@@ -1631,6 +1691,7 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 		"alive": alive,
 		"operatives": world.operatives.size(),
 		"ticks": world.tick,
+		"seed": _mission_seed,
 		"grade": letter,
 		"rp": rp_earned,
 		"next_map_path": _next_campaign_map(),

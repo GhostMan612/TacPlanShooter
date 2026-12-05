@@ -254,7 +254,7 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		# unless the player gave it an explicit field-of-fire bearing.
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
 	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
-	var hit := world.rng.randf() < acc
+	var hit := world.rng.next_float() < acc
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
 	world.ballistics.apply_suppression(target.id, maxi(world.ballistics.suppressed_ticks(target.id), SUPPRESS_TICKS))
 	if world.ai.enemies.has(target.id):
@@ -345,7 +345,7 @@ func engage_drone(world: SimWorld, shooter: SimOperative, drone: SimDrone) -> bo
 	shooter.facing_deg = angle_to(shooter.pos, drone.pos)
 	var dist := shooter.pos.distance_to(drone.pos)
 	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
-	var hit := world.rng.randf() < acc
+	var hit := world.rng.next_float() < acc
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
 	world.journal.append({"t": world.tick, "ev": &"shot", "op": shooter.id, "target": -1, "drone": drone.id, "hit": hit, "dmg": 0})
 	if hit:
