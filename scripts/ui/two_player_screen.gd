@@ -46,6 +46,10 @@ var lan_launch_button: Button = null
 var _lan_role: String = ""
 var _match_seed: int = 0
 var _host_match_seed: int = 0
+var commit_label: Label = null
+var _last_handshake_send_msec: int = 0
+var _cached_map_json: String = ""
+var _cached_map_seed: int = -1
 
 
 # PR-C (M9): one random seed per match, picked once per lobby visit and
@@ -109,11 +113,67 @@ func selected_map_path() -> String:
 	return CampaignScreen.MISSION_PATHS[0]
 
 
+func _selected_map_json() -> String:
+	if String(selected_map_entry().get("kind", "")) != "procedural":
+		return ""
+	var seed := _ensure_match_seed()
+	if _cached_map_json == "" or _cached_map_seed != seed:
+		var gen := ProceduralMapGenerator.generate(seed, 20, 14, 5)
+		_cached_map_json = JSON.stringify(gen.to_dict())
+		_cached_map_seed = seed
+	return _cached_map_json
+
+
+func _match_mission_sha256() -> String:
+	var entry := selected_map_entry()
+	if String(entry.get("kind", "")) == "procedural":
+		return _selected_map_json().sha256_text()
+	var path := String(entry.get("path", ""))
+	if path != "" and FileAccess.file_exists(path):
+		return FileAccess.get_file_as_string(path).sha256_text()
+	return path.sha256_text()
+
+
+func _match_constants_sha256() -> String:
+	return TacticalConstants.new().canonical_sha256()
+
+
+func _match_rng_state() -> Dictionary:
+	return DeterministicRng.from_seed(_ensure_match_seed()).to_state()
+
+
+func _send_lobby_handshake() -> void:
+	if session == null or not session.session_active or not session.is_peer_connected():
+		return
+	session.send_handshake(_match_mission_sha256(), _match_constants_sha256(), _match_rng_state())
+	_last_handshake_send_msec = Time.get_ticks_msec()
+	_refresh_commit_label()
+
+
+func _on_peer_connected(_peer_id: int) -> void:
+	_send_lobby_handshake()
+
+
+func _refresh_commit_label() -> void:
+	if commit_label == null:
+		return
+	if session == null or not session.session_active:
+		commit_label.text = "COMMIT-REVEAL: WAITING FOR PEER — host or join a LAN session."
+	elif session.handshake_verified:
+		commit_label.text = "COMMIT-REVEAL: HASH VERIFIED — mission, constants and seed match. DEPLOY ready."
+	elif session.handshake_error != "" and session.handshake_error != "local_handshake_missing":
+		commit_label.text = "COMMIT-REVEAL: HASH MISMATCH — %s. Check both sides picked the same map and mode." % session.handshake_error
+	elif not session.local_handshake.is_empty():
+		var short := String(session.local_handshake.get("mission_sha256", ""))
+		commit_label.text = "COMMIT-REVEAL: PLANS LOCKED [%s] — waiting for peer hash..." % short.substr(0, 10)
+	else:
+		commit_label.text = "COMMIT-REVEAL: WAITING FOR PEER — connected, exchanging hashes..."
+
+
 func _prepare_selected_map_param() -> String:
 	var entry := selected_map_entry()
 	if String(entry.get("kind", "")) == "procedural":
-		var gen := ProceduralMapGenerator.generate(_ensure_match_seed(), 20, 14, 5)
-		var j := JSON.stringify(gen.to_dict())
+		var j := _selected_map_json()
 		ScreenRouter.set_param("map_json", j)
 		return j
 	ScreenRouter.clear_param("map_json")
@@ -126,6 +186,8 @@ func _ready() -> void:
 	var pal := tm.palette()
 	session = LockstepSession.new()
 	add_child(session)
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.connected_to_server.connect(_send_lobby_handshake)
 	var col := UiKit.build_screen(self, pal)
 	col.add_child(UiKit.button("< BACK", _go_back, settings))
 	col.add_child(UiKit.heading("2-PLAYER OPS", pal, 60))
@@ -183,6 +245,9 @@ func _ready() -> void:
 	status_label = UiKit.caption("Ready. Choose Pass & Play or open a LAN UDP 7600 session.", pal, false)
 	status_label.name = "LobbyStatus"
 	col.add_child(status_label)
+	commit_label = UiKit.caption("COMMIT-REVEAL: WAITING FOR PEER — host or join a LAN session.", pal, false)
+	commit_label.name = "CommitRevealStatus"
+	col.add_child(commit_label)
 	_refresh_labels()
 	print("[TacPlan] screen=two_player modes=%d" % MODES.size())
 
@@ -192,6 +257,7 @@ func _process(_delta: float) -> void:
 		return
 	if status_label != null and session != null:
 		status_label.text = "LAN STATE: " + session.state_text()
+	_refresh_commit_label()
 	if session == null or not session.session_active:
 		return
 	if multiplayer == null or multiplayer.multiplayer_peer != session.peer:
@@ -224,9 +290,15 @@ func _process(_delta: float) -> void:
 			cfg["seed"] = m_seed
 			cfg["plan_timer"] = int(pkt.get("plan_timer", selected_plan_timer()))
 			cfg["equal_rp"] = bool(pkt.get("equal_rp", equal_rp))
+			cfg["mission_sha256"] = String(pkt.get("mission_sha256", ""))
 			ScreenRouter.set_param("two_player_config", cfg)
 			ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 			return
+	if session != null and session.session_active and session.is_peer_connected() and not session.handshake_verified:
+		if session.local_handshake.is_empty():
+			_send_lobby_handshake()
+		elif Time.get_ticks_msec() - _last_handshake_send_msec > 2000:
+			_send_lobby_handshake()
 
 
 func _cycle_mode() -> void:
@@ -341,6 +413,7 @@ func launch_lan_match() -> void:
 				"map_json": inline_json,
 				"mode": selected_mode_key(),
 				"seed": _ensure_match_seed(),
+				"mission_sha256": _match_mission_sha256(),
 				"plan_timer": selected_plan_timer(),
 				"equal_rp": equal_rp,
 			})
@@ -358,6 +431,7 @@ func launch_lan_match() -> void:
 	# run different dice. (The _process handler normally launches the
 	# client on receipt; this covers a LAUNCH tap racing the packet.)
 	cfg["seed"] = _host_match_seed if role == "client" and _host_match_seed > 0 else _ensure_match_seed()
+	cfg["mission_sha256"] = _match_mission_sha256()
 	ScreenRouter.set_param("two_player_config", cfg)
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 

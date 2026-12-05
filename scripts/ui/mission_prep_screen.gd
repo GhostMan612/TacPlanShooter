@@ -35,6 +35,11 @@ var unlocked: Array[String] = []
 var selected_ids: Array[int] = [0, 1]
 var kit_choices: Dictionary = {}
 var squad_choices: Dictionary = {}
+var leader_ids: Dictionary = {}
+
+
+const REINSTATE_COST_RP: int = 25
+const SKILL_BAR_LABELS: Dictionary = {&"firearms": "AIM", &"demolitions": "DEMO", &"stealth": "STLTH", &"leadership": "LEAD"}
 var active_tab: int = 0
 var tab_buttons: Array[Button] = []
 var body_box: VBoxContainer = null
@@ -66,6 +71,7 @@ func _ready() -> void:
 	roster.clear()
 	for b in base_roster:
 		roster.append(by_id.get(b.operative_id, b))
+	_prune_dead_selection()
 	for idx in range(roster.size()):
 		var base := MissionPrepPanels.default_unit_kit(idx)
 		kit_choices[idx] = {
@@ -183,9 +189,11 @@ func _populate_intel() -> void:
 	var force_str := ", ".join(force_lines) if not force_lines.is_empty() else "NONE DETECTED"
 	var chokes: Array = intel.get("chokepoints", [])
 	var choke_str := ", ".join(PackedStringArray(chokes)) if not chokes.is_empty() else "NONE MARKED"
-	var summary := "Confirmed Hostiles: %d (%s)\nBreach Doors: %d\nFatal Funnels: %s" % [
+	var summary := "Confirmed Hostiles: %d (%s)\nHostages: %d · Jammers: %d\nBreach Doors: %d\nFatal Funnels: %s" % [
 		int(intel.get("enemies", 0)),
 		force_str,
+		int(intel.get("hostages", 0)),
+		int(intel.get("jammers", 0)),
 		int(intel.get("doors", 0)),
 		choke_str,
 	]
@@ -195,20 +203,127 @@ func _populate_intel() -> void:
 func _populate_roster() -> void:
 	body_box.add_child(UiKit.heading("SELECT SQUAD (2 TO 4 OPS)", _pal, 32))
 	for i in range(roster.size()):
-		var p := roster[i]
+		var prof := roster[i]
+		var card := VBoxContainer.new()
+		card.name = "RosterCard_%d" % i
+		card.add_theme_constant_override("separation", 4)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body_box.add_child(card)
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 10)
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_child(head)
+		var initials := Label.new()
+		initials.text = String(prof.codename).substr(0, 2).to_upper()
+		initials.add_theme_font_size_override("font_size", 28)
+		initials.add_theme_color_override("font_color", _pal["accent"])
+		head.add_child(initials)
+		var name_l := Label.new()
+		name_l.text = "%s  ·  %s" % [String(prof.codename).to_upper(), ArmoryScreen.role_name(prof.role)]
+		name_l.add_theme_font_size_override("font_size", 20)
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(name_l)
+		var health_l := Label.new()
+		health_l.name = "RosterHealth_%d" % i
+		health_l.text = prof.status_label()
+		health_l.add_theme_font_size_override("font_size", 20)
+		health_l.add_theme_color_override("font_color", _pal["accent"] if String(prof.status) == "healthy" else _pal["muted"])
+		head.add_child(health_l)
+		for stat in UnitProfile.TRAINABLE_STATS:
+			var val := prof.effective_stat(stat, 50)
+			var tier := prof.stat_tier(stat)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_child(row)
+			var sl := Label.new()
+			sl.text = "%s %d · T%d" % [String(SKILL_BAR_LABELS.get(stat, "STAT")), val, tier]
+			sl.add_theme_font_size_override("font_size", 16)
+			sl.custom_minimum_size = Vector2(140, 0)
+			row.add_child(sl)
+			var bar := ProgressBar.new()
+			bar.name = "RosterBar_%d_%s" % [i, String(stat)]
+			bar.min_value = 0.0
+			bar.max_value = 100.0
+			bar.value = float(val)
+			bar.show_percentage = false
+			bar.custom_minimum_size = Vector2(0, 18)
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(bar)
+		var detail := Label.new()
+		detail.text = "XP %d  ·  %d ribbon%s" % [prof.xp, prof.mission_ribbons.size(), "" if prof.mission_ribbons.size() == 1 else "s"]
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.add_child(detail)
+		if String(prof.status) == "kia":
+			var rb := UiKit.button("REINSTATE %s  (%d RP)" % [String(prof.codename).to_upper(), REINSTATE_COST_RP], _on_reinstate_pressed.bind(i), settings)
+			rb.name = "RosterReinstate_%d" % i
+			rb.custom_minimum_size = Vector2(0, 54)
+			rb.add_theme_font_size_override("font_size", 18)
+			rb.clip_text = true
+			card.add_child(rb)
 		var active := selected_ids.has(i)
 		var mark := "[ACTIVE] " if active else "[BENCH]  "
-		var label := "%s%s  (%s)" % [mark, String(p.codename).to_upper(), ArmoryScreen.role_name(p.role)]
-		var b := UiKit.button(label, _toggle_operative.bind(i), settings)
+		var toggle_label := "%s%s  (%s)" % [mark, String(prof.codename).to_upper(), ArmoryScreen.role_name(prof.role)]
+		if String(prof.status) == "kia":
+			toggle_label = "[KIA — UNAVAILABLE]  %s  (%s)" % [String(prof.codename).to_upper(), ArmoryScreen.role_name(prof.role)]
+		var b := UiKit.button(toggle_label, _toggle_operative.bind(i), settings)
 		b.name = "RosterToggle_%d" % i
 		b.custom_minimum_size = Vector2(0, 56)
 		b.add_theme_font_size_override("font_size", 20)
 		b.clip_text = true
-		body_box.add_child(b)
+		b.disabled = String(prof.status) == "kia"
+		card.add_child(b)
+
+
+func _prune_dead_selection() -> void:
+	var kept: Array[int] = []
+	for idx in selected_ids:
+		if idx >= 0 and idx < roster.size() and String(roster[idx].status) != "kia":
+			kept.append(idx)
+	for idx in range(roster.size()):
+		if kept.size() >= 2:
+			break
+		if not kept.has(idx) and String(roster[idx].status) != "kia":
+			kept.append(idx)
+	kept.sort()
+	selected_ids = kept
+
+
+func reinstate_operative(idx: int) -> bool:
+	if idx < 0 or idx >= roster.size():
+		return false
+	var prof := roster[idx]
+	if String(prof.status) != "kia":
+		return false
+	var ps := ProgressionSave.load_from_disk()
+	if not ps.spend_rp(REINSTATE_COST_RP):
+		return false
+	var target: UnitProfile = null
+	for sp in ps.profiles:
+		var up := sp as UnitProfile
+		if up != null and up.operative_id == prof.operative_id:
+			target = up
+			break
+	if target == null:
+		target = prof.duplicate()
+		ps.profiles.append(target)
+	target.status = &"healthy"
+	if not ps.save_to_disk():
+		return false
+	prof.status = &"healthy"
+	_prune_dead_selection()
+	return true
+
+
+func _on_reinstate_pressed(idx: int) -> void:
+	if reinstate_operative(idx):
+		_refresh_tab.call_deferred()
 
 
 func toggle_operative(idx: int) -> bool:
 	if idx < 0 or idx >= roster.size():
+		return false
+	if String(roster[idx].status) == "kia":
 		return false
 	if selected_ids.has(idx):
 		if selected_ids.size() <= 2:
@@ -229,6 +344,11 @@ func _toggle_operative(idx: int) -> void:
 
 func _populate_kit() -> void:
 	body_box.add_child(UiKit.heading("WEAPONS, ARMOR & GEAR", _pal, 32))
+	var ps := ProgressionSave.load_from_disk()
+	var rp := int(ps.campaign_state.get("total_rp", 0))
+	var rp_label := UiKit.caption("AVAILABLE RP: %d — unlocks below spend the shared HQ Armory balance and persist." % rp, _pal, false)
+	rp_label.name = "PrepRpLabel"
+	body_box.add_child(rp_label)
 	for idx in selected_ids:
 		var prof := roster[idx]
 		var kc: Dictionary = kit_choices.get(idx, {"weapon_idx": 0, "armor_idx": 0, "tool_idx": 0})
@@ -254,6 +374,49 @@ func _populate_kit() -> void:
 		tb.clip_text = true
 		row.add_child(tb)
 		body_box.add_child(row)
+	_add_kit_unlocks(rp)
+
+
+func _add_kit_unlocks(rp: int) -> void:
+	var seen: Dictionary = {}
+	for group in [WEAPON_OPTIONS, ARMOR_OPTIONS, TOOL_OPTIONS]:
+		for opt in group:
+			var item_id := String(opt["id"])
+			if seen.has(item_id):
+				continue
+			seen[item_id] = true
+			if unlocked.has(item_id):
+				continue
+			var cost := kit_unlock_cost(item_id)
+			var label := String(opt["label"])
+			var ub := UiKit.button("UNLOCK %s  (%d RP)" % [label, cost], _on_kit_unlock_pressed.bind(item_id), settings)
+			ub.name = "KitUnlock_" + item_id
+			ub.custom_minimum_size = Vector2(0, 54)
+			ub.add_theme_font_size_override("font_size", 18)
+			ub.clip_text = true
+			ub.disabled = rp < cost
+			body_box.add_child(ub)
+
+
+func kit_unlock_cost(item_id: String) -> int:
+	return ArmoryScreen.unlock_cost(StringName(item_id))
+
+
+func unlock_kit_item(item_id: String) -> bool:
+	var ps := ProgressionSave.load_from_disk()
+	if ps.unlocked_items().has(item_id):
+		return true
+	if not ps.unlock_item(StringName(item_id), kit_unlock_cost(item_id)):
+		return false
+	if not ps.save_to_disk():
+		return false
+	unlocked = ps.unlocked_items()
+	return true
+
+
+func _on_kit_unlock_pressed(item_id: String) -> void:
+	if unlock_kit_item(item_id):
+		_refresh_tab.call_deferred()
 
 
 func _cycle_kit(op_idx: int, field: String, options: Array[Dictionary], allow_locked: bool) -> void:
@@ -271,6 +434,9 @@ func _cycle_kit(op_idx: int, field: String, options: Array[Dictionary], allow_lo
 
 func _populate_squad() -> void:
 	body_box.add_child(UiKit.heading("FIRETEAM ASSIGNMENTS", _pal, 32))
+	var sc := SquadConfig.new()
+	for idx in selected_ids:
+		sc.add_member(StringName(String(squad_choices.get(idx, "red"))), idx)
 	var per_sq := {}
 	for idx in selected_ids:
 		var prof := roster[idx]
@@ -278,18 +444,62 @@ func _populate_squad() -> void:
 		var nth := int(per_sq.get(sq, 0)) + 1
 		per_sq[sq] = nth
 		var prefix := "Y" if sq == "gold" else sq.substr(0, 1).to_upper()
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body_box.add_child(row)
 		var b := UiKit.button("%s  ->  %s (%s%d)" % [String(prof.codename).to_upper(), sq.to_upper(), prefix, nth], _cycle_squad.bind(idx), settings)
 		b.custom_minimum_size = Vector2(0, 56)
 		b.add_theme_font_size_override("font_size", 20)
 		b.clip_text = true
-		body_box.add_child(b)
+		row.add_child(b)
+		var is_leader := _squad_leader_idx(sq) == idx
+		var lb := UiKit.button("LEADER ★" if is_leader else "MAKE LEADER", _promote_leader.bind(idx), settings)
+		lb.name = "SquadLeader_%d" % idx
+		lb.custom_minimum_size = Vector2(0, 56)
+		lb.add_theme_font_size_override("font_size", 18)
+		lb.clip_text = true
+		row.add_child(lb)
+	for sqn in SquadConfig.SQUADS:
+		var members := sc.members(sqn)
+		if members.is_empty():
+			continue
+		var lid := _squad_leader_idx(String(sqn))
+		if lid < 0:
+			continue
+		sc.promote(sqn, lid)
+		var lp := roster[lid]
+		var lead_stat := lp.effective_stat(&"leadership", 50)
+		sc.set_leader_leadership(sqn, lead_stat)
+		body_box.add_child(UiKit.caption("%s LEADER %s · LEAD %d · TAP-IN COOLDOWN x%.2f" % [String(sqn).to_upper(), String(lp.codename).to_upper(), lead_stat, sc.leadership_modifier(sqn)], _pal, false))
+
+
+func _squad_leader_idx(sq: String) -> int:
+	var stored := int(leader_ids.get(sq, -1))
+	if stored >= 0 and selected_ids.has(stored) and String(squad_choices.get(stored, "")) == sq:
+		return stored
+	for idx in selected_ids:
+		if String(squad_choices.get(idx, "")) == sq:
+			leader_ids[sq] = idx
+			return idx
+	return -1
+
+
+func _promote_leader(op_idx: int) -> void:
+	if op_idx < 0 or op_idx >= roster.size():
+		return
+	leader_ids[String(squad_choices.get(op_idx, "red"))] = op_idx
+	_refresh_tab.call_deferred()
 
 
 func _cycle_squad(op_idx: int) -> void:
-	var cur := StringName(String(squad_choices.get(op_idx, "red")))
+	var old_sq := String(squad_choices.get(op_idx, "red"))
+	var cur := StringName(old_sq)
 	var i := SquadConfig.SQUADS.find(cur)
 	var next_sq := SquadConfig.SQUADS[(i + 1) % SquadConfig.SQUADS.size()]
 	squad_choices[op_idx] = String(next_sq)
+	if int(leader_ids.get(old_sq, -1)) == op_idx:
+		leader_ids.erase(old_sq)
 	_refresh_tab.call_deferred()
 
 
@@ -320,6 +530,7 @@ func build_loadout() -> Array[Dictionary]:
 				"leadership": prof.effective_stat(&"leadership", 50),
 			},
 			"cp_bonus": cp_bonus,
+			"leader": _squad_leader_idx(String(squad_choices.get(idx, "red"))) == idx,
 		})
 	return out
 

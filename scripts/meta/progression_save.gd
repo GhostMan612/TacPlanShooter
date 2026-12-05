@@ -79,6 +79,15 @@ func unlock_item(item: StringName, cost_rp: int) -> bool:
 	return true
 
 
+func spend_rp(amount: int) -> bool:
+	var cost := maxi(amount, 0)
+	var rp := int(campaign_state.get("total_rp", 0))
+	if rp < cost:
+		return false
+	campaign_state["total_rp"] = rp - cost
+	return true
+
+
 func train_operative_stat(op_id: int, codename: StringName, role: int, stat: StringName) -> bool:
 	var target: UnitProfile = null
 	for sp in profiles:
