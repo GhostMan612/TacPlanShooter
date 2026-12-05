@@ -5,10 +5,6 @@
 extends Node
 
 
-signal squelch_played(name: StringName)
-signal heartbeat_intensity(level: float)
-
-
 const DUCK_SECONDS: float = 3.0
 const ADAPTIVE_BGM_SCRIPT := preload("res://scripts/audio/adaptive_bgm.gd")
 const BUS_GRAPH_SCRIPT := preload("res://scripts/audio/bus_graph.gd")
@@ -52,7 +48,6 @@ func _setup_buses() -> void:
 
 func _on_go_code(_code: StringName) -> void:
 	_play_squelch(&"ui_squelch")
-	squelch_played.emit(&"go_code")
 
 
 func play_blip(sound_name: StringName = &"") -> void:
@@ -66,28 +61,10 @@ func _on_breach(_pos: Vector2) -> void:
 	_duck_ambient(0.251)
 	_play_path("res://assets/audio/sfx_breach_c4.wav", &"TacticalSFX")
 	_play_squelch(&"ui_squelch_strong")
-	squelch_played.emit(&"breach")
 
 
 func play_gun(loud: bool) -> void:
 	_play_path("res://assets/audio/sfx_gun_loud.wav" if loud else "res://assets/audio/sfx_gun_suppressed.wav", &"TacticalSFX")
-
-
-func play_alert() -> void:
-	_play_path("res://assets/audio/sfx_alert_sting.wav", &"TacticalSFX")
-	if bgm != null:
-		bgm.on_alert()
-
-
-func play_context(kind: StringName) -> void:
-	var names := {
-		&"door_locked": "sfx_door_locked",
-		&"debris": "sfx_dirt_debris",
-		&"glass": "sfx_glass_break",
-		&"barrel": "sfx_breach_c4",
-	}
-	if names.has(kind):
-		_play_path("res://assets/audio/" + String(names[kind]) + ".wav", &"TacticalSFX")
 
 
 func _duck_ambient(factor: float) -> void:
@@ -111,7 +88,6 @@ func _on_operative_damaged(_op_id: int, remaining_hp: int) -> void:
 		_heartbeat_time_left = 12.0
 		_heartbeat_pulse_cd = 0.0
 		_play_squelch(&"ui_heartbeat")
-	heartbeat_intensity.emit(1.0 - _heartbeat_hp_peak)
 
 
 func _physics_process(delta: float) -> void:
@@ -149,18 +125,6 @@ func _play_squelch(kind: StringName) -> void:
 		path = "res://assets/audio/" + String(kind) + ".wav"
 	var bus := &"StressHeartbeat" if kind == &"ui_heartbeat" else &"RadioComms"
 	_play_path(path, bus)
-
-
-func play_anim_event(event_id: StringName) -> bool:
-	var spec := VoiceBudgetRouter.resolve_anim_event(event_id)
-	if spec.is_empty():
-		return false
-	var essential := bool(spec.get("essential", false))
-	var dur_ms := int(spec.get("dur_ms", 250))
-	if not _budget.request_voice(Time.get_ticks_msec(), dur_ms, essential):
-		return false
-	_play_path(String(spec["path"]), spec["bus"] as StringName, essential)
-	return true
 
 
 func _play_path(path: String, bus_name: StringName, essential: bool = true) -> void:

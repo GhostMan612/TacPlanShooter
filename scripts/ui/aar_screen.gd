@@ -140,7 +140,10 @@ func _on_replay() -> void:
 	if not replay_requested.get_connections().is_empty():
 		replay_requested.emit()
 	else:
-		ScreenRouter.goto_stage(ScreenRouter.Stage.LOADING)
+		# PR-J (M6): the LOADING route was removed (routed dead-end: no
+		# progress driver, no exit). Fall back to TITLE, as _leave does
+		# when there is no result to show.
+		ScreenRouter.goto_stage(ScreenRouter.Stage.TITLE)
 
 
 func _on_save_replay() -> void:
