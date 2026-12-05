@@ -458,14 +458,11 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 		tactics.emit_callout(world.journal, world.tick, actor.id, "SUPPRESSING", lkp_cell)
 		if bool(facts["target_visible"]):
 			brain.goap_index += 1
-		elif not world.combat.fire_cooldowns.has(actor.id) and brain.ammo > 0:
-			world.combat.fire_cooldowns[actor.id] = CombatSystem.FIRE_INTERVAL_TICKS
-			brain.ammo = maxi(brain.ammo - 1, 0)
-			world.sound_event(actor_cell, &"gunshot_unsuppressed")
+		# M13: the shot itself is resolved by CombatSystem.suppression_fire
+		# (ammo, accuracy roll, damage, journal) instead of being hand-rolled
+		# here; the lane-danger stamp stays the coordinator's job.
+		elif world.combat.suppression_fire(world, actor, lkp_pos, segs):
 			influence.stamp_lane_danger(fmap, actor.pos, lkp_pos, 40, segs)
-			for op in world.operatives:
-				if op.is_alive() and op.floor_idx == actor.floor_idx and op.pos.distance_to(lkp_pos) <= 2.0 and CombatSystem.line_clear(actor.pos, op.pos, segs):
-					world.ballistics.apply_suppression(op.id, CombatSystem.SUPPRESS_TICKS)
 	elif action == &"DeploySmoke":
 		var se := SimEntity.new()
 		se.id = world.entity_seq
@@ -505,11 +502,11 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 	elif action == &"EngageDrone":
 		var sd: SimDrone = _find_drone(world, brain.spotted_by_drone_id)
 		tactics.emit_callout(world.journal, world.tick, actor.id, "DRONE_SPOTTED", actor_cell)
+		# M13: the drone kill is no longer instant and unopposed — it is a
+		# real shot through CombatSystem.engage_drone (cooldown, ammo,
+		# accuracy roll, journal), so a miss leaves the drone flying.
 		if sd != null and not sd.destroyed:
-			actor.facing_deg = CombatSystem.angle_to(actor.pos, sd.pos)
-			brain.ammo = maxi(brain.ammo - 1, 0)
-			sd.destroyed = true
-			world.journal.append({"t": world.tick, "ev": &"drone_destroyed", "op": actor.id, "drone": sd.id})
+			world.combat.engage_drone(world, actor, sd)
 		brain.goap_index += 1
 	elif action == &"BreakDroneLOS":
 		tactics.emit_callout(world.journal, world.tick, actor.id, "DRONE_SPOTTED", actor_cell)

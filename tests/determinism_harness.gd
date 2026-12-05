@@ -812,7 +812,13 @@ func _test_ai_determinism_replay() -> int:
 	var restored := b.state_hash() == a.state_hash()
 	restored = restored and b.drones.size() == 1 and b.drones[0].pos == drone.pos
 	restored = restored and b.vehicles.size() == 1 and b.vehicles[0].pos == vehicle.pos
-	restored = restored and b.ai.blackboard.acoustic.size() == 1 and b.ai.blackboard.target_of(enemy.id) == 0
+	# M13: two acoustic events, not one — the setup "sprint" plus the
+	# gunshot from the enemy's EngageDrone shot, which now resolves through
+	# CombatSystem.engage_drone and emits gunshot sound like every other
+	# shot (the old bypass destroyed the drone silently). Restored state
+	# carries both events, so this also pins that the gunshot survives
+	# snapshot/restore.
+	restored = restored and b.ai.blackboard.acoustic.size() == 2 and b.ai.blackboard.target_of(enemy.id) == 0
 	for i in range(5):
 		a.step()
 		b.step()
@@ -1242,7 +1248,13 @@ func _test_roe_modes() -> int:
 	var ok := engage.operatives[0].pos.x < 2.6 and default_mode.operatives[0].pos.x < 2.6
 	ok = ok and advance.operatives[0].pos.x > 3.5
 	ok = ok and _first_shot(engage, 0) == 1 + CombatSystem.FRIENDLY_REACTION_TICKS and _first_shot(advance, 0) == 1 + CombatSystem.FRIENDLY_REACTION_TICKS
-	ok = ok and _first_shot(escort, 0) == -1
+	# M12: escort holds fire until fired upon — it must never shoot before
+	# the enemy's first shot at it. (The old assertion pinned a fixed 20-tick
+	# silence, which was the suppression gate's side effect: the escort may
+	# now return fire promptly once engaged.)
+	var escort_first_20 := _first_shot(escort, 0)
+	var enemy_first_20 := _first_shot(escort, 10)
+	ok = ok and (escort_first_20 == -1 or (enemy_first_20 > 0 and escort_first_20 > enemy_first_20))
 	for i in range(100):
 		advance.step()
 		escort.step()

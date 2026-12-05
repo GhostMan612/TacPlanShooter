@@ -132,10 +132,17 @@ static func _append_node(m: GreyboxMap, commands: Array[AgentCommand], waits: Di
 		stance.stance_name = StringName(order["stance"])
 		commands.append(stance)
 	if order.has("mode"):
-		var mode := AgentCommand.new()
-		mode.command_type = AgentCommand.CommandType.SET_MODE
-		mode.mode_name = StringName(order["mode"])
-		commands.append(mode)
+		var mode_name: StringName = StringName(order["mode"])
+		# m53: an unknown ROE string is rejected loudly at compile time
+		# instead of being baked into a plan that would silently behave
+		# like advance.
+		if mode_name != &"" and not CombatSystem.MODES.has(mode_name):
+			push_error("TacPlanShooter: rejecting unknown ROE mode '%s' in route order (valid: engage/advance/escort)" % String(mode_name))
+		else:
+			var mode := AgentCommand.new()
+			mode.command_type = AgentCommand.CommandType.SET_MODE
+			mode.mode_name = mode_name
+			commands.append(mode)
 	if order.has("fof"):
 		var fof := AgentCommand.new()
 		fof.command_type = AgentCommand.CommandType.SET_FIELD_OF_FIRE
