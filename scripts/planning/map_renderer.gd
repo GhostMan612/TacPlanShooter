@@ -29,7 +29,6 @@ const INK := Color(0.86, 0.92, 0.98, 0.92)
 
 var map: GreyboxMap = null
 var palette: Dictionary = {}
-var hd_tilemap: TileMap = null
 var hd_atlas: Texture2D = null
 var hd_normal: Texture2D = null
 var hd_modulate := Color(1, 1, 1, 1)

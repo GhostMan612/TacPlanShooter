@@ -261,7 +261,7 @@ func rebuild() -> void:
 	if world == null or map == null or _floor_root == null:
 		return
 	for child in _floor_root.get_children():
-		child.free()
+		child.queue_free()
 	_floor_meshes.clear()
 	var count: int = maxi(1, map.floor_count)
 	for f in range(count):
@@ -469,6 +469,9 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 		_sync_hostage(h, seen)
 	_update_lamps(w)
 	for id in _actors.keys():
+		if not is_instance_valid(_actors[id]):
+			_actors.erase(id)
+			continue
 		if not seen.has(id):
 			var stale := _actors[id] as Node3D
 			if stale != null:
@@ -479,7 +482,7 @@ func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
 	if h == null:
 		return
 	var key := 10000 + h.id
-	if not _actors.has(key):
+	if not _actors.has(key) or not is_instance_valid(_actors[key]):
 		var sprite := Sprite3D.new()
 		sprite.name = "Hostage%d" % h.id
 		sprite.billboard = 2
@@ -493,7 +496,7 @@ func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
 		_actor_root.add_child(sprite)
 		_actors[key] = sprite
 	var node := _actors[key] as Node3D
-	if node == null:
+	if not is_instance_valid(node):
 		return
 	seen[key] = true
 	node.visible = h.floor_idx == active_floor and h.is_alive() and h.state != int(SimHostage.State.EXTRACTED)
@@ -563,7 +566,7 @@ func _add_ground_decals(node: Node3D, friendly: bool) -> void:
 func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 	if o == null:
 		return
-	if not _actors.has(o.id):
+	if not _actors.has(o.id) or not is_instance_valid(_actors[o.id]):
 		var is_friendly: bool = o.faction_id == local_faction
 		var tint := Color(0.82, 0.92, 1.0) if is_friendly else Color(1.0, 0.82, 0.78)
 		var rig := Unit8DirSpriteRig.new()
@@ -573,7 +576,7 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 			_actors[o.id] = rig
 			_add_ground_decals(rig, is_friendly)
 		else:
-			rig.free()
+			rig.queue_free()
 			var sprite := Sprite3D.new()
 			sprite.name = "Actor%d" % o.id
 			sprite.billboard = 2
@@ -592,7 +595,7 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 			_actors[o.id] = sprite
 			_add_ground_decals(sprite, is_friendly)
 	var node := _actors[o.id] as Node3D
-	if node == null:
+	if not is_instance_valid(node):
 		return
 	seen[o.id] = true
 	node.visible = o.floor_idx == active_floor and o.is_alive()

@@ -2,7 +2,7 @@
 
 **Repository:** `C:\TacPlan Shooter` (`GhostMan612/TacPlanShooter`, branch `main`)  
 **Baseline Commit:** `34b08bc` (`126` scripts, `15` scenes, `18/18` local headless suites PASS, `VERIFY_ASSETS PASS`)  
-**Target Engine:** Godot `4.0.stable` / `4.0.4.stable` (`C:\Godot\Godot_v4.0-stable_win64_console.exe`)  
+**Target Engine:** Godot `4.7.2.stable` (`C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`)  
 **Executor Profile:** Designed for autonomous, end-to-end phase execution by `Hy4 Flash Free` with zero ambiguity.
 
 ---
@@ -28,7 +28,7 @@ The remaining 6 phases elevate the game from a working vertical slice to a **com
 
 Read `RULES.md` first. Every code file you write or edit MUST pass all 10 laws before committing:
 
-1. **Exact 4-Line Genesis Header + Zero `#` Comments Past Line 4:**
+1. **Exact 4-Line Genesis Header + Concise Comments Only:**
    Every `.gd` file MUST start on lines 1–4 with:
    ```gdscript
    # ============================================================
@@ -36,10 +36,10 @@ Read `RULES.md` first. Every code file you write or edit MUST pass all 10 laws b
    # The Future Dictates the Past and the Past is Always Present.
    # ============================================================
    ```
-   Lines 5 onward MUST contain **ZERO `#` comments** (string literals like `Color("#18222E")` are fine; comment `#` lines or trailing `# comment` are forbidden and fail the hygiene gate).
+   Lines 5 onward may carry concise explanatory comments where the code cannot carry the reason (invariants, cross-references to a finding/PR/Decision, non-obvious behavior). No `TODO`/`FIXME`/`XXX` stubs, no commented-out code, no long-form notes in code (RULES.md §3.2, Decision D-COMMENTS-01). String literals like `Color("#18222E")` are not comments.
 
-2. **Godot 4.0 Strict Typed Array & Variant Law (No Untyped-to-Typed Assignment):**
-   Godot 4.0.4 throws a runtime or parse error if you assign an untyped `Array` (`d.get("k", [])`, `arr.duplicate()`) directly to a typed `Array[T]`, or use `:=` on an untyped `Array` / `Dictionary` element.
+2. **Godot 4.7.2 Strict Typed Array & Variant Law (No Untyped-to-Typed Assignment):**
+   Godot 4.7.2 throws a runtime or parse error if you assign an untyped `Array` (`d.get("k", [])`, `arr.duplicate()`) directly to a typed `Array[T]`, or use `:=` on an untyped `Array` / `Dictionary` element.
    - WRONG: `var cells: Array[Vector2i] = seg.get("cells", [])`
    - RIGHT:
      ```gdscript
@@ -63,7 +63,7 @@ Read `RULES.md` first. Every code file you write or edit MUST pass all 10 laws b
    Whenever ANY phase adds a new `class_name` or renames one, you MUST run the 2-pass `--editor` cache rebuild (Recipe B below) BEFORE running tests. NEVER pass `--quit` with `--editor` (it aborts before saving `.godot/global_script_class_cache.cfg`).
 
 7. **Headless Gate Signal (`G15`):**
-   `Godot_v4.0-stable_win64_console.exe --quit` ALWAYS exits with OS exit code `1` on Windows even when clean. Never judge pass/fail by exit code. Parse stdout/stderr and require:
+   `Godot_v4.7.2-stable_win64_console.exe --quit` exit codes are NOT a pass/fail signal — CI gates on log markers, never the exit code. Parse stdout/stderr and require:
    - Exact expected token (`RESULT PASS`, `[PARSE_ALL] RESULT PASS`, etc.)
    - Zero matches of case-sensitive `SCRIPT ERROR|\bParse Error\b|\bFAIL\b`
    - Never print standalone uppercase word `FAIL` inside diagnostic messages when a check passes.
@@ -76,11 +76,11 @@ Read `RULES.md` first. Every code file you write or edit MUST pass all 10 laws b
    - Any new `.tscn` file MUST attach a root script (so `state.get_node_property_count(0) > 0` passes `tests/parse_all.gd`).
    - Pre-validate untrusted JSON/Base64 inputs (`size <= max`, framing/base64 checks) BEFORE calling `JSON.parse_string()` or `Marshalls.base64_to_raw()`, so negative tests never spam Godot `ERROR:` lines to stderr.
 
-10. **Clean-Room & Auto-Commit Law (`RULES.md` §1.4, §5.2):**
+10. **Clean-Room & PR Law (`RULES.md` §1.4, §5.2):**
     - Synthetic identifiers only (zero real personal names).
     - Do **NOT** modify `project.godot` renderer (`gl_compatibility`), `msaa_2d=0`, or `msaa_3d=0`.
-    - Do **NOT** run `git add -A` or `git add .`. Stage ONLY explicit modified/created source paths (`scripts/`, `scenes/`, `tests/`, `data/maps/`, `assets/sprites/8dir/`, `tools/`, `.github/workflows/headless-ci.yml`). Never stage `blueprints/`, `addons/godot4-asset-vault`, `assets/audio/*.wav.import`, `builds/`, `*.apk`, `*.aab`, or `*.keystore`.
-    - Commit immediately after each phase passes **all gates**. Commit messages cite parse/test status only — never claim APK build success.
+    - Do **NOT** run `git add -A` or `git add .`. Stage ONLY explicit modified/created source paths (`scripts/`, `scenes/`, `tests/`, `data/maps/`, `assets/sprites/8dir/`, `tools/`, `.github/workflows/headless-ci.yml`). Never stage `blueprints/`, `assets/audio/*.wav.import`, `builds/`, `*.apk`, `*.aab`, or `*.keystore`.
+    - Open a ready PR after each phase passes **all gates**; Glenn merges. Commit messages cite parse/test status only — never claim APK build success.
 
 ---
 
@@ -88,13 +88,13 @@ Read `RULES.md` first. Every code file you write or edit MUST pass all 10 laws b
 
 ### Recipe A — Static Hygiene & Sim Purity Gate
 ```powershell
-$commentHits = 0
+$stubHits = 0
 Get-ChildItem -Path scripts,tests -Recurse -Filter "*.gd" | ForEach-Object {
   $lines = Get-Content $_.FullName
-  for ($i = 4; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -cmatch '^\s*#' -or $lines[$i] -cmatch '\s+#[^"]') {
-      Write-Output "COMMENT $($_.FullName):$($i+1): $($lines[$i])"
-      $commentHits++
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -cmatch 'TODO|FIXME|XXX|HACK|TBD') {
+      Write-Output "STUB $($_.FullName):$($i+1): $($lines[$i])"
+      $stubHits++
     }
   }
 }
@@ -106,14 +106,14 @@ Get-ChildItem -Path scripts/sim -Recurse -Filter "*.gd" | ForEach-Object {
     $simBad++
   }
 }
-Write-Output "HYGIENE_COMMENTS=$commentHits SIM_PURITY_BAD=$simBad"
+Write-Output "STUB_MARKERS=$stubHits SIM_PURITY_BAD=$simBad"
 ```
-Requirement: `HYGIENE_COMMENTS=0` and `SIM_PURITY_BAD=0`.
+Requirement: `STUB_MARKERS=0` and `SIM_PURITY_BAD=0`. (The old `HYGIENE_COMMENTS` comment count was retired with Decision D-COMMENTS-01 — concise explanatory comments are allowed per RULES.md §3.2; only stub markers are gated now.)
 
-### Recipe B — Two-Pass Detached Godot 4.0 Class Cache Rebuild
+### Recipe B — Two-Pass Detached Godot 4.7.2 Class Cache Rebuild
 Run whenever any new `class_name` file is created (`$ClassToken` = one new `class_name` from the phase):
 ```powershell
-$godot = "C:\Godot\Godot_v4.0-stable_win64_console.exe"
+$godot = "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"
 $cache = ".godot\global_script_class_cache.cfg"
 $p1 = Start-Process -FilePath $godot -ArgumentList "--headless","--path",".","--editor" -PassThru -NoNewWindow -RedirectStandardOutput "import1.log" -RedirectStandardError "import1_err.log"
 for ($i = 0; $i -lt 45; $i++) {
@@ -135,7 +135,7 @@ Remove-Item -ErrorAction SilentlyContinue import1.log,import1_err.log,import2.lo
 ### Recipe C — Full Headless Regression Gate Runner
 Run at the end of EVERY phase before committing. Append each new phase harness into `$suites`:
 ```powershell
-$godot = "C:\Godot\Godot_v4.0-stable_win64_console.exe"
+$godot = "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"
 $suites = @(
   @{name="parse_all"; args=@("--headless","--path",".","res://tests/parse_all.tscn"); token="[PARSE_ALL] RESULT PASS"},
   @{name="boot_smoke"; args=@("--headless","--path",".","--quit"); token="[TacPlan] screen=splash"},
@@ -176,7 +176,7 @@ python tools/verify_assets.py --game
 For each Phase `N` in `P1 .. P6`:
 1. Read `blueprints/impl/IMPL-P<N>-*.md` completely before editing anything.
 2. Create all new files and apply all `BEFORE` -> `AFTER` edits verbatim.
-3. Run **Recipe A** (`HYGIENE_COMMENTS=0 SIM_PURITY_BAD=0`).
+3. Run **Recipe A** (`STUB_MARKERS=0 SIM_PURITY_BAD=0`).
 4. If the phase added any new `class_name` or `.tscn`, run **Recipe B** (2-pass class cache).
 5. Run the phase's targeted test harness first; if clean, run **Recipe C** across ALL suites + `python tools/verify_assets.py --game`.
 6. Commit ONLY the explicit phase file list listed at the bottom of that phase's blueprint. Do not carry dirty phase files into the next phase.

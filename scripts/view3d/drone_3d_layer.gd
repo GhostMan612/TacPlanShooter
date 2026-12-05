@@ -9,6 +9,7 @@ extends Node3D
 const CELL_UNITS: float = 1.5
 const FLOOR_RISE: float = 3.2
 var _nodes: Dictionary = {}
+var _parts: Dictionary = {}
 var _box: BoxMesh = null
 
 
@@ -34,10 +35,11 @@ func sync(w: SimWorld, floor: int) -> void:
 			n.position = base + Vector3(0.0, 2.0 + bob, 0.0)
 		else:
 			n.position = base + Vector3(0.0, 0.25, 0.0)
-		var body := n.get_node_or_null("Body") as MeshInstance3D
+		var parts: Dictionary = _parts.get(d.id, {})
+		var body := parts.get("body") as MeshInstance3D
 		if body != null:
 			body.visible = not d.destroyed
-		var light := n.get_node_or_null("Optic") as OmniLight3D
+		var light := parts.get("optic") as OmniLight3D
 		if light != null:
 			light.visible = not d.destroyed and d.battery > 0
 			light.light_energy = clampf(float(d.signal_strength) / 100.0, 0.1, 1.0) * 2.0
@@ -66,3 +68,4 @@ func _spawn(d: SimDrone) -> void:
 	root.add_child(optic)
 	add_child(root)
 	_nodes[d.id] = root
+	_parts[d.id] = {"body": body, "optic": optic}

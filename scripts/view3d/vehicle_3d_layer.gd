@@ -9,6 +9,7 @@ extends Node3D
 const CELL_UNITS: float = 1.5
 const FLOOR_RISE: float = 3.2
 var _nodes: Dictionary = {}
+var _parts: Dictionary = {}
 var _box: BoxMesh = null
 
 
@@ -28,7 +29,8 @@ func sync(w: SimWorld, floor: int) -> void:
 			_spawn(v)
 		var n: Node3D = _nodes[v.id]
 		n.position = Vector3(v.pos.x * CELL_UNITS, float(floor) * FLOOR_RISE + 0.65, v.pos.y * CELL_UNITS)
-		var led := n.get_node_or_null("Lightbar") as OmniLight3D
+		var parts: Dictionary = _parts.get(v.id, {})
+		var led := parts.get("lightbar") as OmniLight3D
 		if led != null:
 			led.light_color = Color(1.0, 0.15, 0.1) if (Time.get_ticks_msec() / 400) % 2 == 0 else Color(0.15, 0.3, 1.0)
 	for id in _nodes.keys():
@@ -55,5 +57,6 @@ func _spawn(v: SimVehicle) -> void:
 		led.light_energy = 3.0
 		led.position = Vector3(0.0, 1.1, 0.0)
 		root.add_child(led)
+		_parts[v.id] = {"lightbar": led}
 	add_child(root)
 	_nodes[v.id] = root

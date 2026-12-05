@@ -41,7 +41,7 @@
 │   ├── determinism_harness.gd        ← `-s` SceneTree harness: 14/14 PASS (CP-040 stances, CP-042 tactical actions, CP-043 FoF override added)
 │   └── simclock_probe.tscn/.gd       ← CP-020 cap-flip evidence
 ├── builds\                           ← APK output (gitignored)
-├── blueprints\                       ← governance + BP canon (gitignored by design)
+├── blueprints\                       ← governance + BP canon (tracked in the repo)
 └── docs\                             ← BUILD-IN-ANDROID-STUDIO.md (Route A guide + Route B blocker)
 ```
 
@@ -74,7 +74,7 @@
 
 ## Known unknowns / open decisions
 
-- Headless CI and the verified Route A setup use Godot 4.0.4 with matching templates.
+- Headless CI and the verified Route A setup use Godot 4.7.2 with matching templates.
 - Package id: `com.tacplan.game` set in `export_presets.cfg` — DECISION D-010 formally open.
 - Art style: blueprint-schematic aesthetic assumed; no assets yet.
 - Facing is included in snapshot-based hashes. Cross-platform float behavior remains a verification concern.

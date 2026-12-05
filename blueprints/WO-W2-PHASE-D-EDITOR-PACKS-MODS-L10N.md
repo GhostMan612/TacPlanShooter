@@ -3,7 +3,7 @@
 > **Master Plan:** [MASTER-PLAN-REA-WAVE2.md](file:///c:/TacPlan%20Shooter/blueprints/MASTER-PLAN-REA-WAVE2.md)
 > **Prerequisite:** `Phase C` (`CP-107`) PASSED.
 > **Gate:** `CP-108` · **Required Marker:** `[W2_PHASE_D] RESULT PASS failures=0`
-> **Layer Rules:** Reject malformed JSON with `JSON.new().parse()` (never `JSON.parse_string()` on hostile data) so `ci_gate.sh` sees zero `ERROR:` lines. Enforce zip-bomb `orig_len <= 262144` BEFORE `decompress()`. Zero `#` comments below line 4 (`HYGIENE_COMMENTS=0`). Godot `4.0.4` syntax only.
+> **Layer Rules:** Reject malformed JSON with `JSON.new().parse()` (never `JSON.parse_string()` on hostile data) so `ci_gate.sh` sees zero `ERROR:` lines. Enforce zip-bomb `orig_len <= 262144` BEFORE `decompress()`. Concise explanatory comments are allowed per RULES.md §3.2 (Decision D-COMMENTS-01). Godot `4.7.2` syntax.
 
 ---
 
@@ -11,7 +11,7 @@
 
 1. **Create** `scripts/editor/map_thumbnail_renderer.gd` (`class_name MapThumbnailRenderer extends RefCounted`) — headless-safe CPU `Image` floorplan PNG generator (`cell_px = 4`, RGBA8) saving `<slug>.png` beside `<slug>.json`.
 2. **Edit** `scripts/editor/custom_map_io.gd` and `scripts/editor/map_editor_screen.gd` — auto-save PNG thumbnails; add `"TPS2:"` (4-byte uncompressed length header + deflate + Base64) and `"TPSP2:"` multi-map campaign pack codecs with strict zip-bomb shield while keeping `"TPS1:"` 100% supported.
-3. **Edit** `scripts/tileset_theme_registry.gd` — layer optional partial JSON overrides from `res://addons/godot4-asset-vault/themes/filter/<id>.json` and `user://theme_overrides/<id>.json` over base theme definitions.
+3. **Edit** `scripts/tileset_theme_registry.gd` — layer optional partial JSON overrides from `res://addons/tacplanshooter_themes/filter/<id>.json` and `user://theme_overrides/<id>.json` over base theme definitions.
 4. **Create** `scripts/meta/seed_manager.gd` (`class_name SeedManager extends RefCounted`) — synchronous idempotent `seed_v1` starter custom map + PNG seeder (zero restart required).
 5. **Create** `data/locales/en.json` and `scripts/ui/localization_catalog.gd` (`class_name LocalizationCatalog extends RefCounted`) — lightweight external JSON localization table with `en` fallback and `{token}` interpolation.
 6. **Create** `tests/rea_wave2_phase_d_harness.gd` — full verification suite for `CP-108`.
@@ -389,7 +389,7 @@ static func for_id(id: StringName) -> Resource:
 
 **Replacement:**
 ```gdscript
-const FILTER_BUILTIN_DIR := "res://addons/godot4-asset-vault/themes/filter/"
+const FILTER_BUILTIN_DIR := "res://addons/tacplanshooter_themes/filter/"
 const FILTER_USER_DIR := "user://theme_overrides/"
 
 

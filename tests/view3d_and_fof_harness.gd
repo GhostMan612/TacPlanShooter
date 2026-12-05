@@ -86,4 +86,4 @@ func _test_hostage_3d() -> void:
 	if view._actors.has(key):
 		var node := view._actors[key] as Node3D
 		_check("hostage_actor_visible", node != null and node.visible)
-	view.free()
+	view.queue_free()

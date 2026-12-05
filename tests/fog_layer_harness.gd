@@ -67,7 +67,7 @@ func _run() -> void:
 	_check(not live.visible and not fog._memory_shapes[0].visible and fog._pending_memory == 0, "reset clears active and queued mask shapes")
 	fog.update_visibility(world, 0)
 	_check(fog._pending_memory == 1 and live.visible, "first update after reset reveals current position again")
-	fog.free()
+	fog.queue_free()
 	print("[FOG] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures else 0)
 

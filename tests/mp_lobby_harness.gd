@@ -91,8 +91,8 @@ func _check_fog_factions() -> void:
 	_check(o0.distance_to(o1) > 1.0, "per-faction fog isolates enemy positions")
 	root.remove_child(fog0)
 	root.remove_child(fog1)
-	fog0.free()
-	fog1.free()
+	fog0.queue_free()
+	fog1.queue_free()
 	await process_frame
 
 
@@ -114,5 +114,5 @@ func _check_lobby_scene() -> void:
 		var cfg: Dictionary = screen._match_config()
 		_check(cfg.has("plan_timer") and cfg.has("equal_rp") and cfg.has("submode"), "match config carries timer, fair-play and submode")
 	root.remove_child(lobby)
-	lobby.free()
+	lobby.queue_free()
 	await process_frame

@@ -14,7 +14,7 @@ const LINES: Array[String] = [
 	"Tactical icon set (SVG, authored in-repo).",
 	"All operatives, units and operations are fictional.",
 	"v1.0.0 — Godot 4 Compatibility renderer.",
-	"Assets: godot4-asset-vault@v0.2.0 (CC0 / ORIGINAL_PROCEDURAL).",
+	"Assets: tacplanshooter_hd pack, vendored in-repo (CC0 / ORIGINAL_PROCEDURAL).",
 	"Provenance: PROVENANCE.md — zero telemetry, offline-first.",
 ]
 
