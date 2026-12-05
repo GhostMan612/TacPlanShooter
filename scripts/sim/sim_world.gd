@@ -749,8 +749,15 @@ func _step_operative(o: SimOperative) -> void:
 				_step_move(o, cmd)
 				return
 			AgentCommand.CommandType.SET_MODE:
-				o.mode_name = cmd.mode_name
-				journal.append({"t": tick, "ev": &"mode_set", "op": o.id, "mode": String(cmd.mode_name)})
+				# m53: an unknown ROE string is rejected loudly instead of
+				# silently falling through to advance-like behaviour — the
+				# mode is left unchanged and the bad command is dropped.
+				if cmd.mode_name != &"" and not CombatSystem.MODES.has(cmd.mode_name):
+					push_error("TacPlanShooter: rejecting unknown ROE mode '%s' for operative %d (valid: engage/advance/escort)" % [String(cmd.mode_name), o.id])
+					journal.append({"t": tick, "ev": &"mode_rejected", "op": o.id, "mode": String(cmd.mode_name)})
+				else:
+					o.mode_name = cmd.mode_name
+					journal.append({"t": tick, "ev": &"mode_set", "op": o.id, "mode": String(cmd.mode_name)})
 				o.queue.advance_cursor()
 			AgentCommand.CommandType.USE_STAIRS:
 				o.floor_idx = clampi(cmd.target_floor, 0, maxi(floor_maps.size() - 1, 0))
@@ -971,6 +978,16 @@ func _step_entities() -> void:
 	entities = keep
 
 
+# M14: faction of the operative that threw/spawned an entity (flashbang,
+# frag). Unknown thrower ids fail safe to the player faction, so an
+# unattributed blast can only affect non-player actors.
+func _thrower_faction(op_id: int) -> int:
+	for op in combat.actors(self):
+		if op.id == op_id:
+			return op.faction_id
+	return 0
+
+
 func _apply_entity_effect(e: SimEntity) -> void:
 	if e.kind == int(AgentCommand.ActionKind.TEAR_GAS):
 		ai.influence.add_smoke_zone(GridUtil.cell_of(e.pos), 2, tick + 240)
@@ -991,11 +1008,16 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		return
 	if e.kind == int(AgentCommand.ActionKind.FLASHBANG):
 		var segs: Array = map_on_floor(e.floor_idx).get_wall_segments()
+		var thrower_faction := _thrower_faction(e.op_id)
 		for op in combat.actors(self):
 			if op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 				continue
 			if op.pos.distance_to(e.pos) <= 2.5 and CombatSystem.line_clear(e.pos, op.pos, segs):
-				ballistics.apply_suppression(op.id, 60)
+				# M14: a flashbang suppresses only the other faction — the
+				# thrower's own squad is not suppressed by its own bang.
+				# (The stun/morale half below stays enemy-only; see M15.)
+				if op.faction_id != thrower_faction:
+					ballistics.apply_suppression(op.id, 60)
 				if ai.enemies.has(op.id):
 					var brain: EnemyAi = ai.enemies[op.id]
 					var alert_before: int = ai.blackboard.alert_of(op.id)
@@ -1011,8 +1033,14 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
+	var thrower_faction := _thrower_faction(e.op_id)
 	for op in combat.actors(self):
 		if op.id == e.op_id or op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
+			continue
+		# M14: a frag wounds only the other faction — the thrower's own squad
+		# is not wounded by its own frag. Hostages (below) are still hit:
+		# the "hostage KIA => mission failed" rule is the guard there.
+		if op.faction_id == thrower_faction:
 			continue
 		if op.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
 			op.hp = maxi(op.hp - SimConstants.FRAG_DAMAGE, 0)

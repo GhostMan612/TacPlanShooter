@@ -40,7 +40,8 @@ static func build_summary(world: SimWorld, active_floor: int = 0, fog_checks: Di
 		if not o.is_alive():
 			continue
 		allies += 1
-		lines.append("[A%d] HP:%d STR:%d ROE:%d" % [o.id + 1, o.hp, o.stress, o.active_roe()])
+		# m54: the numeric ROE is gone; the strip shows the live string mode.
+		lines.append("[A%d] HP:%d STR:%d ROE:%s" % [o.id + 1, o.hp, o.stress, String(CombatSystem.mode_of(o))])
 	var visible_enemies := 0
 	var enemy_ids: Array = world.enemy_actors.keys()
 	enemy_ids.sort()

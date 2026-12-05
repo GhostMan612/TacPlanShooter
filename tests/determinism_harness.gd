@@ -1242,7 +1242,13 @@ func _test_roe_modes() -> int:
 	var ok := engage.operatives[0].pos.x < 2.6 and default_mode.operatives[0].pos.x < 2.6
 	ok = ok and advance.operatives[0].pos.x > 3.5
 	ok = ok and _first_shot(engage, 0) == 1 + CombatSystem.FRIENDLY_REACTION_TICKS and _first_shot(advance, 0) == 1 + CombatSystem.FRIENDLY_REACTION_TICKS
-	ok = ok and _first_shot(escort, 0) == -1
+	# M12: escort holds fire until fired upon — it must never shoot before
+	# the enemy's first shot at it. (The old assertion pinned a fixed 20-tick
+	# silence, which was the suppression gate's side effect: the escort may
+	# now return fire promptly once engaged.)
+	var escort_first_20 := _first_shot(escort, 0)
+	var enemy_first_20 := _first_shot(escort, 10)
+	ok = ok and (escort_first_20 == -1 or (enemy_first_20 > 0 and escort_first_20 > enemy_first_20))
 	for i in range(100):
 		advance.step()
 		escort.step()

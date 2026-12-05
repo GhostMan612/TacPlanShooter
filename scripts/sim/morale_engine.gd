@@ -6,7 +6,10 @@ class_name MoraleEngine
 extends RefCounted
 
 
-enum RoeMode { RECON = 0, INFILTRATE = 1, ASSAULT = 2 }
+# m54: the RoeMode enum and the ROE helpers (should_operative_engage,
+# roe_speed_multiplier) were deleted — they were a third, test-only ROE
+# system never called by the sim. The live ROE is the string mode on
+# CombatSystem (engage/advance/escort).
 enum BreakOutcome { HOLD = 0, RETREAT = 1, SURRENDER = 2 }
 
 const MAX_STRESS := 100
@@ -36,22 +39,6 @@ static func compute_operative_stress(
 static func calm_down_interval_ticks(self_control_stat: int) -> int:
 	var t := clampf(float(self_control_stat) / 100.0, 0.0, 1.0)
 	return int(round(lerpf(float(CALM_SLOW_TICKS), float(CALM_FAST_TICKS), t)))
-
-
-static func should_operative_engage(roe_mode: int, enemy_alert: int, under_fire: bool) -> bool:
-	if roe_mode == int(RoeMode.RECON):
-		return under_fire
-	if roe_mode == int(RoeMode.INFILTRATE):
-		return under_fire or enemy_alert >= int(ThreatBlackboard.Alert.ALERTED)
-	return true
-
-
-static func roe_speed_multiplier(roe_mode: int) -> float:
-	if roe_mode == int(RoeMode.RECON):
-		return 0.90
-	if roe_mode == int(RoeMode.INFILTRATE):
-		return 1.0
-	return 1.05
 
 
 static func compute_enemy_stress(

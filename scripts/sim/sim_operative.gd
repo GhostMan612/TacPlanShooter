@@ -24,6 +24,12 @@ var stance := &"normal"
 var hp := 100
 var queue: CommandQueue = null
 var cooldown_ticks := 0
+# M15: friendly magazine — parity with the hostile one on EnemyAi
+# (mag_size / ammo / reload_ticks_left). 30-round magazines; the reload
+# cycle is ticked by CombatSystem.resolve().
+var ammo: int = 30
+var mag_size: int = 30
+var reload_ticks_left: int = 0
 var field_of_fire_deg := -1
 var active_path := PackedVector2Array()
 var path_index := 0
@@ -41,13 +47,6 @@ var faction_id: int = 0
 var owner_peer_id: int = -1
 var stress: int = 0
 var stress_calm_cd: int = 0
-var move_roe: int = 2
-var escort_roe: int = 1
-var escorting_hostage: bool = false
-
-
-func active_roe() -> int:
-	return escort_roe if escorting_hostage else move_roe
 
 
 func speed_cells_per_sec() -> float:
@@ -104,9 +103,9 @@ func to_dict() -> Dictionary:
 		"owner_peer_id": owner_peer_id,
 		"stress": stress,
 		"stress_calm_cd": stress_calm_cd,
-		"move_roe": move_roe,
-		"escort_roe": escort_roe,
-		"escorting_hostage": escorting_hostage,
+		"ammo": ammo,
+		"mag_size": mag_size,
+		"reload": reload_ticks_left,
 		"queue": queue.to_dict() if queue != null else {},
 	}
 
@@ -142,9 +141,9 @@ static func from_dict(d: Dictionary) -> SimOperative:
 	o.owner_peer_id = int(d.get("owner_peer_id", -1))
 	o.stress = int(d.get("stress", 0))
 	o.stress_calm_cd = int(d.get("stress_calm_cd", 0))
-	o.move_roe = int(d.get("move_roe", 2))
-	o.escort_roe = int(d.get("escort_roe", 1))
-	o.escorting_hostage = bool(d.get("escorting_hostage", false))
+	o.ammo = int(d.get("ammo", 30))
+	o.mag_size = int(d.get("mag_size", 30))
+	o.reload_ticks_left = int(d.get("reload", 0))
 	o.queue = CommandQueue.from_dict(d.get("queue", {}))
 	return o
 
