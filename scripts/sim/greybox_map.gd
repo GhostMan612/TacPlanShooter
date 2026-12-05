@@ -72,6 +72,17 @@ func open_door(cell: Vector2i) -> void:
 			door_states[cell] = &"OPEN"
 
 
+# Mirror of open_door for the close/re-lock path (M16): closing a door must
+# invalidate the wall-segment cache exactly like opening one does, or LOS,
+# combat and fog keep seeing through a door that movement treats as solid.
+# A BREACHED_DESTROYED door cannot be re-locked.
+func close_door(cell: Vector2i, state: StringName = &"LOCKED") -> void:
+	if door_cells.has(cell) and door_states.get(cell, &"") != &"BREACHED_DESTROYED":
+		_wall_segments_dirty = true
+		door_open[cell] = false
+		door_states[cell] = state
+
+
 func door_state(cell: Vector2i) -> StringName:
 	if not door_cells.has(cell):
 		return &""

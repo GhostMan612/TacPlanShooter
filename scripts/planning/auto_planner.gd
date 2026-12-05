@@ -86,10 +86,13 @@ static func _find_disjoint_path(map: GreyboxMap, start: Vector2i, goal: Vector2i
 		var c: Vector2i = raw
 		if c != start and c != goal and not scratch.door_cells.has(c):
 			scratch.solid_cells[c] = true
-	var path := GridPathfinder.find_path(scratch, start, goal)
+	# M18: auto-planner routes are planned routes — they cross closed doors
+	# deliberately and compile_commands injects the breach action, so the
+	# pathfinder runs door-permissive here (see GridPathfinder.find_path).
+	var path := GridPathfinder.find_path(scratch, start, goal, true)
 	if path.size() >= 2:
 		return path
-	return GridPathfinder.find_path(map, start, goal)
+	return GridPathfinder.find_path(map, start, goal, true)
 
 
 static func _collect_targets(map: GreyboxMap, origin: Vector2i, desired_count: int) -> Array[Vector2i]:

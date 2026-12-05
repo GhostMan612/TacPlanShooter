@@ -276,7 +276,10 @@ static func pick_flank_goal(map: GreyboxMap, origin_cell: Vector2i, lkp_pos: Vec
 	var best_score: int = -999999
 	for i in range(limit):
 		var c: Vector2i = raw_cands[i]["cell"]
-		var path: Array[Vector2i] = influence.find_tactical_path(map, origin_cell, c, 2)
+		# FIXUP (PR #17 CI): flank-goal evaluation plans through doors — see
+		# AiCoordinator._follow_tactical_path; a flank cell behind a closed
+		# door must still evaluate as reachable or the flanker never moves.
+		var path: Array[Vector2i] = influence.find_tactical_path(map, origin_cell, c, 2, {}, true)
 		if path.is_empty():
 			continue
 		var path_danger: int = 0

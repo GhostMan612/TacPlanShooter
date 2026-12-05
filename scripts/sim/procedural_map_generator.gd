@@ -218,7 +218,10 @@ static func _repair_reachability(m: GreyboxMap, rooms: Array[Rect2i]) -> void:
 	for t in targets:
 		if not m.in_bounds(t) or t == start:
 			continue
-		if GridPathfinder.find_path(m, start, t).is_empty():
+		# M18: reachability repair is a connectivity question — a closed door
+		# is a breachable connection, so do not carve a corridor through a
+		# wall/door the player could breach (through_doors=true).
+		if GridPathfinder.find_path(m, start, t, true).is_empty():
 			var x0 := mini(start.x, t.x)
 			var x1 := maxi(start.x, t.x)
 			for x in range(maxi(1, x0), mini(m.width_cells - 1, x1 + 1)):

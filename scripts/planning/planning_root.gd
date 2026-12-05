@@ -1135,7 +1135,11 @@ func _on_route_node_tapped(cell: Vector2i) -> void:
 		if not _has_route_node(tap_op, cell) and not fmap.is_solid(cell):
 			var leg := _current_leg_cells(tap_op, _active_floor)
 			var tail := leg[leg.size() - 1] if not leg.is_empty() else _planning_cell_for_op(tap_op, _active_floor)
-			var step_path := GridPathfinder.find_path(fmap, tail, cell)
+			# M18: planning-phase tap extension — the extended waypoints are
+			# committed via RoutePlanner.plan, which injects a breach action
+			# for solid door cells, so the extension may route through a
+			# closed door (through_doors=true).
+			var step_path := GridPathfinder.find_path(fmap, tail, cell, true)
 			if step_path.size() >= 2:
 				var wps: Array[Vector2i] = []
 				for c in leg:

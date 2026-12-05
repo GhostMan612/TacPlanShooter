@@ -221,7 +221,10 @@ func commit_tap_cell(op_id: int, start_cell: Vector2i, target_cell: Vector2i) ->
 	var cells: Array[Vector2i] = []
 	if map == null:
 		return cells
-	cells = GridPathfinder.find_path(map, start_cell, target_cell)
+	# M18: planning-phase tap preview — the committed route is compiled by
+	# RoutePlanner, which injects a breach action for solid door cells, so
+	# the preview may route through closed doors (through_doors=true).
+	cells = GridPathfinder.find_path(map, start_cell, target_cell, true)
 	if cells.is_empty():
 		return cells
 	var pts := PackedVector2Array()

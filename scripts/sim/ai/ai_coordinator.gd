@@ -103,14 +103,22 @@ func step_world(world: SimWorld) -> void:
 			brain.ai_tick()
 	influence.ensure_size(world.map)
 	influence.clear_dynamic(world.tick)
-	var segs_by_floor: Dictionary = {0: world.map.get_wall_segments()}
+	# M17: wall segments are per floor, filled lazily via _segs_for_floor.
+	# The old code hard-coded floor-0 segments for the influence-danger
+	# refresh and the bounding/flank assignment, so upstairs cover, cone
+	# danger and flank goals were evaluated against the wrong walls.
+	var segs_by_floor: Dictionary = {}
 	update_threats(world, [])
 	_ingest_acoustic_events(world)
-	_refresh_influence_danger(world, segs_by_floor[0])
+	_refresh_influence_danger(world, segs_by_floor)
 	commander.step_commander(world)
 	var shared_lkp := _first_known_lkp(ids)
 	if shared_lkp != Vector2(-1.0, -1.0):
-		tactics.assign_bounding_roles(world.map, world.enemy_actors, enemies, squad, shared_lkp, influence, segs_by_floor[0])
+		# The bounding/flank assignment is evaluated on the floor the
+		# shared LKP belongs to — the engagement floor — not floor 0.
+		var lkp_floor := _first_known_lkp_floor(world, ids)
+		var lkp_map := world.map_on_floor(lkp_floor)
+		tactics.assign_bounding_roles(lkp_map, world.enemy_actors, enemies, squad, shared_lkp, influence, _segs_for_floor(world, segs_by_floor, lkp_floor))
 	var any_suppressing := false
 	for id in ids:
 		var b: EnemyAi = enemies[id]
@@ -124,9 +132,7 @@ func step_world(world: SimWorld) -> void:
 			continue
 		if brain.is_stunned() or brain.state == int(EnemyAi.State.SURRENDER):
 			continue
-		if not segs_by_floor.has(actor.floor_idx):
-			segs_by_floor[actor.floor_idx] = world.map_on_floor(actor.floor_idx).get_wall_segments()
-		_step_enemy_brain(world, actor, brain, any_suppressing, segs_by_floor[actor.floor_idx])
+		_step_enemy_brain(world, actor, brain, any_suppressing, _segs_for_floor(world, segs_by_floor, actor.floor_idx))
 
 
 func _ingest_acoustic_events(world: SimWorld) -> void:
@@ -197,7 +203,11 @@ static func has_nearby_ally(world: SimWorld, actor: SimOperative, radius_cells: 
 	return false
 
 
-func _refresh_influence_danger(world: SimWorld, segs: Array) -> void:
+# M17: the influence-danger refresh is per enemy floor — each cone stamp
+# uses that enemy's floor map and that floor's wall segments, not the
+# ground floor's. (Assumes all floors share grid dimensions: the danger
+# grid is a single shared array, sized by ensure_size.)
+func _refresh_influence_danger(world: SimWorld, segs_by_floor: Dictionary) -> void:
 	for id in enemies.keys():
 		if not blackboard.has_threat(id):
 			continue
@@ -206,13 +216,33 @@ func _refresh_influence_danger(world: SimWorld, segs: Array) -> void:
 		var actor: SimOperative = world.enemy_actors.get(id)
 		if actor == null:
 			continue
+		var segs: Array = _segs_for_floor(world, segs_by_floor, actor.floor_idx)
 		var facing: float = CombatSystem.angle_to(lkp, actor.pos)
 		for op in world.operatives:
 			if op.id == t_id and op.is_alive():
 				if CombatSystem.line_clear(actor.pos, op.pos, segs):
 					facing = op.facing_deg
 				break
-		influence.stamp_cone_danger(world.map, lkp, facing, CombatSystem.ENGAGE_RANGE_CELLS, CombatSystem.ENGAGE_HALF_ANGLE_DEG, 90, segs)
+		influence.stamp_cone_danger(world.map_on_floor(actor.floor_idx), lkp, facing, CombatSystem.ENGAGE_RANGE_CELLS, CombatSystem.ENGAGE_HALF_ANGLE_DEG, 90, segs)
+
+
+# Lazily fetch (and cache for this tick) the wall segments of one floor.
+func _segs_for_floor(world: SimWorld, segs_by_floor: Dictionary, floor_idx: int) -> Array:
+	if not segs_by_floor.has(floor_idx):
+		segs_by_floor[floor_idx] = world.map_on_floor(floor_idx).get_wall_segments()
+	var segs: Array = segs_by_floor[floor_idx]
+	return segs
+
+
+# Floor of the enemy that owns the first known LKP (same scan order as
+# _first_known_lkp, so the floor matches the returned position).
+func _first_known_lkp_floor(world: SimWorld, ids: Array) -> int:
+	for id in ids:
+		if blackboard.has_threat(id):
+			var actor: SimOperative = world.enemy_actors.get(id)
+			if actor != null:
+				return actor.floor_idx
+	return 0
 
 
 func _first_known_lkp(ids: Array) -> Vector2:
@@ -554,10 +584,17 @@ func _step_enemy_queue(world: SimWorld, actor: SimOperative) -> void:
 			actor.queue.advance_cursor()
 
 
+# FIXUP (PR #17 CI, scene smoke): enemy-AI movement/positioning plans
+# through doors (through_doors=true). The AI has no door-interaction
+# (breach/open) ability, so the M18 default-block traps defenders in
+# their spawn rooms (op01: ai_s03/ai_s04 lose 464/480 reachable cells)
+# and the first campaign mission cannot complete (deterministic seed).
+# Player bare moves stay blocked (sim_world._step_move); a real enemy
+# door-breach interaction is follow-up work, not this fix-up.
 func _follow_tactical_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i, danger_weight: int) -> bool:
 	var fmap := world.map_on_floor(actor.floor_idx)
 	if actor.active_path.is_empty():
-		var cells: Array[Vector2i] = influence.find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight)
+		var cells: Array[Vector2i] = influence.find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight, {}, true)
 		if cells.size() <= 1:
 			return true
 		var pts := PackedVector2Array()
@@ -571,7 +608,7 @@ func _follow_tactical_path(world: SimWorld, actor: SimOperative, goal_cell: Vect
 func _follow_grid_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i) -> bool:
 	var fmap := world.map_on_floor(actor.floor_idx)
 	if actor.active_path.is_empty():
-		var cells: Array[Vector2i] = GridPathfinder.find_path(fmap, GridUtil.cell_of(actor.pos), goal_cell)
+		var cells: Array[Vector2i] = GridPathfinder.find_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, true)
 		if cells.size() <= 1:
 			return true
 		var pts := PackedVector2Array()
