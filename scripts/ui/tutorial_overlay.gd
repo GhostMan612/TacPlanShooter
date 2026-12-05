@@ -6,7 +6,6 @@ class_name TutorialOverlay
 extends CanvasLayer
 
 
-signal completed
 signal tutorial_closed
 
 const STEPS: Array[String] = [
@@ -129,7 +128,6 @@ func _finish() -> void:
 	var skip := get_node_or_null("TutorialSkip")
 	if skip != null:
 		skip.visible = false
-	completed.emit()
 	tutorial_closed.emit()
 
 

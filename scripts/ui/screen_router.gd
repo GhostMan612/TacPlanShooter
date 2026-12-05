@@ -6,10 +6,7 @@ class_name ScreenRouter
 extends RefCounted
 
 
-enum Stage { SPLASH, TITLE, LOADING, PREP, IN_MISSION, AAR, CAMPAIGN, SETTINGS, HQ, CREDITS, MAP_EDITOR, TWO_PLAYER, REPLAYS }
-
-
-signal advanced(stage: int)
+enum Stage { SPLASH, TITLE, PREP, IN_MISSION, CAMPAIGN, SETTINGS, HQ, CREDITS, MAP_EDITOR, TWO_PLAYER, REPLAYS }
 
 
 const PARAMS_META := "tacplan_router_params"
@@ -25,14 +22,10 @@ static func scene_for(s: int) -> String:
 			return "res://scenes/splash.tscn"
 		Stage.TITLE:
 			return "res://scenes/title.tscn"
-		Stage.LOADING:
-			return "res://scenes/loading.tscn"
 		Stage.PREP:
 			return "res://scenes/prep.tscn"
 		Stage.IN_MISSION:
 			return "res://scenes/planning.tscn"
-		Stage.AAR:
-			return "res://scenes/aar.tscn"
 		Stage.CAMPAIGN:
 			return "res://scenes/campaign.tscn"
 		Stage.SETTINGS:
@@ -90,13 +83,3 @@ static func clear_param(key: String) -> void:
 	if tree != null and tree.root != null:
 		tree.root.set_meta(PARAMS_META, d)
 
-
-func to_scene(s: int) -> void:
-	stage = s
-	goto_stage(s)
-
-
-func advance() -> void:
-	if stage < int(Stage.AAR):
-		stage += 1
-	advanced.emit(stage)

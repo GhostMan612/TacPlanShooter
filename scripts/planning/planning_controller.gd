@@ -5,7 +5,6 @@
 class_name PlanningController
 extends Node
 
-signal mode_changed(mode: int)
 signal route_committed(op_id: int, waypoints: Array[Vector2i])
 signal cell_tapped(cell: Vector2i)
 signal execution_cell_tapped(cell: Vector2i)
@@ -184,7 +183,6 @@ func _try_begin_routing(idx: int, vp_pos: Vector2) -> void:
 	if loupe != null:
 		var vp_sz := get_viewport().get_visible_rect().size
 		loupe.show_at(vp_pos, world, vp_sz, map, _preview.points, PREVIEW_COLOR)
-	mode_changed.emit(mode)
 	print("[PLAN] routing op %d" % best.op_id)
 
 
@@ -214,7 +212,6 @@ func _exit_routing() -> void:
 	_routing_token = null
 	_raw_route = PackedVector2Array()
 	_kept_route = PackedVector2Array()
-	mode_changed.emit(mode)
 
 
 func commit_tap_cell(op_id: int, start_cell: Vector2i, target_cell: Vector2i) -> Array[Vector2i]:

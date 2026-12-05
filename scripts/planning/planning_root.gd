@@ -328,6 +328,13 @@ func _emit_audio_events(from_idx: int) -> void:
 			if s_floor != _active_floor:
 				_set_active_floor(s_floor)
 		elif ev == &"shot":
+			# PR-J (m47): wire gunfire audio. The sim logs every shot as
+			# gunshot_unsuppressed (combat_system / ai_coordinator), with no
+			# suppressed distinction, so loud=true matches the sim's own
+			# acoustic model. Sound is not floor-gated, unlike the VFX below.
+			var ta := get_node_or_null("/root/TacticalAudio")
+			if ta != null:
+				ta.play_gun(true)
 			var shooter := _find_actor(int(e.get("op", -1)))
 			var target := _find_actor(int(e.get("target", -1)))
 			if vfx != null and shooter != null and target != null and shooter.floor_idx == _active_floor:
@@ -392,6 +399,12 @@ func _update_fog() -> void:
 func _apply_theme() -> void:
 	_tm = ThemeManager.apply_saved()
 	_tm.theme_changed.connect(_on_theme_changed)
+	# PR-J (m43): apply_saved() already emitted theme_changed during
+	# construction, before this connect existed. Re-apply under the live
+	# connection so the handler actually runs; _on_theme_changed null-guards
+	# the not-yet-built layers, so this is a no-op at startup and live
+	# afterwards for any later apply() on this instance.
+	_tm.apply()
 
 
 func _on_theme_changed(pal: Dictionary) -> void:
@@ -782,6 +795,12 @@ func _on_execute_pressed() -> void:
 		lockstep.send_packet({"kind": "plan_sync", "plans": _serialize_ops_plans(my_ops)})
 	_initial_snapshot = MissionSnapshot.capture(world)
 	_pending_go_codes.clear()
+	# PR-J (M7): plan committed — execution starts here for solo, pass-play
+	# (after commit-reveal verify) and LAN plan_sync alike. Drives the
+	# AdaptiveBgm plan-commit -> stealth-ingress transition.
+	var eb := get_node_or_null("/root/EventBus")
+	if eb != null:
+		eb.plan_committed.emit()
 	SimClock.start_execution()
 	_set_phase_controls(true)
 	_set_status("EXECUTING ┬╖ Tap operative card + cell for Tap-In (-1 CP).")
@@ -1569,6 +1588,13 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	var rp_earned := int(grading.get("rp", 0))
 	var zero_cas := alive == world.operatives.size()
 	var letter := MissionGrading.letter_for(complete, zero_cas, halted)
+	# PR-J (M7): mission completed — single mission-end funnel (live via
+	# _maybe_aar incl. PvP branches, plus the replay-verified path). Drives
+	# the AdaptiveBgm mission-end transition (returns to PLANNING; no
+	# victory/defeat tracks exist yet, m44).
+	var eb2 := get_node_or_null("/root/EventBus")
+	if eb2 != null:
+		eb2.mission_completed.emit(StringName(letter))
 	if complete and map_source != "" and map_source != GREYBOX_SOURCE and two_player_config.is_empty():
 		var ps := ProgressionSave.load_from_disk()
 		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_earned
