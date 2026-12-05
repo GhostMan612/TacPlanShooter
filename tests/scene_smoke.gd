@@ -262,7 +262,7 @@ func _mission_prep_flow_smoke() -> void:
 		for e in loadout2:
 			if bool(e.get("leader", false)):
 				leaders += 1
-		_check(loaders == 2, "every represented squad carries exactly one leader flag")
+		_check(leaders == 2, "every represented squad carries exactly one leader flag")
 		get_tree().root.remove_child(prep2)
 		prep2.queue_free()
 		await get_tree().process_frame
