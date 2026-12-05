@@ -92,10 +92,18 @@ func _run_checks() -> void:
 		_check(ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX"), "UI and SFX pools created")
 		if ta._sfx_pool.has(&"UI"):
 			var ui_pool: Array = ta._sfx_pool[&"UI"]
-			_check(ui_pool.size() > 0 and ui_pool[0].bus == "UI" and ui_pool[0].stream is AudioStreamRandomizer, "blip on UI bus via Randomizer")
+			var ui_ok := false
+			for p in ui_pool:
+				if p.bus == "UI" and p.stream is AudioStreamRandomizer:
+					ui_ok = true
+			_check(ui_pool.size() == 3 and ui_ok, "blip on UI bus via Randomizer")
 		if ta._sfx_pool.has(&"SFX"):
 			var sfx_pool: Array = ta._sfx_pool[&"SFX"]
-			_check(sfx_pool.size() > 0 and sfx_pool[0].bus == "SFX" and sfx_pool[0].stream is AudioStreamRandomizer, "gun on SFX bus via Randomizer")
+			var sfx_ok := false
+			for p in sfx_pool:
+				if p.bus == "SFX" and p.stream is AudioStreamRandomizer:
+					sfx_ok = true
+			_check(sfx_pool.size() == 3 and sfx_ok, "gun on SFX bus via Randomizer")
 		ta.free()
 	var ok := _ok
 	print("[HARNESS] ui_audio_smoke %s" % ("PASS" if ok else "FAIL"))
