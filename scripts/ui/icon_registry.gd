@@ -6,18 +6,16 @@ class_name IconRegistry
 extends RefCounted
 
 
+# PR-I: the registry lists exactly the icons that ship and are used.
+# The other 33 top-level SVGs (roe/role/action/equipment/objective/item)
+# had no prod call site — IconRegistry was test-only — so they were
+# deleted with the assets/icons/svg/ set. Wiring the rest would need new
+# UI surfaces (prep roster, objectives, armory); restore from git history
+# if a future PR wires one. The 7 names below are the live set: 3 stances
+# on SquadHud operative buttons, 4 go-codes on RadialMenu.
 const ICONS: Array[StringName] = [
 	&"stance_blitz", &"stance_normal", &"stance_cautious",
-	&"roe_engage", &"roe_advance", &"roe_escort",
 	&"code_alpha", &"code_bravo", &"code_charlie", &"code_delta",
-	&"action_flashbang", &"action_frag", &"action_tear_gas", &"action_breach",
-	&"action_lockpick", &"action_fof",
-	&"role_squad_leader", &"role_pointman", &"role_breacher", &"role_shield",
-	&"role_tech_drone_operator", &"role_marksman_overwatch", &"role_medic_rescue",
-	&"equipment_mag_p", &"equipment_mag_s", &"equipment_frag", &"equipment_flashbang",
-	&"equipment_heartbeat", &"equipment_lockpick", &"equipment_electronics", &"equipment_demolitions",
-	&"item_drone_ground", &"item_drone_uav", &"item_vehicle_van", &"item_vehicle_apc",
-	&"objective_hostage", &"objective_bomb", &"objective_intel", &"objective_hvt", &"objective_extract",
 ]
 
 
@@ -35,12 +33,9 @@ static func count() -> int:
 static func icon(name: StringName) -> Texture2D:
 	if not is_icon(name):
 		return null
-	# m45: the third fallback (the vendored pack's icons/ directory) was
-	# removed: that directory does not exist, and all 40 ICONS resolve at
-	# the first path, so the fallback could never succeed.
+	# PR-I: single path. The svg/ fallback (m45) was removed with the
+	# assets/icons/svg/ directory it pointed at; all 7 ICONS resolve here.
 	var p := "res://assets/icons/" + str(name) + ".svg"
-	if not ResourceLoader.exists(p):
-		p = "res://assets/icons/svg/" + str(name) + ".svg"
 	if not ResourceLoader.exists(p):
 		return null
 	return ResourceLoader.load(p, "Texture2D") as Texture2D
