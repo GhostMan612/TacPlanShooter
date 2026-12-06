@@ -28,10 +28,15 @@ function MakeWav([string]$path, [int]$rate, [int]$ms, [scriptblock]$gen) {
 }
 
 New-Item -Path $OutDir -ItemType Directory -ErrorAction SilentlyContinue | Out-Null
-for ($i = 1; $i -le 8; $i++) {
+# PF-J: the squelch/blip loops used to run 1..8 / 1..4, but every
+# variant was byte-identical (the -gen block reads MakeWav's sample
+# counter, not this $i, so the per-variant pitch never varied) and the
+# _02.. variants are deduped to the _01 canonicals. Generate only _01
+# so re-running this script cannot resurrect the deleted duplicates.
+for ($i = 1; $i -le 1; $i++) {
 	MakeWav -path "$OutDir\sfx_ui_squelch_$([string]$i.ToString('00')).wav" -rate 22050 -ms 500 -gen { param($j) $s = $j / 12000.0; [int](1800 * [math]::Sin($s * 2 * 3.14159 * (400 + $i * 35)) * (1 - $s / 1.2)) }
 }
-for ($i = 1; $i -le 4; $i++) {
+for ($i = 1; $i -le 1; $i++) {
 	MakeWav -path "$OutDir\sfx_ui_blip_$([string]$i.ToString('00')).wav" -rate 22050 -ms 80 -gen { param($j) $s = $j / 22050.0; [int](2200 * [math]::Sin($s * 2 * 3.14159 * (880 + $i * 110)) * (1 - $s / 0.09)) }
 }
 MakeWav -path "$OutDir\sfx_ui_squelch_strong.wav" -rate 22050 -ms 700 -gen { param($j) $s = $j / 9000.0; [int](2600 * [math]::Sin($s * 2 * 3.14159 * 380) * (1 - $s / 2.0)) }
