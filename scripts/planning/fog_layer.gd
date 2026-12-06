@@ -25,7 +25,8 @@ func setup(m: GreyboxMap) -> void:
 	live_vp = _make_viewport(extent)
 	memory_vp = _make_viewport(extent)
 	memory_vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
-	RenderingServer.frame_post_draw.connect(_retire_memory_shapes)
+	if not RenderingServer.frame_post_draw.is_connected(_retire_memory_shapes):
+		RenderingServer.frame_post_draw.connect(_retire_memory_shapes)
 
 	_material = ShaderMaterial.new()
 	_material.shader = load("res://scripts/planning/fog_mask.gdshader")
