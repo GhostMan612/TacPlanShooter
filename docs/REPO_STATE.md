@@ -37,7 +37,7 @@ Four PRs merged onto main in this wave:
 | 25 | docs(handbooks): Godot 4 Profiling / Mobile Frame Budgets 10-Pack Masterbook (v1.1 Patched) | `a4fc67aa6fc478e820d52e42fba0a1d95fc58305` | Merge-commit CI green: Headless run 47676361185 + MP Lobby run 47676361194, both success |
 | 26 | docs(knowledge-base): closeout decisions + repo state snapshot (2026-12-06) | `81fe6f9e4e730858d5c046d59173e46930a7479b` | PR-head CI green: Headless 47676667873 + MP Lobby 47676667921/47676662923; merge-commit CI green: Headless 47677867060 + MP Lobby 47677867053 |
 | 27 | feat(perf): extend perf_stress_harness into the Pack 9 soak gate (PF-B) | `3bf0af7f08646aa280c97d27ba529c2ebc828853` | Rebased-head CI green: Headless 47678230323 + MP Lobby 47678230321/47678224315; merge-commit CI green: Headless 47681002392 + MP Lobby 47681002438 |
-| 30 | feat(perf): corrected PSO warmup in the live 3D scene (PF-F) | `e39bbb905be5feaf17b45cddd3da0706dbc03420` | Rebased-head CI green: Headless 47681144201 + MP Lobby 47681144206/47681139579; merge-commit CI pending at snapshot time |
+| 30 | feat(perf): corrected PSO warmup in the live 3D scene (PF-F) | `e39bbb905be5feaf17b45cddd3da0706dbc03420` | Rebased-head CI green: Headless 47681144201 + MP Lobby 47681144206/47681139579; merge-commit CI green: Headless 47682351594 + MP Lobby 47682351600 |
 
 - **Findings closed by this wave (exact):** PF-B closes **P-M3, P-m8, P-m10**
   plus the **P-M1 gate half**; PF-F closes **P-M7**. Nothing else is claimed
