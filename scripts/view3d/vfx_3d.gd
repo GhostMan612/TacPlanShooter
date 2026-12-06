@@ -127,6 +127,25 @@ func _ready() -> void:
 		_callout_life.append(0.0)
 
 
+# PF-F: one pooled instance of each VFX mesh/material for the PSO warmup.
+# The warmup shows these for 2 frames and restores them; the pools own
+# the nodes, nothing is duplicated. Two rubble instances cover both
+# rubble colours; all four glow quads are included (one per glow texture).
+func warmup_nodes() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if not _tracers.is_empty():
+		out.append(_tracers[0])
+	if not _rings.is_empty():
+		out.append(_rings[0])
+	if not _rubble.is_empty():
+		out.append(_rubble[0])
+	if _rubble.size() > 1:
+		out.append(_rubble[1])
+	for g in _glows:
+		out.append(g)
+	return out
+
+
 func muzzle(pos: Vector3, col: Color = Color(1.0, 0.72, 0.25)) -> void:
 	_spawn_light(pos, col, 6.0)
 	spawn_glow(pos, 0, 0.5)

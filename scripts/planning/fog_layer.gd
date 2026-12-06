@@ -38,6 +38,12 @@ func setup(m: GreyboxMap) -> void:
 	add_child(comp)
 
 
+# PF-F: exposes the FogLayer-owned fog_mask ShaderMaterial to the warmup
+# without letting the warmup script reach into privates.
+func warmup_material() -> ShaderMaterial:
+	return _material
+
+
 func apply_palette(pal: Dictionary) -> void:
 	var background: Color = pal.get("bg", Color(0.1, 0.11, 0.14))
 	_material.set_shader_parameter("unseen_color", Color(background, 0.85))

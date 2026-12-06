@@ -213,6 +213,17 @@ func _ready() -> void:
 		_status_label.visible = false
 	if view3d != null and not view3d.is_active() and DisplayServer.get_name() != "headless":
 		_toggle_view3d()
+	# PF-F (P-M7; D8 + D11): corrected PSO warmup in the live 3D scene.
+	# Runs after view3d.setup() and after the 3D view is force-activated
+	# above, so TacticalCamera3D is current and the warmup meshes sit
+	# inside its frustum (tiny, below the floor plates — see
+	# shader_warmup.gd). Skipped headless (no GL context) and when the
+	# 3D view is not active.
+	if view3d != null:
+		var warmup := ShaderWarmup.new()
+		warmup.name = "ShaderWarmup"
+		add_child(warmup)
+		await warmup.run(view3d, fog)
 	_apply_turn_controllability()
 	_set_phase_controls(false)
 	var incoming_replay: Variant = ScreenRouter.get_param("replay_manifest", null)
