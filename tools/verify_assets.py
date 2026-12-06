@@ -4,6 +4,9 @@
 # The Future Dictates the Past and the Past is Always Present.
 # ============================================================
 import argparse
+import hashlib
+import json
+import os
 import re
 import struct
 import subprocess
@@ -49,6 +52,25 @@ CONSTRUCTED_PATH_DIRS = (
     "res://assets/audio/",
     "res://assets/icons/",
 )
+# PF-I (P-m5): asset-budget linter. Hard-fail assertions — the gate fails
+# the job (both CI invocations are bare `python3 tools/verify_assets.py
+# --game`, no `|| true`). These checks FAIL on the pre-PF-C / pre-PF-J tree
+# by design: 3D textures are still Lossless (PF-C flips them to VRAM
+# Compressed) and the P-m6 tilesets are still duplicated (PF-J dedupes
+# them). Do NOT weaken the thresholds to pass the current tree — this PR
+# merges after PF-C + PF-J, and the acceptance fixture (flip one texture
+# back to compress/mode=0) proves the gate bites.
+MAX_TEXTURE_SIDE_PX = 2048
+VRAM_COMPRESS_MODE = 2  # Godot compress/mode: 0 Lossless, 1 Lossy, 2 VRAM
+MAX_AUDIO_TOTAL_BYTES = 10 * 1024 * 1024
+MAX_SINGLE_WAV_BYTES = 5 * 1024 * 1024
+MAX_MESH_TRIS = 5000  # book's per-prop budget, 2k-5k tris
+# Roots whose files ship (export_filter=all_resources, minus
+# tests/tools/blueprints/docs). Budget scans cover these roots.
+BUDGET_SCAN_ROOTS = ("assets", "themes", "addons")
+TEXTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".svg"}
+MESH_SUFFIXES = {".obj", ".gltf", ".glb", ".fbx", ".dae"}
+AUDIO_SUFFIXES = {".wav", ".ogg", ".mp3"}
 # m36: file types scanned for res:// references. Docs (.md) and scripts
 # (.py/.ps1) are deliberately excluded: a mention in a blueprint is not a
 # reference by the game.
@@ -137,6 +159,189 @@ def _is_dynamic_prefix(root: Path, rel_path: str) -> int:
                and child.name.startswith(stem.name))
 
 
+def _png_dims(path: Path):
+    """(width, height) from a PNG IHDR, or None if unreadable."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
+def _jpg_dims(path: Path):
+    """(width, height) from a JPEG SOF0/1/2 marker, or None if unreadable."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 4 or data[0:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 9 <= len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):
+            height, width = struct.unpack(">HH", data[i + 5:i + 9])
+            return (width, height)
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        length = struct.unpack(">H", data[i + 2:i + 4])[0]
+        i += 2 + length
+    return None
+
+
+def _svg_dims(path: Path):
+    """(width, height) from an SVG width/height or viewBox, or None."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    head = text[:2048]
+    w = re.search(r'width="([\d.]+)(?:px)?"', head)
+    h = re.search(r'height="([\d.]+)(?:px)?"', head)
+    if w and h:
+        return (float(w.group(1)), float(h.group(1)))
+    vb = re.search(r'viewBox="([\d.\s-]+)"', head)
+    if vb:
+        parts = vb.group(1).split()
+        if len(parts) == 4:
+            return (float(parts[2]), float(parts[3]))
+    return None
+
+
+def _texture_dims(path: Path):
+    """(width, height) of a texture file, or None if it cannot be read."""
+    suffix = path.suffix.lower()
+    if suffix == ".png":
+        return _png_dims(path)
+    if suffix in (".jpg", ".jpeg"):
+        return _jpg_dims(path)
+    if suffix == ".svg":
+        return _svg_dims(path)
+    return None
+
+
+def _import_params(path: Path) -> dict:
+    """key -> value pairs from a Godot .import file (all sections)."""
+    params = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return params
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("[") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        params[key.strip()] = value.strip().strip('"')
+    return params
+
+
+def _collect_3d_textures(root: Path) -> set:
+    """Repo-relative posix paths of raster textures used by a 3D material.
+
+    File-level heuristic, deliberate: a texture named in a file that
+    declares or uses StandardMaterial3D is treated as 3D-used. That
+    matches the repo today — world_view_3d.gd loads the floor textures and
+    names the unit/glow sprite paths, vfx_3d.gd loads the glow sprites,
+    and the two HD .tres StandardMaterial3D files reference their sprites
+    by relative ExtResource paths (resolved here). A 2D-only texture named
+    in such a file would be a false positive — none exists today; if one
+    appears, narrow the scan instead of weakening the check. SVGs are
+    excluded (vector imports have no compress/mode) and missing files are
+    the --game reference check's job, not this one's.
+    """
+    res_pat = re.compile(r"res://[A-Za-z0-9_./-]+\.(?:png|jpg|jpeg|svg)")
+    ext_block = re.compile(r"\[ext_resource[^\]]*\]")
+    refs = set()
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in {".gd", ".tscn", ".tres"}:
+            continue
+        if ".git" in path.parts or ".godot" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if "StandardMaterial3D" not in text:
+            continue
+        for match in res_pat.findall(text):
+            refs.add(match.replace("res://", ""))
+        for block in ext_block.findall(text):
+            if 'type="Texture2D"' not in block:
+                continue
+            pm = re.search(r'path="([^"]+)"', block)
+            if not pm:
+                continue
+            target = pm.group(1)
+            if target.startswith("res://"):
+                refs.add(target.replace("res://", ""))
+                continue
+            cand = Path(os.path.normpath(path.parent / target))
+            try:
+                refs.add(cand.relative_to(root).as_posix())
+            except ValueError:
+                continue
+    out = set()
+    for rel in refs:
+        if Path(rel).suffix.lower() == ".svg":
+            continue
+        if (root / rel).is_file():
+            out.add(rel)
+    return out
+
+
+def _obj_tri_count(path: Path):
+    """Triangle count of a Wavefront .obj (faces triangulated as n-2)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    tris = 0
+    for line in text.splitlines():
+        if not line.startswith("f "):
+            continue
+        verts = line.split()[1:]
+        if len(verts) >= 3:
+            tris += len(verts) - 2
+    return tris
+
+
+def _gltf_tri_count(path: Path):
+    """Triangle count of a .gltf (JSON) or .glb (JSON chunk) file."""
+    try:
+        if path.suffix.lower() == ".glb":
+            data = path.read_bytes()
+            if len(data) < 20 or data[0:4] != b"glTF":
+                return None
+            json_len = struct.unpack("<I", data[12:16])[0]
+            payload = json.loads(data[20:20 + json_len])
+        else:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, struct.error):
+        return None
+    accessors = payload.get("accessors", [])
+    tris = 0
+    for mesh in payload.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            if prim.get("mode", 4) != 4:  # 4 = TRIANGLES; skip lines/points
+                continue
+            try:
+                if "indices" in prim:
+                    count = accessors[prim["indices"]]["count"]
+                else:
+                    count = accessors[prim["attributes"]["POSITION"]]["count"]
+            except (IndexError, KeyError, TypeError):
+                return None
+            tris += count // 3
+    return tris
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
@@ -190,6 +395,111 @@ def main() -> int:
                     failures += 1
             except Exception as exc:
                 print(f"BAD IMAGE {path.relative_to(root)} {exc}")
+                failures += 1
+    # PF-I (P-m5): asset budgets. Hard failures — see the constants at the
+    # top of this file. These run on every invocation, not just --game:
+    # they are about shipped assets, not game references.
+    # (a) No texture over 2048 px on a side.
+    n_textures = 0
+    for base in [root / p for p in BUDGET_SCAN_ROOTS if (root / p).exists()]:
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in TEXTURE_SUFFIXES:
+                continue
+            n_textures += 1
+            dims = _texture_dims(path)
+            if dims is None:
+                print(f"DIMS UNKNOWN {path.relative_to(root)}")
+                warnings += 1
+                continue
+            if max(dims) > MAX_TEXTURE_SIDE_PX:
+                print(f"TEXTURE TOO LARGE {path.relative_to(root)} "
+                      f"{dims[0]:g}x{dims[1]:g} (max side {MAX_TEXTURE_SIDE_PX})")
+                failures += 1
+    # (b) Any texture referenced from a 3D material / StandardMaterial3D
+    # must be VRAM Compressed with mipmaps. A referenced texture with no
+    # .import at all is a WARNING, not a failure (m48: the 30 vendored HD
+    # PNGs ship with no committed .import and are report-only until real
+    # editor-generated .import files land — but the day one lands, this
+    # check reads it).
+    three_d = _collect_3d_textures(root)
+    n_vram_unverified = 0
+    for rel in sorted(three_d):
+        imp = root / (rel + ".import")
+        if not imp.exists():
+            print(f"VRAM MODE UNVERIFIED {rel} (no .import; first-import defaults apply)")
+            warnings += 1
+            n_vram_unverified += 1
+            continue
+        params = _import_params(imp)
+        mode = params.get("compress/mode")
+        if mode != str(VRAM_COMPRESS_MODE):
+            print(f"VRAM MODE {rel} compress/mode={mode} (want {VRAM_COMPRESS_MODE})")
+            failures += 1
+        gen = params.get("mipmaps/generate")
+        if gen != "true":
+            print(f"VRAM MIPMAPS {rel} mipmaps/generate={gen} (want true)")
+            failures += 1
+    # (c) No duplicate blob: the same content under two paths (catches the
+    # P-m6 duplicated tilesets). Compares file bytes, not names.
+    seen_hashes = {}
+    for base in [root / p for p in BUDGET_SCAN_ROOTS if (root / p).exists()]:
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in ASSET_SUFFIXES:
+                continue
+            try:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                continue
+            seen_hashes.setdefault(digest, []).append(path.relative_to(root).as_posix())
+    dup_groups = 0
+    for digest in sorted(seen_hashes, key=lambda d: min(seen_hashes[d])):
+        paths = seen_hashes[digest]
+        if len(paths) > 1:
+            print(f"DUPLICATE BLOB {digest[:12]} {' '.join(paths)}")
+            failures += 1
+            dup_groups += 1
+    # (d) Shipped audio budget: total <= 10 MB, no single WAV > 5 MB.
+    audio_total = 0
+    for base in [root / p for p in BUDGET_SCAN_ROOTS if (root / p).exists()]:
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in AUDIO_SUFFIXES:
+                continue
+            size = path.stat().st_size
+            audio_total += size
+            if path.suffix.lower() == ".wav" and size > MAX_SINGLE_WAV_BYTES:
+                print(f"WAV TOO LARGE {path.relative_to(root)} {size} bytes "
+                      f"(max {MAX_SINGLE_WAV_BYTES})")
+                failures += 1
+    if audio_total > MAX_AUDIO_TOTAL_BYTES:
+        print(f"AUDIO TOTAL TOO LARGE {audio_total} bytes (max {MAX_AUDIO_TOTAL_BYTES})")
+        failures += 1
+    # (e) Mesh tri-count guard. Vacuous today (zero mesh files in the repo)
+    # and meant to stay that way until the first import: it blocks the
+    # first bad mesh instead of discovering it after the fact. .fbx/.dae
+    # cannot be tri-counted with the stdlib, so they warn for a hand check.
+    mesh_count = 0
+    mesh_max_tris = 0
+    for base in [root / p for p in BUDGET_SCAN_ROOTS if (root / p).exists()]:
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in MESH_SUFFIXES:
+                continue
+            mesh_count += 1
+            rel = path.relative_to(root)
+            if path.suffix.lower() == ".obj":
+                tris = _obj_tri_count(path)
+            elif path.suffix.lower() in (".gltf", ".glb"):
+                tris = _gltf_tri_count(path)
+            else:
+                print(f"MESH TRI COUNT UNVERIFIED {rel} (format not parsed; check by hand)")
+                warnings += 1
+                continue
+            if tris is None:
+                print(f"MESH UNREADABLE {rel}")
+                failures += 1
+                continue
+            mesh_max_tris = max(mesh_max_tris, tris)
+            if tris > MAX_MESH_TRIS:
+                print(f"MESH TOO MANY TRIS {rel} {tris} tris (max {MAX_MESH_TRIS})")
                 failures += 1
     if args.game:
         # M8: non-capturing group. With a capturing group, findall() returned
@@ -254,6 +564,10 @@ def main() -> int:
     if not (root / "PROVENANCE.md").exists() and not (root / "THIRD_PARTY_LICENSES.md").exists():
         print("MISSING PROVENANCE.md")
         failures += 1
+    print(f"BUDGETS textures={n_textures} vram_3d_checked={len(three_d)} "
+          f"vram_unverified={n_vram_unverified} dup_groups={dup_groups} "
+          f"audio_mb={audio_total / 1048576:.2f} meshes={mesh_count} "
+          f"mesh_max_tris={mesh_max_tris}")
     print(f"VERIFY_ASSETS {'PASS' if failures == 0 else 'FAIL'} failures={failures} warnings={warnings}")
     return 1 if failures else 0
 
