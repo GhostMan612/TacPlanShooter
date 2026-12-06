@@ -203,8 +203,10 @@ func _run() -> void:
 ```
 
 Also append two steps to `.github/workflows/headless-ci.yml`:
-1. `Perf stress harness`: `timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/perf_stress_harness.gd 2>&1 | tee perf.log || true` + `bash tools/ci_gate.sh perf.log "[PERF] RESULT PASS"`
+1. `Perf stress harness`: `timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/perf_stress_harness.gd 2>&1 | tee perf.log || true` + `bash tools/ci_gate.sh perf.log "[PERF] RESULT PASS"`
 2. `Android ELF audit self-test`: `python3 tools/audit_android_artifact.py --self-test`
+
+> **PF-B soak gate (2026-12-06) — what the perf step now checks.** The live workflow timeout is `180`, not `120` (the line above was stale). `tests/perf_stress_harness.gd` keeps the 600-tick sim pass × 2 over `op09_signal_tower` at the same 8,000 µs median budget, and adds Pack 9 soak assertions, all gated by the existing `tools/ci_gate.sh` (`\bFAIL\b` scan + required `"[PERF] RESULT PASS"` marker; no workflow or gate-script change): `op09_orphans_zero` (orphans after pass (b) == 0 and delta across passes == 0), `op09_static_plateau` (`MEMORY_STATIC` growth pass (b) − pass (a) ≤ 1 MiB), `op09_static_cap` (absolute `MEMORY_STATIC` < 220 MB), `op09_600tick_latency_b` (median of pass (b) ≤ 8,000 µs), and a 60-frame pump phase that instantiates the op09 3D greybox view (`WorldView3D`, same pattern as `tests/view3d_combat_harness.gd`), pumps 60 frames sampling `TIME_PROCESS`, orphans, and `MEMORY_STATIC`, unloads (`queue_free()` + 5 frames), and asserts orphans-after-unload == orphans-before-load. `RENDER_TOTAL_DRAW_CALLS_IN_FRAME` is sampled in the pump phase and printed only — never asserted headless (the dummy renderer reads 0; the < 150 ceiling is asserted on device in Pack 8 device QA). No GPU numbers: no `viewport_set_measure_render_time` call, no GPU-ms assertion. Soak shape: **600-tick sim × 2 + 60-frame pump**.
 
 ---
 
