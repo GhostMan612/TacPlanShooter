@@ -2,7 +2,7 @@
 
 ## Godot 4 Profiling, Mobile Frame Budgets & Asset Optimization — Complete 10-Pack Masterbook
 
-- **File:** `godot4_profiling_mobile_frame_budgets_complete_masterbook.pdf` (1,229,447 bytes, 12 pages)
+- **File:** `godot4_profiling_mobile_frame_budgets_complete_masterbook_v1_1.pdf` (1,230,145 bytes, 12 pages)
 - **Set:** #58 (Wave 4, set 1 of 5). Closes matrix gap #3 (Godot-side profiling).
 - **Source:** Sovereign Engineering Masterbook Series. Real Title/Subject metadata, no date/version metadata.
 - **Packs:** 1 Frame Budgets & Monitors · 2 Batching & Renderers · 3 VRAM & Vault Budgets · 4 GDScript Hot-Loop Opt · 5 Shader PSO & Lighting · 6 Async Load & Pooling · 7 Physics & Interpolation · 8 ADB, Perfetto & Thermal · 9 Headless & Vault CI · 10 Gallery, Decoder & Index (22-row decoder, 4 agent prompts, 8 golden rules)
@@ -46,3 +46,19 @@ Half the book is already built here; the missing half is all concrete and CI-adj
 - **D8** PSO warmup: build the corrected version (in-frustum, behind the loading overlay), scoped to the 3D greybox materials + particles.
 - **D9** Vault `.import` `vram_texture: false`: keep for UI themes, add a per-category flag so HD-2D packs get VRAM compression.
 - **D10** Version-floor record: pin profiling advice to TacPlanShooter's 4.7.2; the vault's 4.0 contract does not inherit ubershader/Jolt/QOA-default advice without a contract bump.
+
+### v1.1 (6 Dec 2026) — Patched
+
+- **File:** `godot4_profiling_mobile_frame_budgets_complete_masterbook_v1_1.pdf` (1,230,145 bytes, 12 pages)
+- **Change sites:** exactly 3, all in Packs 5 and 9; everything else byte-identical (decoder, prompts, golden rules, Packs 1–4, 6–8, 10 unchanged). Delta track, not a full re-audit.
+- **C1 FIXED** — Pack 5 §2 ubershader row now reads "Ubershaders (Godot 4.4+, Vulkan/Mobile Only)" with "inert on gl_compatibility" stated in-book; the "second launch 100% hitch-free" absolute claim is gone.
+- **C2 FIXED** — Pack 5 §1 warmup step 1 now places tiny warmup meshes INSIDE the active camera frustum (behind UI overlay). Residual caveat **N1**: the snippet *code* is unchanged — still `mi.position = Vector3(0, 0, -2)` + `add_child(mi)` with no camera creation/verification — so a builder copying it verbatim onto a 2D loading screen still warms nothing. Carried as a build requirement under D11, not a new book error.
+- **C3 FIXED** — Pack 9 §1 soak command is now `--quit-after 300`, safe to paste.
+- **C4 STILL WRONG** — Pack 7 untouched; "Godot 4.4+ ships built-in Jolt" still printed with no opt-in / no 4.6-default note. Keep attaching the Jolt opt-in correction to every Pack 7 citation; D5 (explicitly decline Jolt for TacPlanShooter) stands.
+- **C9** VRAM arithmetic still correct (Pack 3 identical). **N2** — v1.1 dropped the Subject metadata v1.0 carried (Title + Author only now).
+
+### New decisions (Glenn's call)
+
+- **D11** Adopt the v1.1 warmup step-1 wording for the D8 build, keeping the camera-guarantee requirement from N1 (warm up under the 3D scene's camera or a warmup SubViewport; assert a PSO compile happened).
+- **D12** C4 still wrong: keep attaching the Jolt opt-in correction to every Pack 7 citation. D5 stands unchanged.
+- **D13** Delta track, not a full re-audit — verify C1/C2/C3 closed, carry C4/N1/N2 forward.
