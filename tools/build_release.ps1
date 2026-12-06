@@ -12,6 +12,7 @@ foreach ($test in @("parse_all", "scene_smoke", "determinism_harness", "campaign
     & "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe" --headless --path . $script > "builds/$test.log" 2>&1
 }
 New-Item -ItemType Directory -Path builds -Force | Out-Null
+New-Item -ItemType Directory -Path dist -Force | Out-Null
 
 function SigningVars {
     foreach ($name in @("TPS_KEYSTORE_PATH","TPS_KEYSTORE_USER","TPS_KEYSTORE_PASS","TPS_KEY_PASS")) {
@@ -31,4 +32,5 @@ if ($Target -in @("android-aab","android-apk","all")) {
     if ($Target -in @("android-aab","all")) { Build "Android" "builds\TacPlan-1.0.0-release.aab" }
     if ($Target -in @("android-apk","all")) { Build "Android" "builds\TacPlan-1.0.0-release.apk" }
 }
-if ($Target -in @("windows","all")) { Build "Windows Desktop" "builds\TacPlan-1.0.0-release.exe" }
+# Windows Desktop preset embeds the .pck (binary_format/embed_pck=true): the .exe is the whole artifact.
+if ($Target -in @("windows","all")) { Build "Windows Desktop" "dist\TacPlanShooter.exe" }
