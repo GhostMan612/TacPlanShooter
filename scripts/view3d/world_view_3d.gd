@@ -33,6 +33,20 @@ var _wall_material: ShaderMaterial = null
 var _actor_textures: Array[Texture2D] = []
 var _dir_textures: Dictionary = {}
 var _lamps: Array[OmniLight3D] = []
+# PF-D: shared materials/meshes, created once in setup(). Previously every
+# actor/prop/door allocated its own StandardMaterial3D (and often its own
+# mesh) per build — 2 decal materials + 2 meshes per actor (up to ~50
+# actors), one material per prop (~400 per op09 build), one BoxMesh +
+# material per door per rebuild. All of these are now shared and bounded.
+var _prop_material: StandardMaterial3D = null
+var _ao_material: StandardMaterial3D = null
+var _door_mesh: BoxMesh = null
+var _door_materials: Dictionary = {}
+var _shadow_material: StandardMaterial3D = null
+var _shadow_mesh: PlaneMesh = null
+var _ring_mesh: TorusMesh = null
+var _ring_friendly_material: StandardMaterial3D = null
+var _ring_hostile_material: StandardMaterial3D = null
 
 
 func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
@@ -111,6 +125,33 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	var floor_normal := ResourceLoader.load("res://assets/textures/spacegrunts_25d_tileset_n.png", "Texture2D") as Texture2D
 	if floor_normal != null:
 		_floor_material.normal_texture = floor_normal
+	# PF-D: shared greybox materials — one instance each, reused by every
+	# floor/door/actor until the view is freed. Values are byte-identical
+	# to the per-instance materials they replace (see _build_props,
+	# _build_ao, _build_doors, _add_ground_decals).
+	_prop_material = StandardMaterial3D.new()
+	_prop_material.albedo_color = Color(0.28, 0.33, 0.40)
+	_prop_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_ao_material = StandardMaterial3D.new()
+	_ao_material.albedo_color = Color(0.02, 0.04, 0.07, 0.42)
+	_ao_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_door_mesh = BoxMesh.new()
+	_door_materials = _build_door_materials()
+	_shadow_material = StandardMaterial3D.new()
+	_shadow_material.albedo_color = Color(0.0, 0.0, 0.0, 0.45)
+	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shadow_mesh = PlaneMesh.new()
+	_shadow_mesh.size = Vector2(1.1, 0.7)
+	_ring_mesh = TorusMesh.new()
+	_ring_mesh.inner_radius = 0.48
+	_ring_mesh.outer_radius = 0.54
+	_ring_friendly_material = StandardMaterial3D.new()
+	_ring_friendly_material.albedo_color = Color(0.25, 0.9, 0.55, 0.85)
+	_ring_friendly_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring_hostile_material = StandardMaterial3D.new()
+	_ring_hostile_material.albedo_color = Color(1.0, 0.35, 0.25, 0.85)
+	_ring_hostile_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var shader_path := "res://scripts/view3d/wall_cutaway.gdshader"
 	if ResourceLoader.exists(shader_path):
 		_wall_material = ShaderMaterial.new()
@@ -158,10 +199,12 @@ func set_fog(f: FogLayer) -> void:
 
 # PF-F: the warmup surface for ShaderWarmup. Returns every live material
 # the 3D view draws on its first frames (floor, cutaway walls, fog
-# overlay, one representative prop / AO / door material each),
-# deduplicated by identity. Prop / AO / door materials are created per
-# build inside _build_props() / _build_ao() / _build_doors(), so they are
-# collected from the live _floor_root children rather than stored.
+# overlay, the shared prop / AO / door materials), deduplicated by
+# identity. PF-D: prop / AO / door materials are shared members created
+# once in setup(), so they are listed directly instead of being collected
+# from the live _floor_root children. All three door materials are listed
+# even if no door of that state exists on the current map — any state can
+# appear after a door-signature rebuild.
 func warmup_materials() -> Array[Material]:
 	var out: Array[Material] = []
 	if _floor_material != null and not out.has(_floor_material):
@@ -170,15 +213,48 @@ func warmup_materials() -> Array[Material]:
 		out.append(_wall_material)
 	if fog_overlay != null and fog_overlay.material != null and not out.has(fog_overlay.material):
 		out.append(fog_overlay.material)
-	if _floor_root != null:
-		for child in _floor_root.get_children():
-			var gi := child as GeometryInstance3D
-			if gi == null:
-				continue
-			var mm := gi.material_override
-			if mm != null and not out.has(mm):
-				out.append(mm)
+	if _prop_material != null and not out.has(_prop_material):
+		out.append(_prop_material)
+	if _ao_material != null and not out.has(_ao_material):
+		out.append(_ao_material)
+	for key in _door_materials.keys():
+		var dm: Material = _door_materials[key]
+		if dm != null and not out.has(dm):
+			out.append(dm)
 	return out
+
+
+# PF-D: the three door materials, by state. DoorSystem has five states
+# (OPEN, CLOSED_UNLOCKED, LOCKED, BARRICADED, BREACHED_DESTROYED) but the
+# old per-door code rendered only three looks: OPEN grey-blue, destroyed
+# dark + orange emission, and everything else red — preserved exactly.
+static func _build_door_materials() -> Dictionary:
+	var out := {}
+	var open_mat := StandardMaterial3D.new()
+	open_mat.albedo_color = Color(0.24, 0.30, 0.38)
+	open_mat.emission_enabled = true
+	open_mat.emission = open_mat.albedo_color * 0.3
+	out[&"OPEN"] = open_mat
+	var closed_mat := StandardMaterial3D.new()
+	closed_mat.albedo_color = Color(0.55, 0.20, 0.12)
+	closed_mat.emission_enabled = true
+	closed_mat.emission = closed_mat.albedo_color * 0.3
+	out[&"CLOSED"] = closed_mat
+	var destroyed_mat := StandardMaterial3D.new()
+	destroyed_mat.albedo_color = Color(0.16, 0.18, 0.21)
+	destroyed_mat.emission_enabled = true
+	destroyed_mat.emission = Color(0.95, 0.45, 0.10)
+	destroyed_mat.emission_energy_multiplier = 0.6
+	out[&"BREACHED_DESTROYED"] = destroyed_mat
+	return out
+
+
+func _door_material_for(state: StringName) -> StandardMaterial3D:
+	if state == &"OPEN":
+		return _door_materials[&"OPEN"]
+	if state == &"BREACHED_DESTROYED":
+		return _door_materials[&"BREACHED_DESTROYED"]
+	return _door_materials[&"CLOSED"]
 
 
 func update_routes(src: Dictionary) -> void:
@@ -198,14 +274,13 @@ func _on_breach_3d(p: Vector2) -> void:
 		decals.stamp_breach(wp)
 	if camera != null:
 		camera.shake(0.45)
-	if is_inside_tree():
-		var flash := OmniLight3D.new()
-		flash.light_color = Color(1.0, 0.65, 0.2)
-		flash.omni_range = 6.0
-		flash.light_energy = 2.4
-		flash.position = wp + Vector3(0.0, 0.8, 0.0)
-		add_child(flash)
-		get_tree().create_timer(0.18).timeout.connect(flash.queue_free)
+	# PF-D (P-m11): the ad-hoc breach flash lived here — one OmniLight3D
+	# per breach, outside the 4-light Vfx3D pool, timer-freed. Deleted:
+	# vfx.breach() above already spawns a pooled light (energy 14.0) plus
+	# ring, rubble and glow for the same event. No comment or test in the
+	# repo asserts the double-flash look is intentional, so the pooled
+	# flash is now the only one. If the double flash is ever wanted back,
+	# extend the Vfx3D pool — do not re-add an ad-hoc light here.
 
 
 func _on_op_damaged_3d(_id: int, _hp: int) -> void:
@@ -378,10 +453,10 @@ func _build_props(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "RoomProps%d" % floor
 	inst.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.28, 0.33, 0.40)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	inst.material_override = mat
+	# PF-D: one shared prop material for all floors/rebuilds (was a new
+	# StandardMaterial3D per floor per rebuild).
+	if _prop_material != null:
+		inst.material_override = _prop_material
 	return inst
 
 
@@ -405,10 +480,10 @@ func _build_ao(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "WallAO%d" % floor
 	inst.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.02, 0.04, 0.07, 0.42)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	inst.material_override = mat
+	# PF-D: one shared AO material for all floors/rebuilds (was a new
+	# StandardMaterial3D per floor per rebuild).
+	if _ao_material != null:
+		inst.material_override = _ao_material
 	return inst
 
 
@@ -417,18 +492,11 @@ func _build_doors(fm: GreyboxMap, floor: int) -> void:
 		var c := Vector2i(key)
 		var box := MeshInstance3D.new()
 		box.name = "Door3D_%d_%d_f%d" % [c.x, c.y, floor]
-		var mesh := BoxMesh.new()
-		box.mesh = mesh
-		var mat := StandardMaterial3D.new()
+		# PF-D: one shared BoxMesh + one shared material per door state
+		# (was a new BoxMesh + new StandardMaterial3D per door per rebuild).
+		box.mesh = _door_mesh
 		var state := fm.door_state(c)
-		mat.albedo_color = Color(0.24, 0.30, 0.38) if state == &"OPEN" else Color(0.55, 0.20, 0.12)
-		mat.emission_enabled = true
-		mat.emission = mat.albedo_color * 0.3
-		if state == &"BREACHED_DESTROYED":
-			mat.albedo_color = Color(0.16, 0.18, 0.21)
-			mat.emission = Color(0.95, 0.45, 0.10)
-			mat.emission_energy_multiplier = 0.6
-		box.material_override = mat
+		box.material_override = _door_material_for(state)
 		box.position = cell_to_world(c, floor) + Vector3(0.0, 1.1, 0.0)
 		box.scale = Vector3(0.45, 0.55, 0.25) if state == &"BREACHED_DESTROYED" else Vector3(1.35, 2.2, 0.25)
 		_floor_root.add_child(box)
@@ -493,6 +561,11 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 	for h in w.hostages:
 		_sync_hostage(h, seen)
 	_update_lamps(w)
+	# PF-D: apply_room_culling() had zero game-code callers (only the
+	# phase-C harness exercised it). Wire it into the camera sync path so
+	# distant room props hide around the camera focus (42-unit radius).
+	if ecosystem != null and camera != null:
+		ecosystem.apply_room_culling(camera.focus_point)
 	for id in _actors.keys():
 		if not is_instance_valid(_actors[id]):
 			_actors.erase(id)
@@ -560,29 +633,19 @@ func _update_lamps(w: SimWorld) -> void:
 
 
 func _add_ground_decals(node: Node3D, friendly: bool) -> void:
+	# PF-D: 3 shared decal materials + 2 shared meshes for all actors
+	# (was a new PlaneMesh + material and TorusMesh + material per actor).
 	var shadow := MeshInstance3D.new()
 	shadow.name = "FootShadow"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(1.1, 0.7)
-	shadow.mesh = plane
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.0, 0.0, 0.0, 0.45)
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shadow.material_override = smat
+	shadow.mesh = _shadow_mesh
+	shadow.material_override = _shadow_material
 	shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	shadow.position = Vector3(0.0, -0.9, 0.0)
 	node.add_child(shadow)
 	var ring := MeshInstance3D.new()
 	ring.name = "SquadRing"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.48
-	torus.outer_radius = 0.54
-	ring.mesh = torus
-	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.25, 0.9, 0.55, 0.85) if friendly else Color(1.0, 0.35, 0.25, 0.85)
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring.material_override = rmat
+	ring.mesh = _ring_mesh
+	ring.material_override = _ring_friendly_material if friendly else _ring_hostile_material
 	ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	ring.position = Vector3(0.0, -0.88, 0.0)
 	node.add_child(ring)

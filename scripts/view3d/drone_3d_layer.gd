@@ -11,10 +11,22 @@ const FLOOR_RISE: float = 3.2
 var _nodes: Dictionary = {}
 var _parts: Dictionary = {}
 var _box: BoxMesh = null
+# PF-D: 2 shared body materials, one per drone kind variant (was a new
+# StandardMaterial3D per spawned drone). SimDrone.Class has three kinds
+# (GROUND_RECON, MICRO_UAV, UTILITY); the old code rendered two looks —
+# MICRO_UAV vs everything else — preserved exactly.
+var _mat_micro: StandardMaterial3D = null
+var _mat_ground: StandardMaterial3D = null
 
 
 func _ready() -> void:
 	_box = BoxMesh.new()
+	_mat_micro = StandardMaterial3D.new()
+	_mat_micro.albedo_color = Color(0.25, 0.35, 0.45)
+	_mat_micro.metallic = 0.4
+	_mat_ground = StandardMaterial3D.new()
+	_mat_ground.albedo_color = Color(0.18, 0.24, 0.30)
+	_mat_ground.metallic = 0.4
 
 
 func sync(w: SimWorld, floor: int) -> void:
@@ -54,10 +66,7 @@ func _spawn(d: SimDrone) -> void:
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = _box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.25, 0.35, 0.45) if d.kind == int(SimDrone.Class.MICRO_UAV) else Color(0.18, 0.24, 0.30)
-	mat.metallic = 0.4
-	body.material_override = mat
+	body.material_override = _mat_micro if d.kind == int(SimDrone.Class.MICRO_UAV) else _mat_ground
 	body.scale = Vector3(0.9, 0.22, 0.9) if d.kind == int(SimDrone.Class.MICRO_UAV) else Vector3(1.0, 0.4, 1.2)
 	root.add_child(body)
 	var optic := OmniLight3D.new()
