@@ -4,7 +4,7 @@
 
 - **File:** `godot4_profiling_mobile_frame_budgets_complete_masterbook_v1_1.pdf` (1,230,145 bytes, 12 pages)
 - **Set:** #58 (Wave 4, set 1 of 5). Closes matrix gap #3 (Godot-side profiling).
-- **Source:** Sovereign Engineering Masterbook Series. Real Title/Subject metadata, no date/version metadata.
+- **Source:** Sovereign Engineering Masterbook Series. Real Title metadata (Subject dropped in v1.1), no date/version metadata.
 - **Packs:** 1 Frame Budgets & Monitors · 2 Batching & Renderers · 3 VRAM & Vault Budgets · 4 GDScript Hot-Loop Opt · 5 Shader PSO & Lighting · 6 Async Load & Pooling · 7 Physics & Interpolation · 8 ADB, Perfetto & Thermal · 9 Headless & Vault CI · 10 Gallery, Decoder & Index (22-row decoder, 4 agent prompts, 8 golden rules)
 - **Notes:** `~/workspace/research_notes/godot4-profiling-mobile-frame-budgets-master-handbook-notes.md`
 
@@ -14,14 +14,14 @@ Half the book is already built here; the missing half is all concrete and CI-adj
 
 **Already built — do not re-file as gaps:**
 - Pack 2 MultiMesh batching at three sites (`scripts/planning/props_placement.gd`, `scripts/view3d/combat_decals_3d.gd`, `scripts/view3d/world_view_3d.gd`).
-- Pack 3 ETC2/ASTC: `import_etc2_astc = true` in `project.godot`.
+- Pack 3 ETC2/ASTC: only the project flag `import_etc2_astc = true` is set in `project.godot` — overturned by P-M4: all 30 texture `.import` files are Lossless (`compress/mode=0`), so the flag is inert; ≈14.2 MiB resident vs ≈1.8 MiB under ETC2.
 - Pack 8 FPS cap — better than the book: a real dynamic governor (`scripts/autoload/power_governor.gd`) — planning 30 / eco 45 / nominal 60 / high-refresh 120, applied via `Engine.max_fps` (`scripts/autoload/sim_clock.gd:93`). Battery-tier based, not thermal based.
 - Pack 9 headless harness half-built: `tests/perf_stress_harness.gd` (600-tick sim pass, 8,000 µs median budget, `quit(1)` on failure) — but it measures sim-step µs only, not frame budget.
 - Pack 4 hygiene good: zero `get_node(` calls anywhere in `scripts/`.
 
 **Missing — the audit surface:**
 - Pack 1: zero `Performance.` monitor hits anywhere — no frame-budget HUD, no CSV logger, no orphan assertion. Prompt 1 is a greenfield build.
-- Pack 9: the CI gate doesn't bite — every headless harness step in `headless-ci.yml` ends in `|| true`, so a `[PERF] FAIL` line never fails the job.
+- Pack 9: the CI gate bites for what the harness measures — `ci_gate.sh` fails on empty log, FAIL lines, and missing markers, and requires a `RESULT PASS` line for bare PASS markers (Dec 5 audit §2a disproved the old "doesn't bite" claim). The gap is gate *content*, not bite: the harness measures sim-step µs only, not frame budget.
 - Pack 6: threaded loading specced (UI-UX-POLISH blueprint), `scenes/loading.tscn` exists, zero `load_threaded_request` hits in code.
 - Pack 8: no device QA — zero `gfxinfo` / `perfetto` / `renderdoc` / `scaling_3d` hits; no Moto G p50/p95/p99 record exists.
 - Pack 7: N/A by architecture — no 3D physics bodies, deterministic grid sim. Do not file physics findings against the sim tick.
