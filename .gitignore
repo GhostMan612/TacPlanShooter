@@ -17,9 +17,12 @@ local.properties
 # ===== House rules =====
 _archive/
 builds/
+dist/
 *.apk
 *.apk.idsig
 *.aab
+*.exe
+*.pck
 
 # ===== OS junk =====
 Thumbs.db
