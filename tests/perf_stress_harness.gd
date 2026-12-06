@@ -51,7 +51,7 @@ func _build_op09() -> Dictionary:
 
 func _run_sim_pass() -> Dictionary:
 	var built := _build_op09()
-	var m := built["map"]
+	var m: GreyboxMap = built["map"]
 	var w := built["world"] as SimWorld
 	var timings: Array[int] = []
 	var segs := m.get_wall_segments()
@@ -73,7 +73,7 @@ func _run_sim_pass() -> Dictionary:
 
 func _run_frame_pump() -> Dictionary:
 	var built := _build_op09()
-	var m := built["map"]
+	var m: GreyboxMap = built["map"]
 	var w := built["world"] as SimWorld
 	var view := WorldView3D.new()
 	root.add_child(view)
