@@ -118,7 +118,6 @@ static func _build(id: String, entry: Dictionary, textures: Dictionary) -> Tiles
 	for key in door_map.keys():
 		resolved_doors[StringName(String(key))] = _tex(String(door_map[key]))
 	t.doors = resolved_doors
-	t.props_atlas = _tex(String(textures.get("props_atlas", "")))
 	var palette: Dictionary = entry.get("palette", {})
 	var ambient := {}
 	for key in palette.keys():

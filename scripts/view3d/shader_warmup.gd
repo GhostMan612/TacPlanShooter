@@ -62,10 +62,8 @@ static func live_shader_paths() -> Array[String]:
 # the tree is in neither this list nor live_shader_paths().
 static func excluded_shader_paths() -> Array[String]:
 	var out: Array[String] = []
-	out.append("res://addons/tacplanshooter_hd/shaders/tactical_25d_atmosphere.gdshader")
 	out.append("res://addons/tacplanshooter_hd/shaders/tactical_25d_wall_ao.gdshader")
 	out.append("res://addons/tacplanshooter_hd/shaders/tactical_emissive_glow.gdshader")
-	out.append("res://addons/tacplanshooter_hd/shaders/tactical_flashlight_cone.gdshader")
 	out.append("res://addons/tacplanshooter_hd/shaders/palette_swap.gdshader")
 	return out
 

@@ -23,8 +23,7 @@
       "BARRICADED": "res://assets/textures/spacegrunts_25d_tileset.png",
       "OPEN": "res://assets/textures/spacegrunts_25d_tileset.png",
       "BREACHED": "res://assets/textures/spacegrunts_25d_expansion_tileset.png"
-    },
-    "props_atlas": "res://assets/sprites/units_and_vehicles_sheet.png"
+    }
   },
   "themes": [
     {"id": "tactical_compound", "palette": {"floor_tint": [0.94, 0.97, 1.0, 1.0], "fog_color": [0.05, 0.08, 0.12, 0.55], "light_color": [0.85, 0.93, 1.0, 1.0], "grid_color": [0.06, 0.14, 0.20, 0.14]}},
