@@ -65,7 +65,8 @@ func configure(color: Color, sign_text: String, ink_color: Color) -> void:
 func sync_from(o: SimOperative, px_pos: Vector2) -> bool:
 	var st := status_of(o)
 	var changed := st != status or absf(o.facing_deg - facing_deg) > 0.01
-	if px_pos.distance_to(_last_pos) > 0.1:
+	# PF-K (P-m12): pure threshold check — compare squared distances.
+	if px_pos.distance_squared_to(_last_pos) > 0.1 * 0.1:
 		bob_phase += 0.35
 		_last_pos = px_pos
 	position = px_pos

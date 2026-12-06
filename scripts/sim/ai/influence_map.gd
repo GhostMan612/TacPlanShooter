@@ -296,7 +296,7 @@ func best_peek_cell(map: GreyboxMap, cover_cell: Vector2i, threat_pos: Vector2, 
 func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cell: Vector2i, max_range: float, segs: Array) -> Vector2i:
 	if map.in_bounds(target_cell) and not map.is_solid(target_cell):
 		var tc := Vector2(float(target_cell.x) + 0.5, float(target_cell.y) + 0.5)
-		if thrower_pos.distance_to(tc) <= max_range and _line_clear(thrower_pos, tc, segs):
+		if thrower_pos.distance_squared_to(tc) <= max_range * max_range and _line_clear(thrower_pos, tc, segs):
 			return target_cell
 	var best_cell := NO_CELL
 	var best_dist: float = 999999.0
@@ -308,9 +308,9 @@ func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cel
 			if not map.in_bounds(c) or map.is_solid(c):
 				continue
 			var cc := Vector2(float(c.x) + 0.5, float(c.y) + 0.5)
-			if cc.distance_to(target_center) > float(blast_r):
+			if cc.distance_squared_to(target_center) > float(blast_r) * float(blast_r):
 				continue
-			if thrower_pos.distance_to(cc) > max_range:
+			if thrower_pos.distance_squared_to(cc) > max_range * max_range:
 				continue
 			if not _line_clear(thrower_pos, cc, segs):
 				continue
@@ -341,7 +341,7 @@ func best_throw_cell(map: GreyboxMap, origin_cell: Vector2i, target_cell: Vector
 			if map.is_solid(c) or map.door_cells.has(c):
 				continue
 			var center := Vector2(float(c.x) + 0.5, float(c.y) + 0.5)
-			if center.distance_to(target_center) > reach_limit:
+			if center.distance_squared_to(target_center) > reach_limit * reach_limit:
 				continue
 			if pick_grenade_landing_cell(map, center, target_cell, max_throw_range, segs) == NO_CELL:
 				continue

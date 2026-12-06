@@ -13,6 +13,23 @@ var commander := CpuCommander.new()
 var squad := SquadCoordinator.new()
 var last_acoustic_idx: int = 0
 
+# PF-K (P-M8): the 12-tick round-robin the GOAP replan already uses
+# (GoapPlanner.should_replan: (tick + absi(unit_id)) % 12 == 0, ~5 Hz per
+# unit at 60 Hz ticks) is the cadence for the per-enemy AI tick:
+# update_threats and the per-enemy facts build run for an enemy only on
+# its due tick. The influence-danger refresh is deliberately NOT decimated:
+# its grid is cleared and re-stamped as one array per tick, so a per-enemy
+# stagger would leave it partial and a whole-grid decimation (tried first:
+# refresh every 12th tick, grid persisting between refreshes) broke the
+# authored smoke mission (scene_smoke: the checkpoint-and-exit run failed
+# on the PR head while passing on main) — the cone cache already bounds
+# the refresh cost, and decimating it is deferred to a follow-up that can
+# address the mission sensitivity. First tick runs everything in full, so
+# mission-start perception and the single-step determinism pins hold.
+# Facts built on a due tick are cached and reused on off ticks; the cache
+# is part of to_dict/from_dict so snapshot/restore stays hash-exact.
+var _facts_cache: Dictionary = {}
+
 
 func step_all() -> void:
 	for k in enemies.keys():
@@ -40,6 +57,12 @@ func update_threats(world: SimWorld, segs_override: Array = []) -> void:
 		var observer: SimOperative = world.enemy_actors.get(id)
 		if observer == null or not observer.is_alive():
 			blackboard.clear_threat(id)
+			continue
+		# PF-K (P-M8): the visibility sweep (and the drone-spot check below)
+		# runs only on this enemy's 12-tick round-robin slot, except on the
+		# first tick, when every enemy sweeps. Dead observers still clear
+		# their threat every tick (above), so a kill is never stale.
+		if world.tick > 1 and not GoapPlanner.should_replan(world.tick, id):
 			continue
 		var segs: Array
 		if not segs_override.is_empty():
@@ -75,7 +98,7 @@ func update_threats(world: SimWorld, segs_override: Array = []) -> void:
 		for d in world.drones:
 			if d.destroyed or d.signal_strength <= 0 or observer.floor_idx != 0:
 				continue
-			if d.pos.distance_to(observer.pos) <= 7.0 and CombatSystem.line_clear(d.pos, observer.pos, segs):
+			if d.pos.distance_squared_to(observer.pos) <= 7.0 * 7.0 and CombatSystem.line_clear(d.pos, observer.pos, segs):
 				if brain.spotted_by_drone_id != d.id:
 					brain.spotted_by_drone_id = d.id
 					brain.spotted_cell = GridUtil.cell_of(observer.pos)
@@ -198,7 +221,7 @@ static func has_nearby_ally(world: SimWorld, actor: SimOperative, radius_cells: 
 		var a: SimOperative = other
 		if a == null or a.id == actor.id or not a.is_alive():
 			continue
-		if a.faction_id == actor.faction_id and a.floor_idx == actor.floor_idx and a.pos.distance_to(actor.pos) <= radius_cells:
+		if a.faction_id == actor.faction_id and a.floor_idx == actor.floor_idx and a.pos.distance_squared_to(actor.pos) <= radius_cells * radius_cells:
 			return true
 	return false
 
@@ -208,6 +231,9 @@ static func has_nearby_ally(world: SimWorld, actor: SimOperative, radius_cells: 
 # ground floor's. (Assumes all floors share grid dimensions: the danger
 # grid is a single shared array, sized by ensure_size.)
 func _refresh_influence_danger(world: SimWorld, segs_by_floor: Dictionary) -> void:
+	# PF-K (P-M8): the refresh stays per-tick (not decimated). Decimating
+	# it to every 12th tick broke the authored smoke mission (see the
+	# _facts_cache comment above); the cone cache already bounds its cost.
 	for id in enemies.keys():
 		if not blackboard.has_threat(id):
 			continue
@@ -257,7 +283,18 @@ func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any
 	var max_depth: int = int(cfg.get("max_goap_depth", 4))
 	var allow_grenades: bool = bool(cfg.get("allow_grenades", true))
 	var allow_smoke: bool = bool(cfg.get("allow_smoke", true))
-	var facts: Dictionary = _build_facts(world, actor, brain, any_suppressing, segs)
+	# PF-K (P-M8): the facts build is the expensive half of the per-enemy
+	# brain step (visibility + cover + grenade-landing scans), so it runs
+	# only on this enemy's 12-tick slot, or the first time the enemy is
+	# stepped (cache empty). Off ticks the cached facts are reused; the
+	# plan itself still executes every tick below, and the urgent/replan
+	# gating still reads live brain state (ammo, drone spot, breach).
+	var facts: Dictionary
+	if not _facts_cache.has(actor.id) or GoapPlanner.should_replan(world.tick, actor.id):
+		facts = _build_facts(world, actor, brain, any_suppressing, segs)
+		_facts_cache[actor.id] = facts
+	else:
+		facts = _facts_cache[actor.id]
 	var mask: int = GoapActions.facts_to_mask(facts)
 	var role: int = squad.role(actor.id)
 	var urgent: bool = false
@@ -333,7 +370,7 @@ func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_supp
 	var drone_shootable := false
 	if brain.spotted_by_drone_id >= 0:
 		var d: SimDrone = _find_drone(world, brain.spotted_by_drone_id)
-		if d != null and not d.destroyed and d.pos.distance_to(actor.pos) <= CombatSystem.ENGAGE_RANGE_CELLS and CombatSystem.line_clear(actor.pos, d.pos, segs):
+		if d != null and not d.destroyed and d.pos.distance_squared_to(actor.pos) <= CombatSystem.ENGAGE_RANGE_CELLS * CombatSystem.ENGAGE_RANGE_CELLS and CombatSystem.line_clear(actor.pos, d.pos, segs):
 			drone_shootable = true
 	var flank_open := false
 	if has_lkp and squad.role(actor.id) == int(SquadCoordinator.Role.FLANKER) and tactics.flank_target_cell != Vector2i(-1, -1):
@@ -680,6 +717,15 @@ func to_dict() -> Dictionary:
 	for id in enemies:
 		var enemy: EnemyAi = enemies[id]
 		enemy_states[str(id)] = enemy.to_dict()
+	# PF-K (P-M8): facts-cache keys MUST be strings here, not ints.
+	# ReplayManifest.canonical() calls String(k) on every dictionary key
+	# in the snapshot, and String has no constructor from int — an
+	# int-keyed cache made _show_result throw 8 SCRIPT ERRORs in CI
+	# (run 47694797105: smoke RESULT PASS but the ci_gate failed on the
+	# SCRIPT ERROR lines). Same str(id) convention as enemy_states above.
+	var facts_out := {}
+	for k in _facts_cache:
+		facts_out[str(k)] = _facts_cache[k]
 	return {
 		"blackboard": blackboard.to_dict(),
 		"enemies": enemy_states,
@@ -687,6 +733,7 @@ func to_dict() -> Dictionary:
 		"tactics": tactics.to_dict(),
 		"commander": commander.to_dict(),
 		"last_acoustic_idx": last_acoustic_idx,
+		"facts_cache": facts_out,
 	}
 
 
@@ -704,4 +751,11 @@ static func from_dict(d: Dictionary) -> AiCoordinator:
 	if d.has("commander"):
 		coordinator.commander = CpuCommander.from_dict(d["commander"])
 	coordinator.last_acoustic_idx = int(d.get("last_acoustic_idx", coordinator.blackboard.acoustic.size()))
+	# PF-K (P-M8): the facts cache is behaviour state — restore it, or a
+	# snapshot-restored world would rebuild fresh facts on its next step
+	# while the snapshotted world reuses cached ones, and the two would
+	# diverge. Keys come back as Strings after a JSON round-trip.
+	var fc: Dictionary = d.get("facts_cache", {})
+	for k in fc:
+		coordinator._facts_cache[int(k)] = fc[k]
 	return coordinator

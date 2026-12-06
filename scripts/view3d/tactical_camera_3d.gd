@@ -132,7 +132,8 @@ func _process(delta: float) -> void:
 	_current_distance = lerpf(_current_distance, distance, k)
 	if _has_smooth_target:
 		focus_point = focus_point.lerp(_smooth_target, clampf(k * 1.2, 0.0, 1.0))
-		if focus_point.distance_to(_smooth_target) < 0.01:
+		# PF-K (P-m12): pure threshold check — compare squared distances.
+		if focus_point.distance_squared_to(_smooth_target) < 0.01 * 0.01:
 			focus_point = _smooth_target
 			_has_smooth_target = false
 	_shake_amount = maxf(0.0, _shake_amount - delta * 1.6)

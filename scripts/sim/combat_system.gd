@@ -307,7 +307,8 @@ func suppression_fire(world: SimWorld, shooter: SimOperative, lkp_pos: Vector2, 
 	for op in world.operatives:
 		if op == target or not op.is_alive() or op.floor_idx != shooter.floor_idx:
 			continue
-		if op.pos.distance_to(lkp_pos) <= SUPPRESS_BEATEN_ZONE_CELLS and line_clear(shooter.pos, op.pos, segs):
+		# PF-K (P-m12): pure threshold check — compare squared distances.
+		if op.pos.distance_squared_to(lkp_pos) <= SUPPRESS_BEATEN_ZONE_CELLS * SUPPRESS_BEATEN_ZONE_CELLS and line_clear(shooter.pos, op.pos, segs):
 			world.ballistics.apply_suppression(op.id, SUPPRESS_TICKS)
 			# Beaten-zone fire counts as being shot at (M12).
 			fired_upon[op.id] = world.tick

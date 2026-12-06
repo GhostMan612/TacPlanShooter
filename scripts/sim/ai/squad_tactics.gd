@@ -94,7 +94,8 @@ static func blocks_lof(shooter_cell: Vector2i, target_cell: Vector2i, ally_cell:
 	var b := Vector2(float(target_cell.x) + 0.5, float(target_cell.y) + 0.5)
 	var p := Vector2(float(ally_cell.x) + 0.5, float(ally_cell.y) + 0.5)
 	var closest: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
-	return closest.distance_to(p) < 0.48
+	# PF-K (P-m12): pure threshold check — compare squared distances.
+	return closest.distance_squared_to(p) < 0.48 * 0.48
 
 
 static func assign_crossfire_cells(map: GreyboxMap, funnel_cell: Vector2i, approach_dir: Vector2i, count: int, claimed: Dictionary, segs: Array) -> Array[Dictionary]:
@@ -262,8 +263,9 @@ static func pick_flank_goal(map: GreyboxMap, origin_cell: Vector2i, lkp_pos: Vec
 			if c == origin_cell or map.is_solid(c) or map.door_cells.has(c):
 				continue
 			var cc := Vector2(float(x) + 0.5, float(y) + 0.5)
-			var dist_lkp: float = cc.distance_to(lkp_pos)
-			if dist_lkp < 2.0 or dist_lkp > 7.5:
+			# PF-K (P-m12): pure range-band check — compare squared distances.
+			var dist_lkp_sq: float = cc.distance_squared_to(lkp_pos)
+			if dist_lkp_sq < 2.0 * 2.0 or dist_lkp_sq > 7.5 * 7.5:
 				continue
 			if not _line_clear(cc, lkp_pos, segs):
 				continue
