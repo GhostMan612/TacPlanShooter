@@ -12,6 +12,10 @@ enum Phase { PLANNING, EXECUTION }
 var phase: Phase = Phase.PLANNING
 var tick: int = 0
 var hitstop_ticks: int = 0
+# PF-A (P-M1/P-M2; D1): the governor tier of the last applied FPS cap,
+# for the frame-telemetry logger / HUD (and PF-G's thermal leg). Set in
+# _apply_fps_cap() alongside Engine.max_fps; defaults to planning.
+var current_tier: StringName = &"planning"
 
 
 func _ready() -> void:
@@ -90,4 +94,5 @@ func _apply_fps_cap() -> void:
 	var saver := bool(settings.get("battery_saver", false))
 	var high_hz := bool(settings.get("high_refresh", false))
 	var budget := PowerGovernor.compute_visual_budget(is_exec, pct, plugged, saver, high_hz, hz)
+	current_tier = StringName(budget["tier"])
 	Engine.max_fps = int(budget["max_fps"])

@@ -224,6 +224,21 @@ func _ready() -> void:
 		warmup.name = "ShaderWarmup"
 		add_child(warmup)
 		await warmup.run(view3d, fog)
+	# PF-A (P-M1/P-M2; D1): frame-budget telemetry + HUD. Mounted from
+	# code, not planning.tscn (the scene is a bare root node; code-mount
+	# follows the view3d / warmup pattern above). Debug builds only;
+	# dormant unless enabled — no sampler running, no file writes when
+	# off. Release builds mount nothing, so the HUD can never appear
+	# there. Enable with `--frame-hud` or the `frame_hud` debug setting.
+	if OS.is_debug_build():
+		var frame_telemetry := FrameTelemetry.new()
+		frame_telemetry.name = "FrameTelemetry"
+		add_child(frame_telemetry)
+		var frame_hud := FrameBudgetHud.new()
+		frame_hud.name = "FrameBudgetHud"
+		add_child(frame_hud)
+		frame_hud.setup(frame_telemetry)
+		frame_hud.set_enabled(FrameTelemetry.should_enable())
 	_apply_turn_controllability()
 	_set_phase_controls(false)
 	var incoming_replay: Variant = ScreenRouter.get_param("replay_manifest", null)
