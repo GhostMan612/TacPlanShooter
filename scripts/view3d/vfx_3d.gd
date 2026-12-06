@@ -47,44 +47,51 @@ func _ready() -> void:
 		add_child(l)
 		_lights.append(l)
 		_life.append(0.0)
+	# PF-D: one shared material per pool (was 8 tracer + 4 ring + 24
+	# rubble + 4 glow materials, one per node), and one shared mesh per
+	# pool (the tracer BoxMesh and ring CylinderMesh were recreated on
+	# every loop iteration). 5 StandardMaterial3D total in this file.
+	_light_mesh = BoxMesh.new()
+	var tracer_mat := StandardMaterial3D.new()
+	tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tracer_mat.emission_enabled = true
+	tracer_mat.emission = Color(1.0, 0.8, 0.25)
 	for i in range(TRACER_POOL):
 		var m := MeshInstance3D.new()
 		m.name = "Tracer%d" % i
-		_light_mesh = BoxMesh.new()
 		m.mesh = _light_mesh
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.8, 0.25)
-		m.material_override = mat
+		m.material_override = tracer_mat
 		m.visible = false
 		add_child(m)
 		_tracers.append(m)
 		_tracer_life.append(0.0)
+	_ring_mesh = CylinderMesh.new()
+	_ring_mesh.height = 0.04
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.albedo_color = Color(1.0, 0.5, 0.12, 0.7)
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	for i in range(RING_POOL):
 		var r := MeshInstance3D.new()
 		r.name = "ShockRing%d" % i
-		_ring_mesh = CylinderMesh.new()
-		_ring_mesh.height = 0.04
 		r.mesh = _ring_mesh
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Color(1.0, 0.5, 0.12, 0.7)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		r.material_override = mat
+		r.material_override = ring_mat
 		r.visible = false
 		add_child(r)
 		_rings.append(r)
 		_ring_life.append(0.0)
 	var cube := BoxMesh.new()
+	var rubble_mats: Array[StandardMaterial3D] = []
+	for rubble_col in [Color(0.42, 0.45, 0.50), Color(0.58, 0.48, 0.36)]:
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = rubble_col
+		rm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		rubble_mats.append(rm)
 	for i in range(RUBBLE_POOL):
 		var r := MeshInstance3D.new()
 		r.name = "Rubble%d" % i
 		r.mesh = cube
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.42, 0.45, 0.50) if i % 2 == 0 else Color(0.58, 0.48, 0.36)
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		r.material_override = mat
+		r.material_override = rubble_mats[i % 2]
 		r.visible = false
 		add_child(r)
 		_rubble.append(r)
@@ -96,6 +103,9 @@ func _ready() -> void:
 		"res://assets/sprites/glow/glow_cyan.png",
 		"res://assets/sprites/glow/glow_red.png",
 	]
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	glow_mat.albedo_color = Color(1, 1, 1, 1)
 	for path in glow_paths:
 		var tex := ResourceLoader.load(path, "Texture2D") as Texture2D
 		if tex == null:
@@ -105,10 +115,7 @@ func _ready() -> void:
 		s.billboard = 2
 		s.shaded = false
 		s.visible = false
-		var mat := StandardMaterial3D.new()
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		mat.albedo_color = Color(1, 1, 1, 1)
-		s.material_override = mat
+		s.material_override = glow_mat
 		add_child(s)
 		_glows.append(s)
 		_glow_life.append(0.0)
