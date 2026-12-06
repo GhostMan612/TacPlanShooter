@@ -156,6 +156,31 @@ func set_fog(f: FogLayer) -> void:
 		fog_overlay.configure(f, map, active_floor)
 
 
+# PF-F: the warmup surface for ShaderWarmup. Returns every live material
+# the 3D view draws on its first frames (floor, cutaway walls, fog
+# overlay, one representative prop / AO / door material each),
+# deduplicated by identity. Prop / AO / door materials are created per
+# build inside _build_props() / _build_ao() / _build_doors(), so they are
+# collected from the live _floor_root children rather than stored.
+func warmup_materials() -> Array[Material]:
+	var out: Array[Material] = []
+	if _floor_material != null and not out.has(_floor_material):
+		out.append(_floor_material)
+	if _wall_material != null and not out.has(_wall_material):
+		out.append(_wall_material)
+	if fog_overlay != null and fog_overlay.material != null and not out.has(fog_overlay.material):
+		out.append(fog_overlay.material)
+	if _floor_root != null:
+		for child in _floor_root.get_children():
+			var gi := child as GeometryInstance3D
+			if gi == null:
+				continue
+			var mm := gi.material_override
+			if mm != null and not out.has(mm):
+				out.append(mm)
+	return out
+
+
 func update_routes(src: Dictionary) -> void:
 	if route_overlay != null:
 		route_overlay.set_routes(src, active_floor)

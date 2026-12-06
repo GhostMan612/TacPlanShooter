@@ -21,6 +21,7 @@ func _run() -> void:
 	await _check_raycast_roundtrip()
 	await _check_world_view_build()
 	await _check_follow_camera()
+	await _check_warmup_list()
 	print("[VIEW3D] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -114,3 +115,33 @@ func _check_world_view_build() -> void:
 		root.remove_child(view)
 		view.queue_free()
 		await process_frame
+
+
+func _check_warmup_list() -> void:
+	# PF-F: the same warmup-list assertions as
+	# tests/shader_warmup_harness.gd, run here so they execute under the
+	# existing [VIEW3D] CI step (a dedicated shader_warmup CI step needs
+	# a workflow edit — follow-up).
+	var live := ShaderWarmup.live_shader_paths()
+	_check(not live.is_empty(), "warmup list is non-empty")
+	var m := GreyboxMap.build_default()
+	var w := SimWorld.new()
+	w.setup(m, 4242)
+	var view := WorldView3D.new()
+	root.add_child(view)
+	view.setup(w, m, 0, Vector2(720.0, 1612.0))
+	var mats := ShaderWarmup.collect_materials(view, null)
+	_check(mats.size() >= 6, "warmup materials cover floor/wall/fog/prop/AO/door (got %d)" % mats.size())
+	_check(mats.has(view._floor_material), "warmup materials include the floor material")
+	var has_cutaway := false
+	for mat in mats:
+		if mat is ShaderMaterial:
+			var sh := (mat as ShaderMaterial).shader
+			if sh != null and sh.resource_path == "res://scripts/view3d/wall_cutaway.gdshader":
+				has_cutaway = true
+	_check(has_cutaway, "warmup materials include wall_cutaway")
+	_check(view.vfx != null and view.vfx.warmup_nodes().size() >= 4, "warmup covers the pooled VFX meshes")
+	_check(ShaderWarmup.should_skip(), "warmup skips headless")
+	root.remove_child(view)
+	view.queue_free()
+	await process_frame
