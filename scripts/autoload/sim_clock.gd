@@ -15,10 +15,25 @@ var hitstop_ticks: int = 0
 # PF-A (P-M1/P-M2; D1): the governor tier of the last applied FPS cap,
 # for the frame-telemetry logger / HUD (and PF-G's thermal leg). Set in
 # _apply_fps_cap() alongside Engine.max_fps; defaults to planning.
+# PF-G: also the last 3D resolution scale applied (harness asserts
+# it). Thermal tier = 0.75.
 var current_tier: StringName = &"planning"
+var last_scaling_3d_scale: float = 1.0
+var _reeval_timer: Timer = null
 
 
 func _ready() -> void:
+	# PF-G (P-m17): the cap is no longer applied only on phase
+	# transitions. This timer re-evaluates it every 5 s mid-execution, so
+	# an unplug, a battery-saver toggle, or a thermal threshold crossing
+	# takes effect without waiting for the next phase change. The
+	# re-evaluation is cheap (OS power read + settings load + thermal
+	# state) and idempotent — Engine.max_fps is just re-set.
+	_reeval_timer = Timer.new()
+	_reeval_timer.wait_time = 5.0
+	_reeval_timer.autostart = true
+	_reeval_timer.timeout.connect(_apply_fps_cap)
+	add_child(_reeval_timer)
 	_apply_fps_cap()
 
 
@@ -78,6 +93,13 @@ func advance_tick() -> void:
 	EventBus.tick_advanced.emit(tick)
 
 
+# PF-G (P-m17): public re-evaluation trigger — same path the 5 s timer
+# takes, callable from tests and from future signals (settings change,
+# thermal threshold crossing) without a phase change.
+func reevaluate_fps_cap() -> void:
+	_apply_fps_cap()
+
+
 func _apply_fps_cap() -> void:
 	var is_exec := phase == Phase.EXECUTION
 	var pct := -1
@@ -93,6 +115,16 @@ func _apply_fps_cap() -> void:
 	var settings := ThemeManager.load_settings()
 	var saver := bool(settings.get("battery_saver", false))
 	var high_hz := bool(settings.get("high_refresh", false))
-	var budget := PowerGovernor.compute_visual_budget(is_exec, pct, plugged, saver, high_hz, hz)
-	current_tier = StringName(budget["tier"])
+	# PF-G: ThermalSource is listed before SimClock in project.godot, so
+	# it already exists when _ready() first runs this.
+	var thermal_state := ThermalSource.current_state()
+	var budget := PowerGovernor.compute_visual_budget(is_exec, pct, plugged, saver, high_hz, hz, thermal_state)
 	Engine.max_fps = int(budget["max_fps"])
+	current_tier = StringName(budget["tier"])
+	# PF-G: the thermal tier additionally renders at 0.75 3D resolution
+	# scale (Pack 8 ladder); every other tier renders at full scale.
+	var target_scale := 0.75 if current_tier == &"thermal" else 1.0
+	last_scaling_3d_scale = target_scale
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.scaling_3d_scale = target_scale
