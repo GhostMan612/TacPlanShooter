@@ -61,7 +61,13 @@ func _on_go_code_released(_code: StringName, _squads: Array, _message: String) -
 func play_blip(sound_name: StringName = &"") -> void:
 	var key := String(sound_name)
 	if key == "" or not ResourceLoader.exists("res://assets/audio/" + key + ".wav"):
-		key = "sfx_ui_blip_%02d" % _rng.randi_range(1, 4)
+		# PF-J: blip_02..04 were byte-identical to blip_01 (the
+		# placeholder generator's -gen block reads MakeWav's sample
+		# counter, not the loop index, so the per-variant pitch never
+		# varied) and are deduped to this canonical copy. The random
+		# pick was meaningless; pitch variation comes from the
+		# AudioStreamRandomizer in _play_path.
+		key = "sfx_ui_blip_01"
 	# PR-K (m1): UI clicks route to the named UI bus.
 	_play_path("res://assets/audio/" + key + ".wav", &"UI")
 
@@ -127,7 +133,10 @@ func _physics_process(delta: float) -> void:
 func _play_squelch(kind: StringName) -> void:
 	var path := ""
 	if kind == &"ui_squelch":
-		path = "res://assets/audio/sfx_ui_squelch_%02d.wav" % _rng.randi_range(1, 8)
+		# PF-J: squelch_02..08 were byte-identical to squelch_01 (same
+		# generator quirk as the blips — see play_blip) and are deduped
+		# to this canonical copy.
+		path = "res://assets/audio/sfx_ui_squelch_01.wav"
 	elif kind == &"ui_squelch_strong":
 		path = "res://assets/audio/sfx_ui_squelch_strong.wav"
 	elif kind == &"ui_heartbeat":
