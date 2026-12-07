@@ -278,10 +278,11 @@ static func pick_flank_goal(map: GreyboxMap, origin_cell: Vector2i, lkp_pos: Vec
 	var best_score: int = -999999
 	for i in range(limit):
 		var c: Vector2i = raw_cands[i]["cell"]
-		# FIXUP (PR #17 CI): flank-goal evaluation plans through doors — see
-		# AiCoordinator._follow_tactical_path; a flank cell behind a closed
-		# door must still evaluate as reachable or the flanker never moves.
-		var path: Array[Vector2i] = influence.find_tactical_path(map, origin_cell, c, 2, {}, true)
+		# S14: flank-goal evaluation is door-free now — a flank cell behind
+		# a closed door no longer evaluates as reachable (the flanker
+		# picks a reachable cell instead; breaching en route to a flank
+		# cell is a follow-up, the evaluation carries no breach state).
+		var path: Array[Vector2i] = influence.find_tactical_path(map, origin_cell, c, 2, {}, false)
 		if path.is_empty():
 			continue
 		var path_danger: int = 0
