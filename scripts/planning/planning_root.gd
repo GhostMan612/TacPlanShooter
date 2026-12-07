@@ -22,6 +22,13 @@ var world: SimWorld = null
 var fog: FogLayer = null
 var overlay: TacticalOverlay = null
 var vfx: TacticalVfx = null
+# PF-K (P-m15): autoload lookups cached once in _ready() instead of on
+# every granted tick in _emit_audio_events (EventBus + TacticalAudio).
+# Autoloads are in the tree before the main scene loads, so the cache is
+# valid from _ready on; a null cache keeps the existing null-guarded
+# behaviour in _emit_audio_events.
+var _event_bus: Node = null
+var _tactical_audio: Node = null
 var prep_flow: MissionPrepFlow = null
 var tap_in: TapInController = null
 var lockstep: LockstepSession = null
@@ -102,6 +109,10 @@ var _scan_mode: bool = false
 
 
 func _ready() -> void:
+	# PF-K (P-m15): cache the autoload lookups once; _emit_audio_events
+	# runs on every granted tick and did two get_node_or_null calls per tick.
+	_event_bus = get_node_or_null("/root/EventBus")
+	_tactical_audio = get_node_or_null("/root/TacticalAudio")
 	var phase_name := "PLANNING" if SimClock.phase == SimClock.Phase.PLANNING else "EXECUTION"
 	var method: String = ProjectSettings.get_setting("rendering/renderer/rendering_method")
 	print("[TacPlan] boot OK phase=%s fps_cap=%d renderer=%s ticks_per_sec=%d" % [
@@ -366,7 +377,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _emit_audio_events(from_idx: int) -> void:
-	var eb := get_node_or_null("/root/EventBus")
+	var eb: Node = _event_bus
 	if world == null:
 		return
 	for i in range(from_idx, world.journal.size()):
@@ -403,7 +414,7 @@ func _emit_audio_events(from_idx: int) -> void:
 			# gunshot_unsuppressed (combat_system / ai_coordinator), with no
 			# suppressed distinction, so loud=true matches the sim's own
 			# acoustic model. Sound is not floor-gated, unlike the VFX below.
-			var ta := get_node_or_null("/root/TacticalAudio")
+			var ta: Node = _tactical_audio
 			if ta != null:
 				ta.play_gun(true)
 			var shooter := _find_actor(int(e.get("op", -1)))

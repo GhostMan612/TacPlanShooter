@@ -212,7 +212,8 @@ func _step_hostages() -> void:
 			for op in operatives:
 				if op.faction_id != 0 or not op.is_alive() or op.floor_idx != h.floor_idx:
 					continue
-				if op.pos.distance_to(h.pos) <= 1.5 and CombatSystem.line_clear(op.pos, h.pos, segs):
+				# PF-K (P-m12): pure threshold check — compare squared distances.
+				if op.pos.distance_squared_to(h.pos) <= 1.5 * 1.5 and CombatSystem.line_clear(op.pos, h.pos, segs):
 					h.state = int(SimHostage.State.FOLLOWING)
 					h.escort_op_id = op.id
 					journal.append({"t": tick, "ev": &"hostage_rescued", "hostage": h.id, "op": op.id})
@@ -271,7 +272,8 @@ func _step_custody() -> void:
 		if e == null or not e.is_alive():
 			continue
 		for op in operatives:
-			if op.faction_id == 0 and op.is_alive() and op.floor_idx == e.floor_idx and op.pos.distance_to(e.pos) <= 1.5:
+			# PF-K (P-m12): pure threshold check — compare squared distances.
+			if op.faction_id == 0 and op.is_alive() and op.floor_idx == e.floor_idx and op.pos.distance_squared_to(e.pos) <= 1.5 * 1.5:
 				secured_enemies[eid] = true
 				journal.append({"t": tick, "ev": &"enemy_secured", "op": eid, "by": op.id})
 				break
@@ -747,7 +749,8 @@ func _process_pending() -> void:
 				sound_event(cell, &"door_breach")
 				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
 				for h in hostages:
-					if h.is_alive() and h.floor_idx == fl and h.pos.distance_to(blast_pos) <= 3.5:
+					# PF-K (P-m12): pure threshold check — compare squared distances.
+					if h.is_alive() and h.floor_idx == fl and h.pos.distance_squared_to(blast_pos) <= 3.5 * 3.5:
 						h.duck_ticks = maxi(h.duck_ticks, 90)
 				journal.append({"t": tick, "ev": &"breach_opened", "cx": cell.x, "cy": cell.y, "floor": fl})
 		else:
@@ -937,7 +940,9 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 	var fmap := map_on_floor(o.floor_idx)
 	var target := cmd.target_cell
 	var target_center := Vector2(target) + Vector2(0.5, 0.5)
-	var in_range := o.pos.distance_to(target_center) <= float(SimConstants.ACTION_MAX_RANGE_CELLS)
+	# PF-K (P-m12): pure threshold check — compare squared distances.
+	var range_cells := float(SimConstants.ACTION_MAX_RANGE_CELLS)
+	var in_range := o.pos.distance_squared_to(target_center) <= range_cells * range_cells
 	var is_door := fmap.door_cells.has(target)
 	var is_door_tool := (
 		cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE
@@ -1051,7 +1056,8 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		for eid_raw in enemy_actors.keys():
 			var enemy: SimOperative = enemy_actors[eid_raw]
 			if enemy != null and enemy.is_alive() and enemy.floor_idx == e.floor_idx:
-				if enemy.pos.distance_to(e.pos) <= 5.5:
+				# PF-K (P-m12): pure threshold check — compare squared distances.
+				if enemy.pos.distance_squared_to(e.pos) <= 5.5 * 5.5:
 					var ec := GridUtil.cell_of(enemy.pos)
 					recon_pings.append({"cell": [ec.x, ec.y], "floor": e.floor_idx, "until_tick": tick + 360, "id": enemy.id})
 		journal.append({"t": tick, "ev": &"underdoor_recon", "op": e.op_id, "pings": recon_pings.size()})
@@ -1062,7 +1068,8 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		for op in combat.actors(self):
 			if op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 				continue
-			if op.pos.distance_to(e.pos) <= 2.5 and CombatSystem.line_clear(e.pos, op.pos, segs):
+			# PF-K (P-m12): pure threshold check — compare squared distances.
+			if op.pos.distance_squared_to(e.pos) <= 2.5 * 2.5 and CombatSystem.line_clear(e.pos, op.pos, segs):
 				# M14: a flashbang suppresses only the other faction — the
 				# thrower's own squad is not suppressed by its own bang.
 				# (The stun/morale half below stays enemy-only; see M15.)
@@ -1078,11 +1085,14 @@ func _apply_entity_effect(e: SimEntity) -> void:
 					ai.blackboard.set_alert(op.id, maxi(alert_before, int(ThreatBlackboard.Alert.ALERTED)))
 					journal.append({"t": tick, "ev": &"flash_stun", "op": op.id, "by": e.op_id, "ticks": brain.stun_ticks})
 		for h in hostages:
-			if h.is_alive() and h.floor_idx == e.floor_idx and h.pos.distance_to(e.pos) <= 3.5:
+			# PF-K (P-m12): pure threshold check — compare squared distances.
+			if h.is_alive() and h.floor_idx == e.floor_idx and h.pos.distance_squared_to(e.pos) <= 3.5 * 3.5:
 				h.duck_ticks = maxi(h.duck_ticks, 90)
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
+	# PF-K (P-m12): pure threshold checks below — compare squared distances.
+	var frag_r := float(SimConstants.FRAG_RADIUS_CELLS)
 	for op in combat.actors(self):
 		if op.id == e.op_id or op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 			continue
@@ -1093,7 +1103,7 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		# friendly caught in the blast takes FRAG_DAMAGE. The faction
 		# check applies to flashbangs only (above); enemy GOAP already
 		# refuses frags when a hostage is near.
-		if op.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
+		if op.pos.distance_squared_to(e.pos) <= frag_r * frag_r:
 			op.hp = maxi(op.hp - SimConstants.FRAG_DAMAGE, 0)
 			if op.hp == 0:
 				op.health = &"kia"
@@ -1103,9 +1113,9 @@ func _apply_entity_effect(e: SimEntity) -> void:
 	for h in hostages:
 		if not h.is_alive() or h.floor_idx != e.floor_idx:
 			continue
-		if h.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
+		if h.pos.distance_squared_to(e.pos) <= frag_r * frag_r:
 			h.hp = maxi(h.hp - SimConstants.FRAG_DAMAGE, 0)
-			if h.pos.distance_to(e.pos) <= 0.75:
+			if h.pos.distance_squared_to(e.pos) <= 0.75 * 0.75:
 				h.hp = 0
 			h.duck_ticks = maxi(h.duck_ticks, 90)
 			if h.hp == 0:
@@ -1153,8 +1163,9 @@ static func _polyline_intersects(a: Array[Vector2], b: Array[Vector2]) -> bool:
 
 
 static func _point_on_segment(p: Vector2, a: Vector2, b: Vector2) -> bool:
+	# PF-K (P-m12): pure threshold check — compare squared distances.
 	if (b - a).length_squared() < 0.0001:
-		return p.distance_to(a) < 0.001
+		return p.distance_squared_to(a) < 0.001 * 0.001
 	var cross := (p - a).cross(b - a)
 	if absf(cross) > 1e-4:
 		return false
