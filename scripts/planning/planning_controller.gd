@@ -11,6 +11,16 @@ signal execution_cell_tapped(cell: Vector2i)
 
 enum Mode { OBSERVATION, ROUTING }
 
+
+# REA (TBW §A5.2, IDEAS-ONLY): the planning turn has three NAMED stages —
+# PLAN (draw routes freely), FORESEE (read-only preview of the plan as
+# committed so far; see GhostPreviewSim.foresee), COMMITTED (the phase
+# boundary, crossed at EXECUTE; rewind is impossible past it).
+enum PlanPhase { PLAN, FORESEE, COMMITTED }
+
+signal plan_phase_changed(phase: PlanPhase)
+signal plan_rewound(steps: int)
+
 const LONG_PRESS_SEC := 0.28
 const TAP_MAX_SEC := 0.32
 const SLOP_PX := 12.0
@@ -45,6 +55,8 @@ var _route_lines := {}
 var _pinch_base_dist := 0.0
 var _pinch_base_zoom := 1.0
 var _tap_selected_op: int = -1
+var plan_phase := PlanPhase.PLAN
+var _plan_history: Array = []
 
 
 func _process(delta: float) -> void:
@@ -150,6 +162,8 @@ func _extend_route(world: Vector2) -> void:
 func _try_begin_routing(idx: int, vp_pos: Vector2) -> void:
 	if not routing_enabled:
 		return
+	if plan_phase == PlanPhase.COMMITTED:
+		return
 	var world := _to_world(vp_pos)
 	var zoom_x: float = camera.zoom.x if camera != null else 1.0
 	var best: OperativeToken = null
@@ -196,6 +210,7 @@ func _commit_route() -> void:
 	var pts := RouteSanitizer.bake_smooth(RouteSanitizer.decimate(_raw_route))
 	var cells := RoutePlanner.repair_freehand_waypoints(map, GridUtil.collapse_consecutive_cells(GridUtil.px_points_to_cell_waypoints(pts)))
 	_line_for(op_id).points = pts
+	_push_plan_state()
 	board.set_route(op_id, cells)
 	route_committed.emit(op_id, cells)
 	print("[PLAN] op %d route committed: %d waypoints, %d px baked" % [op_id, cells.size(), pts.size()])
@@ -214,9 +229,112 @@ func _exit_routing() -> void:
 	_kept_route = PackedVector2Array()
 
 
+func enter_foresee() -> bool:
+	if plan_phase != PlanPhase.PLAN or mode == Mode.ROUTING:
+		return false
+	plan_phase = PlanPhase.FORESEE
+	routing_enabled = false
+	plan_phase_changed.emit(plan_phase)
+	return true
+
+
+func exit_foresee() -> bool:
+	if plan_phase != PlanPhase.FORESEE:
+		return false
+	plan_phase = PlanPhase.PLAN
+	routing_enabled = true
+	plan_phase_changed.emit(plan_phase)
+	return true
+
+
+# Crosses the commitment boundary (wiring: PlanningRoot calls this when
+# EXECUTE is pressed, before SimClock.start_execution()). Rewind history
+# is dropped: a committed turn cannot be rewound — that is the discipline
+# that keeps free in-turn rewind from becoming save-scumming.
+func commit_plan() -> void:
+	if plan_phase == PlanPhase.COMMITTED:
+		return
+	plan_phase = PlanPhase.COMMITTED
+	routing_enabled = false
+	ReplayRecorder.clear_plan_history(_plan_history)
+	plan_phase_changed.emit(plan_phase)
+
+
+# Returns to PLAN after a reset (wiring: PlanningRoot reset flow). Clears
+# history: a new turn starts from a fresh start-of-turn snapshot.
+func reset_plan_phase() -> void:
+	plan_phase = PlanPhase.PLAN
+	routing_enabled = true
+	ReplayRecorder.clear_plan_history(_plan_history)
+	plan_phase_changed.emit(plan_phase)
+
+
+func can_rewind() -> bool:
+	return plan_phase != PlanPhase.COMMITTED and not _plan_history.is_empty()
+
+
+func rewind_steps() -> int:
+	return ReplayRecorder.plan_history_depth(_plan_history)
+
+
+# One step back: restores the plan as it stood before the most recent
+# committed route. Free and unlimited inside the turn; refused (false)
+# once the turn is committed.
+func rewind_step() -> bool:
+	if not can_rewind():
+		return false
+	if mode == Mode.ROUTING:
+		_exit_routing()
+	var snapshot := ReplayRecorder.pop_plan_state(_plan_history)
+	_restore_plan_state(snapshot)
+	plan_rewound.emit(1)
+	return true
+
+
+# All the way back to the start of the turn. The start-of-turn snapshot is
+# kept, so a further rewind_step() after this is a no-op, not an error.
+func rewind_to_start() -> bool:
+	if not can_rewind():
+		return false
+	if mode == Mode.ROUTING:
+		_exit_routing()
+	var steps := ReplayRecorder.plan_history_depth(_plan_history)
+	var snapshot := ReplayRecorder.start_plan_state(_plan_history)
+	ReplayRecorder.truncate_plan_history(_plan_history)
+	_restore_plan_state(snapshot)
+	plan_rewound.emit(steps)
+	return true
+
+
+func _push_plan_state() -> void:
+	ReplayRecorder.push_plan_state(_plan_history, board.routes)
+
+
+func _restore_plan_state(snapshot: Dictionary) -> void:
+	board.routes = (snapshot as Dictionary).duplicate(true)
+	for op_id in _route_lines.keys():
+		var line: Line2D = _route_lines[op_id]
+		for marker in line.get_children():
+			line.remove_child(marker)
+			marker.queue_free()
+	var seen := {}
+	for op_id in board.routes.keys():
+		seen[op_id] = true
+		var pts := PackedVector2Array()
+		for c in (board.routes[op_id] as Array):
+			pts.append(GridUtil.cell_center_px(c))
+		_line_for(int(op_id)).points = pts
+	for op_id in _route_lines.keys():
+		if seen.has(op_id):
+			continue
+		(_route_lines[op_id] as Line2D).points = PackedVector2Array()
+
+
 func commit_tap_cell(op_id: int, start_cell: Vector2i, target_cell: Vector2i) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	if map == null:
+		return cells
+	if plan_phase == PlanPhase.COMMITTED:
 		return cells
 	# M18: planning-phase tap preview — the committed route is compiled by
 	# RoutePlanner, which injects a breach action for solid door cells, so
@@ -228,6 +346,7 @@ func commit_tap_cell(op_id: int, start_cell: Vector2i, target_cell: Vector2i) ->
 	for c in cells:
 		pts.append(GridUtil.cell_center_px(c))
 	_line_for(op_id).points = pts
+	_push_plan_state()
 	board.set_route(op_id, cells)
 	route_committed.emit(op_id, cells)
 	return cells

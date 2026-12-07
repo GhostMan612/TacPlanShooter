@@ -10,6 +10,16 @@ const SAMPLE_INTERVAL_TICKS: int = 12
 const MAX_PREVIEW_TICKS: int = 600
 
 
+# REA (TBW §A5.2, IDEAS-ONLY — behavioral spec, fresh reimplementation):
+# Foresee is a NAMED phase, not a button. The ghost preview runs as a
+# discrete stage between planning and resolution: it previews the enemy's
+# response to the plan as committed so far, computed from the deterministic
+# sim before the turn is ended. It never mutates the live sim — simulate()
+# builds its own SimWorld — and a Foresee result is tagged so callers can
+# tell a phase preview apart from a raw simulate() dump.
+const FORESEE_PHASE := &"FORESEE"
+
+
 # PR-C (M9): seed_val is required — no default. The preview must simulate
 # with the mission seed (PlanningRoot passes _mission_seed); a default
 # would silently predict a different mission than the one that runs.
@@ -68,3 +78,34 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	result["total_ticks"] = w.tick
 	result["all_done"] = w.all_done()
 	return result
+
+
+# Runs the preview as a Foresee phase and tags the result with the phase
+# name plus a per-operative outcome summary taken from the final sample.
+# "committed" is always false here: a Foresee result is a prediction, and
+# the plan only becomes binding when the phase boundary is crossed
+# (PlanningController.commit_plan()).
+static func foresee(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dictionary, seed_val: int) -> Dictionary:
+	var result := simulate(map, spawn_cells, plans, seed_val)
+	result["phase"] = FORESEE_PHASE
+	result["committed"] = false
+	var collision_cells: Array = result.get("collisions", [])
+	var final_ops: Array = []
+	var samples: Array = result.get("samples", [])
+	if not samples.is_empty():
+		final_ops = (samples[samples.size() - 1] as Dictionary).get("ops", [])
+	var outcomes: Array = []
+	for entry in final_ops:
+		var e := entry as Dictionary
+		var cell := GridUtil.cell_of(e.get("pos", Vector2.ZERO))
+		outcomes.append({
+			"id": int(e.get("id", -1)),
+			"halted": bool(e.get("halted", false)),
+			"collided": collision_cells.has(cell),
+		})
+	result["outcomes"] = outcomes
+	return result
+
+
+static func is_foresee_result(result: Dictionary) -> bool:
+	return StringName(String(result.get("phase", &""))) == FORESEE_PHASE
