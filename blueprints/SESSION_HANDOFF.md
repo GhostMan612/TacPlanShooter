@@ -6,7 +6,7 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-12-06 (Session 44 — CP-104D re-verified on Moto G 2025 with zero `godot:E`/`AndroidRuntime:E` after the FogLayer `frame_post_draw` connect guard; parity build Session 43 below)
+**Last updated:** 2026-12-07 (BLU B160V visual sign-off completed — dual-device visual QA 100% closed; CP-104D Moto G re-verification was 2026-12-06 with zero `godot:E`/`AndroidRuntime:E` after the FogLayer `frame_post_draw` connect guard)
 **Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main`
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.7.2.stable (`C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`) for headless gates & Route A export.
@@ -31,7 +31,7 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 ## Immediate next actions
 
 1. USER: build/install the Session 42 parity build and confirm on-device: CLEAR (`CLR`) node-menu mode, `WAIT A` amber SquadHud pill flipping to the operative mode on go-code issue, and the 3D `ALPHA GO — …` callout. CP-110 device 60 Hz benchmark once a 16 KB-aligned Godot template exists.
-2. CP-104D re-verified 2026-12-06 on Moto G (`ZT4222BMWN`): OP-01 → `SAVE REPLAY` → Replay Vault `WATCH` hash-exact → scrub 182→91→182, `godot:E`/`AndroidRuntime:E` = 0 (after the FogLayer connect guard). BLU `B160V` visual re-check still needs a physical unlock (biometric prompt).
+2. CP-104D re-verified 2026-12-06 on Moto G (`ZT4222BMWN`): OP-01 → `SAVE REPLAY` → Replay Vault `WATCH` hash-exact → scrub 182→91→182, `godot:E`/`AndroidRuntime:E` = 0 (after the FogLayer connect guard). BLU `B160V` visual sign-off completed 2026-12-07 (`7040016025040287`): non-black v1.0.0 Title and in-mission 2.5D / `CLEAR` node-menu / `SquadHud` pill captures at `screenshots\v110_final_blu_title.png` and `screenshots\v110_final_blu_in_mission.png`; logcat clean except the known harmless PowerVR RGBAFloat→RGBAHalf warning — dual-device visual QA 100% closed.
 2. USER: confirm the close-follow EXECUTION camera (42°, `FOLLOW`/`OVERVIEW` toggle), hero-scale sprites and amber lamps on both handsets; screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
 3. Optional 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`).
 
