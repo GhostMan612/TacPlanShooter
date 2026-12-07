@@ -191,11 +191,10 @@ func _read_cpu_ms() -> float:
 
 
 func _read_gpu_ms() -> float:
-	# PF-A not merged yet: no scripts/debug/ at all, so there is nothing
-	# to look up. When PF-A lands, its FrameTelemetry node exposes the
-	# GPU value via the get_gpu_ms() method; negative means the GPU
-	# timer returned no real values under gl_compatibility (C11 n/a
-	# fallback).
+	# PF-A is merged: scripts/debug/frame_telemetry.gd exists and the
+	# FrameTelemetry node is looked up duck-typed below. get_gpu_ms()
+	# returns -1.0 when the GPU timer returned no real values under
+	# gl_compatibility (C11 n/a fallback).
 	if not ResourceLoader.exists(FRAME_TELEMETRY_PATH):
 		return -1.0
 	if _telemetry_node != null and not is_instance_valid(_telemetry_node):
