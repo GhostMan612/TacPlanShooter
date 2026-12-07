@@ -7,10 +7,22 @@ extends RefCounted
 
 const DT := 1.0 / 60.0
 
+# One battle object, two modes (OpenApoc, ideas-only): the mode changes
+# pacing, not the simulation. Planning runs TURN_BASED, execution runs
+# REAL_TIME, and both share one update tail (see step()).
+enum BattleMode { REAL_TIME, TURN_BASED }
+
+const TICKS_PER_SECOND := 60
+const TURN_END_IDLE_TICKS := TICKS_PER_SECOND * 2 # 2 s of no action.
+
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
 var rng := RandomNumberGenerator.new()
 var tick := 0
+var battle_mode: int = BattleMode.REAL_TIME
+var turn_number := 1
+var ticks_without_action := 0
+var turn_end_allowed := true
 var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
 var squad_config: SquadConfig = null
@@ -109,6 +121,10 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 		floor_maps.append(map.slice_map(fl))
 	rng.seed = seed_value
 	tick = 0
+	battle_mode = BattleMode.REAL_TIME
+	turn_number = 1
+	ticks_without_action = 0
+	turn_end_allowed = true
 	go_codes_issued.clear()
 	go_code_stream.clear()
 	operatives.clear()
@@ -377,6 +393,7 @@ func _squad_name_of(o: SimOperative) -> StringName:
 func issue_go_code(code: StringName) -> void:
 	if go_codes_issued.has(code):
 		return
+	notify_action()
 	go_codes_issued[code] = true
 	var released_squads: Array[StringName] = []
 	var released_ops: Array[int] = []
@@ -416,6 +433,7 @@ func heartbeat_radius_of(o: SimOperative) -> int:
 
 
 func sound_event(cell: Vector2i, kind: StringName) -> void:
+	notify_action()
 	ai.blackboard.record_acoustic(cell, kind, tick)
 
 
@@ -470,8 +488,43 @@ func record_funnel_encounter(cell: Vector2i, op_id: int) -> void:
 	journal.append({"t": tick, "ev": &"funnel_hit", "op": op_id, "cell": [int(cell.x), int(cell.y)]})
 
 
+func set_battle_mode(mode: int) -> void:
+	battle_mode = BattleMode.REAL_TIME if mode == BattleMode.REAL_TIME else BattleMode.TURN_BASED
+	ticks_without_action = 0
+	journal.append({"t": tick, "ev": &"battle_mode_set", "mode": battle_mode})
+
+
+func set_turn_end_allowed(allowed: bool) -> void:
+	turn_end_allowed = allowed
+
+
+# Any in-world action resets the turn-end idle clock (cf. OpenApoc:
+# spotting and other actions call notifyAction for the same purpose).
+func notify_action() -> void:
+	ticks_without_action = 0
+
+
 func step() -> void:
 	tick += 1
+	_step_mode_head()
+	_step_shared_tail()
+
+
+# Mode-specific pacing head. Real-time has no extra pacing work; turn-based
+# ends the turn after TURN_END_IDLE_TICKS of no action, when allowed.
+func _step_mode_head() -> void:
+	if battle_mode != BattleMode.TURN_BASED:
+		return
+	ticks_without_action += 1
+	if turn_end_allowed and ticks_without_action >= TURN_END_IDLE_TICKS:
+		ticks_without_action = 0
+		turn_number += 1
+		journal.append({"t": tick, "ev": &"turn_ended", "turn": turn_number})
+
+
+# Shared update tail: the same objects update in both modes. The mode
+# changes pacing, not the simulation.
+func _step_shared_tail() -> void:
 	tick_overlays()
 	_process_go_code_stream()
 	if tapin_player_cooldown > 0:
@@ -574,6 +627,10 @@ func snapshot_data() -> Dictionary:
 		vehicles_arr.append(vehicle.to_dict())
 	var snap_out := {
 		"tick": tick,
+		"battle_mode": battle_mode,
+		"turn_number": turn_number,
+		"ticks_without_action": ticks_without_action,
+		"turn_end_allowed": turn_end_allowed,
 		"rng_seed": rng.seed,
 		"rng_state": rng.state,
 		"go_issued": issued_arr,
@@ -664,6 +721,10 @@ func restore_from_data(d: Dictionary) -> void:
 	for sp_row in d.get("secured_enemies", []):
 		secured_enemies[int(sp_row[0])] = true
 	tick = int(d["tick"])
+	battle_mode = clampi(int(d.get("battle_mode", BattleMode.REAL_TIME)), 0, 1)
+	turn_number = maxi(1, int(d.get("turn_number", 1)))
+	ticks_without_action = maxi(0, int(d.get("ticks_without_action", 0)))
+	turn_end_allowed = bool(d.get("turn_end_allowed", true))
 	rng.seed = int(d["rng_seed"])
 	rng.state = int(d["rng_state"])
 	go_codes_issued.clear()
@@ -943,6 +1004,7 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 		return
 	var fuse := o.demolitions_fuse_ticks(SimConstants.ACTION_FUSE_TICKS)
 	o.cooldown_ticks = SimConstants.ACTION_COOLDOWN_TICKS
+	notify_action()
 	journal.append({
 		"t": tick,
 		"ev": &"action",
