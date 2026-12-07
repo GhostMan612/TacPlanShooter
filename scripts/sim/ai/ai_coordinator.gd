@@ -224,6 +224,40 @@ func _first_known_lkp(ids: Array) -> Vector2:
 	return Vector2(-1.0, -1.0)
 
 
+# Weighted-odds mode selection (OpenXcom ideas-only, AIModule
+# evaluateAIMode behaviour): one tunable odds table plus a x1.1
+# current-mode hysteresis term, drawn from the sim RNG (world.rng, the
+# seeded RNG combat already draws from). Re-evaluated only when the
+# mode-relevant inputs changed or a replan is due, so the draw stays
+# sparse and deterministic. A mode change moves the brain into the
+# state that mode owns — but only from a mode-owned state, so the
+# suppression/stun/surrender handling in ai_tick() is never overridden.
+# Every change is journaled as one trace line (mode + odds).
+func _evaluate_ai_mode(world: SimWorld, actor: SimOperative, brain: EnemyAi, facts: Dictionary, replan_due: bool) -> void:
+	var spotted: bool = brain.spotted_by_drone_id >= 0
+	var sig: String = EnemyAi.mode_eval_signature(facts, brain.morale, brain.doctrine, spotted)
+	if brain.ai_mode_evaluated and sig == brain.last_mode_signature and not replan_due:
+		return
+	var odds: Dictionary = EnemyAi.mode_odds(facts, brain.ai_mode, brain.morale, brain.doctrine, spotted)
+	var total: float = EnemyAi.mode_odds_total(odds)
+	var new_mode: int = brain.ai_mode
+	if total > 0.0:
+		new_mode = EnemyAi.draw_mode(odds, world.rng.randf() * total, brain.ai_mode)
+	brain.last_mode_odds = odds
+	brain.last_mode_signature = sig
+	brain.ai_mode_evaluated = true
+	if new_mode == brain.ai_mode:
+		return
+	var old_mode: int = brain.ai_mode
+	brain.ai_mode = new_mode
+	if EnemyAi.is_mode_owned_state(brain.state):
+		brain.transition(EnemyAi.mode_state(new_mode, bool(facts.get("under_suppression", false))))
+	var odds_log := {}
+	for k in odds.keys():
+		odds_log[str(k)] = odds[k]
+	world.journal.append({"t": world.tick, "ev": &"ai_mode", "op": actor.id, "from": old_mode, "to": new_mode, "odds": odds_log})
+
+
 func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_suppressing: bool, segs: Array) -> void:
 	var cfg: Dictionary = SquadTactics.doctrine_config(brain.doctrine)
 	var max_depth: int = int(cfg.get("max_goap_depth", 4))
@@ -249,7 +283,9 @@ func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any
 		and brain.ammo > EnemyAi.LOW_AMMO_THRESHOLD
 	)
 	var cadence: int = AiArchetypes.goap_cadence(world.difficulty)
-	if not lock_flush_advance and (urgent or GoapPlanner.should_replan(world.tick, actor.id, cadence)):
+	var replan_due: bool = urgent or GoapPlanner.should_replan(world.tick, actor.id, cadence)
+	_evaluate_ai_mode(world, actor, brain, facts, replan_due)
+	if not lock_flush_advance and replan_due:
 		var res: Dictionary = GoapPlanner.plan_for_unit(mask, role, max_depth, allow_grenades, allow_smoke)
 		var new_goal: StringName = res["goal"]
 		var new_plan: Array[StringName] = res["actions"]
