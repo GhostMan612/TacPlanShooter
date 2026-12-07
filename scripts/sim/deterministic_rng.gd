@@ -8,6 +8,17 @@
 # RNG state are the same object. RandomNumberGenerator must not be used
 # for sim draws; the one remaining instance is TacticalAudio's cosmetic
 # blip/squelch picker, which cannot affect sim state.
+#
+# Pre-generated table + saved cursor (JA2 SaveLoadGame, idea-level only —
+# never a port: no JA2 code was read for this change, only the behavioral
+# description in the REA report). Instead of drawing straight from the
+# xorshift core, draws consume a pre-generated table of TABLE_SIZE u32s
+# through a cursor. When the cursor reaches the end of the table the
+# table is refilled deterministically from the live xorshift state, so
+# the observable stream is exactly the raw xorshift stream — the table
+# is a buffer, not a second RNG. to_state()/from_state() persist the
+# whole table + cursor (+ core state), so a saved mission restores the
+# exact future random sequence, not just the seed.
 class_name DeterministicRng
 extends RefCounted
 
@@ -15,11 +26,18 @@ extends RefCounted
 const U32_MASK: int = 0xFFFFFFFF
 const U32_DIVISOR: float = 4294967296.0
 
+# Number of pre-generated values per table fill. A TacPlan-side constant
+# (JA2's own table size was not part of the behavioral spec); 1024 draws
+# covers a mission's sim draws between refills several times over, and a
+# full table serializes to roughly 10 KB of JSON in a snapshot.
+const TABLE_SIZE: int = 1024
+
 var x: int = 123456789
 var y: int = 362436069
 var z: int = 521288629
 var w: int = 88675123
 var cursor: int = 0
+var table: Array[int] = []
 
 
 static func _mix32(v: int) -> int:
@@ -39,6 +57,7 @@ static func from_seed(seed_id: int) -> DeterministicRng:
 	if (rng.x | rng.y | rng.z | rng.w) == 0:
 		rng.w = 1
 	rng.cursor = 0
+	rng._refill_table()
 	return rng
 
 
@@ -61,7 +80,22 @@ static func from_state(d: Dictionary) -> DeterministicRng:
 	rng.w = int(d.get("w", 88675123)) & U32_MASK
 	if (rng.x | rng.y | rng.z | rng.w) == 0:
 		rng.w = 1
-	rng.cursor = maxi(0, int(d.get("cursor", 0)))
+	# New-format state carries the whole pre-generated table + cursor, so
+	# a restored RNG replays the identical future draws. Old-format state
+	# (x/y/z/w/cursor only, no table) rebuilds a fresh table from the live
+	# core state: the table is just a buffer of the raw xorshift stream,
+	# so the future draws are exactly the ones the old state would have
+	# produced, and the cursor restarts at the head of the new table.
+	var saved_table: Array = d.get("table", [])
+	if saved_table.is_empty():
+		rng._refill_table()
+	else:
+		rng.table.clear()
+		for v in saved_table:
+			rng.table.append(int(v) & U32_MASK)
+		rng.cursor = clampi(int(d.get("cursor", 0)), 0, rng.table.size())
+		if rng.cursor >= rng.table.size():
+			rng._refill_table()
 	return rng
 
 
@@ -72,17 +106,35 @@ func to_state() -> Dictionary:
 		"z": z,
 		"w": w,
 		"cursor": cursor,
+		"table": table.duplicate(),
 	}
 
 
-func next_u32() -> int:
+# One raw xorshift step. The table is filled from this core, and draws
+# consume the table, so the observable stream is the raw core stream.
+func _next_core_u32() -> int:
 	var t: int = (x ^ ((x << 11) & U32_MASK)) & U32_MASK
 	x = y
 	y = z
 	z = w
 	w = (w ^ (w >> 19) ^ t ^ (t >> 8)) & U32_MASK
-	cursor += 1
 	return w
+
+
+func _refill_table() -> void:
+	table.clear()
+	table.resize(TABLE_SIZE)
+	for i in range(TABLE_SIZE):
+		table[i] = _next_core_u32()
+	cursor = 0
+
+
+func next_u32() -> int:
+	if cursor >= table.size():
+		_refill_table()
+	var v: int = table[cursor]
+	cursor += 1
+	return v
 
 
 func next_int(bound: int) -> int:
