@@ -43,9 +43,10 @@ func _test_voice_budget_and_events() -> void:
 	_check(admitted == VoiceBudgetRouter.NON_ESSENTIAL_MAX_VOICES, "non-essential voice budget caps at 12")
 	var ess_ok := router.request_voice(1000, 500, true)
 	_check(ess_ok, "essential voice stays admitted when non-essential full")
-	for ev in [&"footstep_light", &"pin_pull", &"mag_in", &"door_charge_set", &"switch_flip"]:
-		var spec := VoiceBudgetRouter.resolve_anim_event(ev)
-		_check(not spec.is_empty() and ResourceLoader.exists(String(spec["path"])), "anim event WAV exists: " + String(ev))
+	# S11+S12: the resolve_anim_event loop is gone with the function — no
+	# live caller, no emitter. The voice-budget checks above still pin the
+	# router; the WAVs the table mapped are all live files (dirt_debris,
+	# blip_01, door_locked, breach_c4) and stay referenced elsewhere.
 
 
 func _test_hud_profile_and_status_strip() -> void:

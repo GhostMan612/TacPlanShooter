@@ -59,23 +59,9 @@ func active_counts(now_msec: int) -> Dictionary:
 	return {"essential": _active_essential.size(), "non_essential": _active_non_essential.size()}
 
 
-static func resolve_anim_event(event_id: StringName) -> Dictionary:
-	match event_id:
-		&"footstep_light":
-			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"SFX", "essential": false, "dur_ms": 180}
-		&"footstep_heavy":
-			return {"path": "res://assets/audio/sfx_dirt_debris.wav", "bus": &"SFX", "essential": false, "dur_ms": 220}
-		&"pin_pull":
-			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"SFX", "essential": true, "dur_ms": 200}
-		&"mag_out":
-			return {"path": "res://assets/audio/sfx_door_locked.wav", "bus": &"SFX", "essential": false, "dur_ms": 200}
-		# PF-J: blip_02/blip_03 were byte-identical to blip_01; both
-		# events use the canonical copy (see tactical_audio.gd).
-		&"mag_in":
-			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"SFX", "essential": true, "dur_ms": 200}
-		&"door_charge_set":
-			return {"path": "res://assets/audio/sfx_breach_c4.wav", "bus": &"SFX", "essential": true, "dur_ms": 900}
-		&"switch_flip":
-			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"RadioComms", "essential": true, "dur_ms": 180}
-		_:
-			return {}
+# S11+S12: resolve_anim_event() deleted — it had no live caller since PR-J
+# removed play_anim_event, and no animation system emits footstep/mag/pin
+# events (verified: zero prod callers on main 4c6787fc; only the Phase C
+# harness exercised the table). The events it mapped are dead, not
+# unwired-to-a-player: footsteps have no emitter to wire. If animation
+# events return, re-add the table with a real emitter, not a lookup.
