@@ -29,6 +29,15 @@ const INK := Color(0.86, 0.92, 0.98, 0.92)
 
 var map: GreyboxMap = null
 var palette: Dictionary = {}
+# REA (Invisible, Inc., IDEAS-ONLY): the planned route currently on the
+# board, with one exposure tier per leg (RoutePlanner.Exposure, parallel to
+# _route_cells). Set by the planning UI from RoutePlanner.plan_with_exposure()
+# (or from GhostPreviewSim's per-sample exposure); drawn in _draw() during
+# the planning phase only, so execution never re-colours the map.
+var _route_start := RoutePlanner.NO_CELL
+var _route_cells: Array[Vector2i] = []
+var _route_exposure: Array[int] = []
+const ROUTE_LEG_WIDTH := 3.0
 var hd_atlas: Texture2D = null
 var hd_normal: Texture2D = null
 var hd_modulate := Color(1, 1, 1, 1)
@@ -49,6 +58,20 @@ func _ready() -> void:
 
 func setup(m: GreyboxMap) -> void:
 	map = m
+	queue_redraw()
+
+
+func set_planned_route(start: Vector2i, cells: Array[Vector2i], exposure: Array[int]) -> void:
+	_route_start = start
+	_route_cells = cells.duplicate()
+	_route_exposure = exposure.duplicate()
+	queue_redraw()
+
+
+func clear_planned_route() -> void:
+	_route_start = RoutePlanner.NO_CELL
+	_route_cells.clear()
+	_route_exposure.clear()
 	queue_redraw()
 
 
@@ -147,6 +170,8 @@ func _draw() -> void:
 	for c in map.door_cells.keys():
 		_draw_door(Vector2i(c), s)
 	_draw_zones(s)
+	if _is_planning_phase():
+		_draw_planned_route()
 	for c in map.solid_cells.keys():
 		var cell := Vector2i(c)
 		for nb in [Vector2i(cell.x - 1, cell.y), Vector2i(cell.x + 1, cell.y), Vector2i(cell.x, cell.y - 1), Vector2i(cell.x, cell.y + 1)]:
@@ -256,6 +281,20 @@ func _draw_zones(s: float) -> void:
 				_stripe_zone([c], EX_COLOR, "EX", s)
 	for o in map.objectives:
 		_stripe_zone([o.get("cell", [])], OBJ_COLOR, "OBJ", s)
+
+
+func _draw_planned_route() -> void:
+	if _route_cells.is_empty() or _route_start == RoutePlanner.NO_CELL:
+		return
+	var prev := GridUtil.cell_center_px(_route_start)
+	for i in range(_route_cells.size()):
+		var cell := _route_cells[i]
+		var pt := GridUtil.cell_center_px(cell)
+		var tier := int(_route_exposure[i]) if i < _route_exposure.size() else int(RoutePlanner.Exposure.HIDDEN)
+		var col := RoutePlanner.exposure_color(tier)
+		draw_line(prev, pt, col, ROUTE_LEG_WIDTH, true)
+		draw_circle(pt, ROUTE_LEG_WIDTH * 0.5, col)
+		prev = pt
 
 
 func _draw_hazard(cell: Vector2i, s: float, wall: Vector2i) -> void:
