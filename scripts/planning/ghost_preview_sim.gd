@@ -19,6 +19,11 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 		"collisions": [],
 		"total_ticks": 0,
 		"all_done": false,
+		# REA (Invisible, Inc., IDEAS-ONLY): worst exposure tier reached per
+		# operative during the preview (RoutePlanner.Exposure), keyed by op
+		# id. Lets the planner show "this route gets you spotted" before
+		# execution, from the same deterministic sim that runs the mission.
+		"worst_exposure": {},
 	}
 	if map == null or spawn_cells.is_empty():
 		return result
@@ -33,6 +38,7 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	var samples: Array = []
 	var collisions: Array[Vector2i] = []
 	var recorded_halt := {}
+	var worst_exposure := {}
 	for _t in range(MAX_PREVIEW_TICKS):
 		var waiting_codes: Dictionary = {}
 		var all_waiting_or_done := true
@@ -52,8 +58,24 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 				collisions.append(GridUtil.cell_of(op.pos))
 		if (w.tick % SAMPLE_INTERVAL_TICKS) == 0:
 			var ops_snap: Array = []
+			# Exposure is classified against the enemies as they stand at
+			# this sample tick (they patrol during the preview), using the
+			# floor map the operative is actually on. Wall segments are
+			# read per floor from the sim world, not cached across the run.
+			var observers_by_floor := {}
+			var segs_by_floor := {}
 			for op in w.operatives:
-				ops_snap.append({"id": op.id, "pos": op.pos, "floor": op.floor_idx, "halted": op.halted})
+				var cell := GridUtil.cell_of(op.pos)
+				var tier := int(RoutePlanner.Exposure.HIDDEN)
+				var fmap := w.map_on_floor(op.floor_idx)
+				if fmap != null:
+					if not observers_by_floor.has(op.floor_idx):
+						observers_by_floor[op.floor_idx] = RoutePlanner.observers_from_world(w, op.floor_idx)
+					if not segs_by_floor.has(op.floor_idx):
+						segs_by_floor[op.floor_idx] = fmap.get_wall_segments()
+					tier = RoutePlanner.classify_cell_exposure(cell, observers_by_floor[op.floor_idx], segs_by_floor[op.floor_idx])
+				worst_exposure[op.id] = maxi(int(worst_exposure.get(op.id, 0)), tier)
+				ops_snap.append({"id": op.id, "pos": op.pos, "floor": op.floor_idx, "halted": op.halted, "exposure": tier})
 			samples.append({"tick": w.tick, "ops": ops_snap})
 		var finished := w.all_done() and w.pending.is_empty() and w.entities.is_empty()
 		var halted_all := true
@@ -67,4 +89,5 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	result["collisions"] = collisions
 	result["total_ticks"] = w.tick
 	result["all_done"] = w.all_done()
+	result["worst_exposure"] = worst_exposure
 	return result

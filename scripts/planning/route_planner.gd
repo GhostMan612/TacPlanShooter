@@ -10,6 +10,107 @@ const NO_CELL := Vector2i(-1, -1)
 const ACTION_LOOKAHEAD_CELLS := 3
 
 
+# REA (Invisible, Inc., IDEAS-ONLY): route legs coloured by exposure at plan
+# time — white hidden / yellow detected / red spotted. Behavioural spec only
+# (deep-proprietary-b §2, "Move preview: white/yellow/red"); no proprietary
+# code was consulted or pasted. Classification reuses TacPlan's own cone test
+# (ThreatBlackboard) so the preview agrees with what the sim's AI can see:
+# SPOTTED = inside an observer's focal cone (seen if you stop here),
+# DETECTED = inside a peripheral cone only (noticed, not watched),
+# HIDDEN = no enemy cone covers the cell. Deterministic: pure function of
+# the map, the observers and the wall segments — no time, no RNG.
+enum Exposure { HIDDEN = 0, DETECTED = 1, SPOTTED = 2 }
+
+const EXPOSURE_COLOR_HIDDEN := Color(1.0, 1.0, 1.0, 0.9)
+const EXPOSURE_COLOR_DETECTED := Color(1.0, 0.85, 0.2, 0.9)
+const EXPOSURE_COLOR_SPOTTED := Color(0.95, 0.22, 0.18, 0.9)
+
+
+static func exposure_color(tier: int) -> Color:
+	match tier:
+		Exposure.DETECTED:
+			return EXPOSURE_COLOR_DETECTED
+		Exposure.SPOTTED:
+			return EXPOSURE_COLOR_SPOTTED
+		_:
+			return EXPOSURE_COLOR_HIDDEN
+
+
+# observers: Array of Dictionaries {"id": int, "pos": Vector2 (px),
+# "facing_deg": float, "alert": int (ThreatBlackboard.Alert)}. segs: wall
+# segments from GreyboxMap.get_wall_segments(). See observers_from_world()
+# for the SimWorld form.
+static func classify_cell_exposure(cell: Vector2i, observers: Array, segs: Array) -> int:
+	if observers.is_empty() or segs.is_empty():
+		return Exposure.HIDDEN
+	var board := _observer_board(observers)
+	return _classify_cell_with_board(cell, observers, segs, board)
+
+
+static func _observer_board(observers: Array) -> ThreatBlackboard:
+	var board := ThreatBlackboard.new()
+	for ob in observers:
+		var o: Dictionary = ob
+		board.set_alert(int(o.get("id", 0)), int(o.get("alert", int(ThreatBlackboard.Alert.UNAWARE))))
+	return board
+
+
+static func _classify_cell_with_board(cell: Vector2i, observers: Array, segs: Array, board: ThreatBlackboard) -> int:
+	var target := GridUtil.cell_center_px(cell)
+	var detected := false
+	for ob in observers:
+		var o: Dictionary = ob
+		var oid := int(o.get("id", 0))
+		var opos: Vector2 = o.get("pos", Vector2.ZERO)
+		var facing := float(o.get("facing_deg", 0.0))
+		if board.cone_visible_for_ai(oid, opos, target, facing, true, segs):
+			return Exposure.SPOTTED
+		if board.cone_visible_for_ai(oid, opos, target, facing, false, segs):
+			detected = true
+	return Exposure.DETECTED if detected else Exposure.HIDDEN
+
+
+static func classify_route_exposure(cells: Array[Vector2i], observers: Array, segs: Array) -> Array[int]:
+	var out: Array[int] = []
+	if observers.is_empty() or segs.is_empty():
+		for _c in cells:
+			out.append(Exposure.HIDDEN)
+		return out
+	var board := _observer_board(observers)
+	for c in cells:
+		out.append(_classify_cell_with_board(c, observers, segs, board))
+	return out
+
+
+# Build the observer list for one floor from a live SimWorld: every alive
+# enemy actor on that floor, with its current position, facing and alert
+# level. Empty when the world has no enemies (ghost preview before spawn).
+static func observers_from_world(world: SimWorld, floor_idx: int = 0) -> Array:
+	var out: Array = []
+	if world == null:
+		return out
+	for eid in world.enemy_actors.keys():
+		var e: SimOperative = world.enemy_actors[eid]
+		if e == null or not e.is_alive() or e.floor_idx != floor_idx:
+			continue
+		var alert := int(ThreatBlackboard.Alert.UNAWARE)
+		if world.ai != null and world.ai.blackboard != null:
+			alert = world.ai.blackboard.alert_of(e.id)
+		out.append({"id": e.id, "pos": e.pos, "facing_deg": e.facing_deg, "alert": alert})
+	return out
+
+
+# plan() plus a per-cell exposure tier for every planned cell, in the same
+# order as "cells". "exposure" is parallel to "cells": exposure[i] is the
+# tier of cells[i] against the observers as they stand at plan time.
+# Observers default to empty (no enemies known) so every leg reads HIDDEN.
+static func plan_with_exposure(m: GreyboxMap, start: Vector2i, waypoints: Array[Vector2i], observers: Array = []) -> Dictionary:
+	var res := plan(m, start, waypoints)
+	var segs: Array = m.get_wall_segments() if m != null else []
+	res["exposure"] = classify_route_exposure(res["cells"], observers, segs)
+	return res
+
+
 # M18: door-state-aware. A closed, locked or barricaded door is not
 # walkable — only an open (or breached) door is. Planned routes still cross
 # closed doors via _connect (below), which routes through them deliberately
