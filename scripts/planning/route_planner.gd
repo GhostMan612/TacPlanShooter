@@ -9,6 +9,16 @@ extends RefCounted
 const NO_CELL := Vector2i(-1, -1)
 const ACTION_LOOKAHEAD_CELLS := 3
 
+# REA-A1 (Door Kickers, IDEAS-ONLY): single-tap hold. A hold is a wait with
+# no go-code to pick — the reserved HOLD code. It compiles through the
+# existing _append_wait path into a WAIT_GO_CODE(HOLD) command, so the
+# operative stops at that node until the code is issued; it is released the
+# same way as any go-code (SimWorld.schedule_go_code(HOLD_GO_CODE)), which
+# is also what TapInController.toggle_hold does when the player taps a held
+# token mid-execution. Because the hold lives in the waits dict, it is part
+# of the pre-play snapshot and survives a mission restart with the plan.
+const HOLD_GO_CODE := &"HOLD"
+
 
 # M18: door-state-aware. A closed, locked or barricaded door is not
 # walkable — only an open (or breached) door is. Planned routes still cross
@@ -237,3 +247,54 @@ static func move_cmd(c: Vector2i, floor_idx: int = 0) -> AgentCommand:
 	cmd.target_cell = c
 	cmd.target_floor = floor_idx
 	return cmd
+
+
+# --- Pre-play plan + single-tap hold (REA-A1: Door Kickers, IDEAS-ONLY) ---
+
+static func is_hold(waits: Dictionary, cell: Vector2i, floor_idx: int = 0) -> bool:
+	var k3 := Vector3i(cell.x, cell.y, floor_idx)
+	if waits.has(k3):
+		return StringName(String(waits[k3])) == HOLD_GO_CODE
+	if floor_idx == 0 and waits.has(cell):
+		return StringName(String(waits[cell])) == HOLD_GO_CODE
+	return false
+
+
+static func toggle_hold(waits: Dictionary, cell: Vector2i, floor_idx: int = 0) -> bool:
+	# Single tap on a token's node: set a hold there (returns true), or
+	# clear the hold if one is already set (returns false). A node that
+	# already waits on a real go-code is left alone — a hold never silently
+	# clobbers a go-code wait. Key shape follows the floor, matching
+	# PlanningRoot._node_storage_key (Vector3i off floor 0, Vector2i on
+	# it); both shapes are recognised when clearing, matching _node_entry.
+	var k3 := Vector3i(cell.x, cell.y, floor_idx)
+	for k in [k3, cell]:
+		if waits.has(k):
+			if StringName(String(waits[k])) == HOLD_GO_CODE:
+				waits.erase(k)
+				return false
+			return false
+	if floor_idx != 0:
+		waits[k3] = HOLD_GO_CODE
+	else:
+		waits[cell] = HOLD_GO_CODE
+	return true
+
+
+# Freezes the routes/waits/orders as drawn before the first Play into the
+# serializable form TacticalPlanSchema defines. The caller persists it with
+# TacticalPlanSchema.save_preplay_plan and restores it on mission (re)start
+# with restore_preplay_plan. Pure data — no clock, no RNG — so a restored
+# plan replays exactly.
+static func snapshot_preplay_plan(mission_id: String, mission_sha256: String, routes: Dictionary, waits: Dictionary, orders: Dictionary) -> Dictionary:
+	return TacticalPlanSchema.build_preplay_plan(mission_id, mission_sha256, routes, waits, orders)
+
+
+static func restore_preplay_plan(plan: Dictionary) -> Dictionary:
+	if plan.is_empty():
+		return {"routes": {}, "waits": {}, "orders": {}}
+	return {
+		"routes": TacticalPlanSchema.preplay_routes(plan),
+		"waits": TacticalPlanSchema.preplay_waits(plan),
+		"orders": TacticalPlanSchema.preplay_orders(plan),
+	}
