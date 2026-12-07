@@ -183,7 +183,7 @@ static func build_preplay_plan(mission_id: String, mission_sha256: String, route
 			if c is Vector2i:
 				var cv: Vector2i = c
 				cells.append([cv.x, cv.y])
-		ser_routes[String(int(op_id))] = cells
+		ser_routes[str(op_id)] = cells
 	var ser_waits := {}
 	for op_id in waits.keys():
 		var nodes_in: Variant = waits[op_id]
@@ -195,7 +195,7 @@ static func build_preplay_plan(mission_id: String, mission_sha256: String, route
 			if key_str == "":
 				continue
 			nodes[key_str] = String((nodes_in as Dictionary)[k])
-		ser_waits[String(int(op_id))] = nodes
+		ser_waits[str(op_id)] = nodes
 	var ser_orders := {}
 	for op_id in orders.keys():
 		var nodes_in: Variant = orders[op_id]
@@ -213,7 +213,7 @@ static func build_preplay_plan(mission_id: String, mission_sha256: String, route
 			for field in (order_in as Dictionary).keys():
 				ser_order[String(field)] = _json_safe_value((order_in as Dictionary)[field])
 			nodes[key_str] = ser_order
-		ser_orders[String(int(op_id))] = nodes
+		ser_orders[str(op_id)] = nodes
 	return {
 		"schema_version": PREPLAY_PLAN_VERSION,
 		"mission_id": mission_id,
