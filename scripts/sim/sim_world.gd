@@ -589,6 +589,14 @@ func snapshot_data() -> Dictionary:
 		"victory": victory.to_dict(),
 		"switch_system": switch_system.to_array(),
 		"switch_visited": _sorted_keys_arr(_switch_visited),
+		# S7: overlay state is sim state — gas is written by
+		# spread_gas and decays every tick, so it belongs in the
+		# snapshot and hence in state_hash(). PackedByteArray
+		# stringifies to a JSON int array; restore accepts both
+		# that and an in-memory PackedByteArray.
+		"gas_map": gas_map,
+		"damage_map": damage_map,
+		"fog_map": fog_map,
 	}
 	if not recon_pings.is_empty():
 		snap_out["recon_pings"] = recon_pings.duplicate(true)
@@ -633,6 +641,27 @@ static func _pairs_to_int_dict(pairs: Array) -> Dictionary:
 	var out := {}
 	for p in pairs:
 		out[int(p[0])] = int(p[1])
+	return out
+
+
+# S7: rebuild one overlay map from a snapshot value. Accepts an
+# in-memory PackedByteArray or a JSON-parsed Array of ints (replay
+# manifests round-trip through JSON, so restore sees Arrays). A
+# short/long value is clipped/padded to the current map size with the
+# default fill; any other shape yields an all-default map.
+static func _overlay_from_snapshot(v: Variant, size: int, fill: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(size)
+	out.fill(fill)
+	if v is PackedByteArray:
+		var src: PackedByteArray = v
+		for i in range(mini(src.size(), size)):
+			out[i] = src[i]
+	elif v is Array:
+		var arr: Array = v
+		for i in range(mini(arr.size(), size)):
+			if arr[i] is int or arr[i] is float:
+				out[i] = clampi(int(arr[i]), 0, 255)
 	return out
 
 
@@ -728,6 +757,18 @@ func restore_from_data(d: Dictionary) -> void:
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
+	# S7: restore the overlay state captured in snapshot_data(), so a
+	# snapshot taken after a smoke grenade restores the gas instead of
+	# keeping whatever the world decayed to. Keys are absent in
+	# pre-S7 snapshots/manifests — the maps are left as they are in
+	# that case (the pre-S7 behaviour).
+	var overlay_n := maxi(1, map.width_cells * map.height_cells)
+	if d.has("gas_map"):
+		gas_map = _overlay_from_snapshot(d["gas_map"], overlay_n, 0)
+	if d.has("damage_map"):
+		damage_map = _overlay_from_snapshot(d["damage_map"], overlay_n, 0)
+	if d.has("fog_map"):
+		fog_map = _overlay_from_snapshot(d["fog_map"], overlay_n, 255)
 
 
 func state_hash() -> String:
