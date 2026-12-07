@@ -42,6 +42,13 @@ var patrol_points: Array[Vector2i] = []
 var patrol_index: int = 0
 var patrol_dwell_ticks: int = 0
 
+# REA (Frozen Synapse, ideas-only): true when this brain is a
+# planner-scripted stand-in for the ghost preview — hypothetical orders
+# the planner assigned to play the enemy's hand against the plan. A
+# simulation only, never an order sent to the live AI; contact reactions
+# (GOAP) still run once the enemy spots a friendly.
+var hypothetical: bool = false
+
 
 func configure(p_archetype: StringName, p_doctrine: int = 1) -> void:
 	archetype = p_archetype if not String(p_archetype).is_empty() else &"patrol_sentry"
@@ -134,6 +141,7 @@ func to_dict() -> Dictionary:
 		"bcx": bound_goal_cell.x,
 		"bcy": bound_goal_cell.y,
 		"last_ct": last_callout_target,
+		"hypothetical": hypothetical,
 	}
 	if not patrol_points.is_empty():
 		var pts: Array = []
@@ -175,6 +183,7 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.ally_suppressing = bool(d.get("ally_sup", false))
 	e.bound_goal_cell = Vector2i(int(d.get("bcx", -1)), int(d.get("bcy", -1)))
 	e.last_callout_target = int(d.get("last_ct", -1))
+	e.hypothetical = bool(d.get("hypothetical", false))
 	for raw_pt in d.get("patrol_pts", []):
 		if typeof(raw_pt) == TYPE_ARRAY and (raw_pt as Array).size() >= 2:
 			e.patrol_points.append(Vector2i(int(raw_pt[0]), int(raw_pt[1])))
