@@ -208,7 +208,16 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 			var id: int = int(listeners[li]["id"])
 			var brain: EnemyAi = enemies[id]
 			if kind == &"door_breach":
-				brain.heard_breach_cell = ev_cell
+				# S14: an enemy breaching a door itself already knows about
+				# it — hearing its own breach must not send it off on a
+				# breach_counter plan for a door it just opened. The
+				# breach_counter goal only clears heard_breach_cell via
+				# PreAimFatalFunnel, and the planner can pick RePeek
+				# instead (same cost, satisfies F_PRE_AIMED) — so the
+				# breacher would loop Fallback/RePeek forever and never
+				# resume its queue. Other enemies still hear the breach.
+				if brain.breach_cell != ev_cell:
+					brain.heard_breach_cell = ev_cell
 				blackboard.escalate(id)
 			elif kind == &"gunshot_unsuppressed":
 				if not blackboard.has_threat(id):
