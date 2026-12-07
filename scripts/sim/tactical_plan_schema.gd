@@ -8,6 +8,36 @@ extends RefCounted
 
 const SCHEMA_VERSION: int = 1
 
+# R6 (1998) go-codes Alpha–Delta: four codes, reusable, team- or
+# phase-scoped. Ideas-only reimplementation of the behavioural spec.
+const GO_CODES: Array[StringName] = [&"alpha", &"bravo", &"charlie", &"delta"]
+
+
+# Validates one waypoint order dict (the `orders` map consumed by
+# RoutePlanner._append_node): mode and speed are orthogonal fields, the
+# go-code must be one of the four, and the action must be a known
+# ActionKind. Returns the list of offending keys (empty = valid).
+# Waits (hold-at-waypoint) live in the separate `waits` map, not here.
+static func validate_waypoint_order(order: Dictionary) -> Array[String]:
+	var reasons: Array[String] = []
+	if order.has("mode"):
+		var mode_name := StringName(String(order["mode"]))
+		if mode_name != &"" and not CombatSystem.MODES.has(mode_name):
+			reasons.append("mode")
+	if order.has("speed"):
+		var speed_name := StringName(String(order["speed"]))
+		if speed_name != &"" and not AgentCommand.SPEEDS.has(speed_name):
+			reasons.append("speed")
+	if order.has("go_code"):
+		var code := StringName(String(order["go_code"]))
+		if code != &"" and not GO_CODES.has(code):
+			reasons.append("go_code")
+	if order.has("action"):
+		var ak := int(order["action"])
+		if ak < int(AgentCommand.ActionKind.NONE) or ak > int(AgentCommand.ActionKind.SMOKE):
+			reasons.append("action")
+	return reasons
+
 
 static func default_difficulty_profile(difficulty: int) -> Dictionary:
 	var idx: int = clampi(difficulty, 0, SimConstants.REACTION_MULTIPLIERS.size() - 1)
