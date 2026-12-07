@@ -8,22 +8,63 @@ inside it in this operation. All verification below is remote-only.**
 
 ## Live head
 
-- **Remote `main`:** `d3d986f4` (full SHA verified via the commits API;
-  see the merge table) — `feat(perf): hot-loop hygiene batch — AI stagger,
-  distance_squared_to, untyped warning, lookup caching (PF-K) (#40)`
-  (6 Dec 2026, merged 2026-12-07T00:19:11Z)
-- **Prior main in this snapshot series:** `e39bbb9` (6 Dec 2026) — eight
-  merges since (the profiling wave 2 + Windows packaging P1; see below).
+- **Remote `main`:** `4c6787fc` (full SHA `4c6787fc2053e5cabe00711aa5e1ae830e76fa4b`,
+  verified via the commits API) — `fix(recursion): close wave-2 follow-ups
+  2/4/5 — CPU sampler in scripts/debug/, blueprint WAV refs, REPO_STATE
+  correction (#42)` (merged 2026-12-07T03:52:01Z, squash, single parent
+  `08e75010`).
+- **Prior main in this snapshot series:** `d3d986f4` (6 Dec 2026, PF-K merge).
+  The eight merges listed in the wave table below are unchanged history.
 - **Default branch:** `main`. Repo: `GhostMan612/TacPlanShooter` (public).
-- **PF-K merge-commit CI:** not yet started at time of writing — the merge
-  landed 00:19:11Z and the actions-runs query for head `d3d986f4` returned
-  `total_count: 0` at ~00:21Z. Run IDs to be recorded once the runs exist;
-  do not claim green until they are read.
+- **Merge-commit CI on `4c6787fc`:** GREEN — Headless 47745285561 + MP Lobby
+  47745285689, both `success` (created 2026-12-07T03:52:03Z, read via the
+  actions-runs API). PR-head CI on #42 was also green (Headless 47744580187 +
+  MP Lobby 47744580104).
+- **Found during #42 review, NOT fixed:** `_read_gpu_ms()` reads the
+  FrameTelemetry node with `.get("gpu_ms")`, but the GPU value is exposed
+  as the `get_gpu_ms()` method, not a `gpu_ms` var — the lookup returns
+  null and the GPU leg is inert in production (CPU fallback carries the
+  proxy). Activating it is a behavior change needing its own review + the
+  pending C11 device verification.
 
 ## Open pull requests (0)
 
-- **0 open PRs at main `d3d986f4`.** This snapshot PR itself is the only open
+- **0 open PRs at main `4c6787fc`.** This snapshot PR itself is the only open
   PR once opened; the count above is as of the main head recorded here.
+
+## Self-aware repo placement (docs PR, 7 Dec 2026 — this PR)
+
+Audit + reconciliation reports placed in-repo so any agent can learn the
+repo from the repo itself. All placed files are byte-identical copies of the
+workspace sources (no edits, no summarizing); sources were workspace
+working files, copied as-is.
+
+- `docs/audits/tacplanshooter-adversarial-audit-2026-12-04.md` — Dec 4
+  adversarial audit, baseline main `314418c`, verdict NOT RECONCILED,
+  24 MAJOR + 66 minor.
+- `docs/audits/tacplanshooter-profiling-audit-2026-12-05.md` — Dec 5
+  profiling audit, baseline main `6738487`, verdict NOT RECONCILED,
+  11 MAJOR + 18 minor.
+- `docs/audits/recursion-reverification-2026-12-06.md` — Wave-2 final
+  recursion re-verification, verified head `08e75010`: 47/52 PASS, plus
+  addendum for PR #42: **50/52 PASS** (remaining FAILs: PF-A CI step
+  absent, WAV reimport of 15 files).
+- `docs/reconciliation/specs/tacplanshooter-reconciliation-spec-2026-12-04.md`
+  — reconciliation spec S1–S22 for the Dec 4 audit.
+- `docs/reconciliation/specs/tacplanshooter-device-qa-spec-2026-12-06.md`
+  — device QA spec (PF-H), laptop/Moto scope; Glenn runs it.
+- `docs/reconciliation/specs/tacplanshooter-windows-packaging-track-2026-12-04.md`
+  — Windows Desktop packaging lens track, baseline main `8a028ca`.
+- `docs/reconciliation/specs/pf-j-wav-reimport-spec.md` — WAV reimport
+  spec for the remaining 15 live files (laptop-only, editor import).
+- **Skipped as already present:** `docs/audits/
+  tacplanshooter-profiling-delta-2026-12-06.md` — already on main, blob
+  SHA verified byte-identical to the workspace copy.
+- **NOT placed:** no standalone PF-G stage-2 spec file exists. Stage 2
+  (real Android thermal signal via native bridge) is specced only in the
+  PF-G PR body (`scripts/autoload/thermal_source.gd` carries the comment
+  "specced in the PF-G PR body, not built here"). No spec file was
+  fabricated; stage 2 remains laptop-only and open (see below).
 
 ## Open handbook draft PRs
 
@@ -124,10 +165,10 @@ history via the commits API (short SHAs below are the merge commits):
 - **Negative controls (closed unmerged, as intended):** PR #28 (leak) —
   CI run 47675247214 failed as intended; PR #29 (missing RESULT) — CI run
   47675250523 failed as intended. Both scratch branches deleted.
-- **Device QA spec (no PR, laptop queue):**
-  `~/workspace/your_files/tacplanshooter-device-qa-spec-2026-12-06.md`
+- **Device QA spec (laptop queue):**
+  `docs/reconciliation/specs/tacplanshooter-device-qa-spec-2026-12-06.md`
   (55,821 bytes, 691 lines) — PF-H in full, laptop/Moto scope. Glenn runs
-  it; it is not in the repo.
+  it; placed in-repo by the self-aware docs PR (7 Dec 2026).
 - **PF-K worker note (flagged, no effect):** the PF-K worker ran one
   read-only `git status` inside the held local clone
   (`~/workspace/repos/TacPlanShooter`). Flagged here per the wave record;
@@ -140,7 +181,7 @@ history via the commits API (short SHAs below are the merge commits):
   P-m5, P-m6, P-m8, P-m10, P-m11, P-m12, P-m13, P-m15, P-m17, P-m18
   (minor). The verdict stands until a re-audit is run.**
   Baseline audit 5 Dec 2026 against main `6738487`
-  (`~/workspace/your_files/tacplanshooter-profiling-audit-2026-12-05.md`);
+  (`docs/audits/tacplanshooter-profiling-audit-2026-12-05.md`);
   delta track 6 Dec 2026 against main `3f342cc` confirms the verdict stands
   (report: `docs/audits/tacplanshooter-profiling-delta-2026-12-06.md`).
 - Scorecard (baseline): 0 compliant / 5 partial / 3 violated (Packs 1, 3, 8) /
@@ -242,7 +283,9 @@ history via the commits API (short SHAs below are the merge commits):
   (device QA spec, laptop/Moto scope); Glenn runs it.
 - **D9, D10, D13:** open as recorded in prior snapshots; not re-verified
   from the remote in this operation. None decided here.
-- **Reconciliation spec S1–S22** (5 Dec 2026): S22 closed (see above);
+- **Reconciliation spec S1–S22** (5 Dec 2026,
+  `docs/reconciliation/specs/tacplanshooter-reconciliation-spec-2026-12-04.md`):
+  S22 closed (see above);
   still open, needs Glenn — workflow edits S1–S4 (token-blocked, his
   browser), real audio S5/S12 (placeholder WAVs — PF-J dropped 10 dead
   ones; the remaining 15 real-audio files still need the laptop-only
@@ -259,7 +302,8 @@ history via the commits API (short SHAs below are the merge commits):
 - **PF-G stage 2** — real Android thermal signal via
   `PowerManager.getCurrentThermalStatus()` native bridge; laptop-only.
 - **WAV reimport of the remaining 15 files** — laptop-only, spec at
-  `~/workspace/tacplan-packaging-wave/pf-j-wav-reimport-spec.md`.
+  `docs/reconciliation/specs/pf-j-wav-reimport-spec.md` (placed in-repo by
+  the self-aware docs PR, 7 Dec 2026).
   (PF-J removed 10 dead placeholder WAVs; the 15 live ones still carry
   `.import` files with no `[params]` section — P-m7 provenance.)
 - **House-rule note** (carried): the repo's `AGENTS.md` says "never commit
