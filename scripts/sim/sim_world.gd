@@ -7,21 +7,9 @@ extends RefCounted
 
 const DT := 1.0 / 60.0
 
-# M19: a move blocked for this many ticks (3.0 s at 60 Hz) halts the
-# operative instead of retrying the same step forever. A halted operative
-# counts toward check_mission's all_finished, so the mission can terminate
-# (AAR / RP) instead of softlocking. Matches the collision-halt precedent,
-# which also terminates via halted = true.
-const BLOCKED_HALT_TICKS := 180
-
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
-# PR-C (M10): DeterministicRng is the sim's single RNG. The combat draws
-# in CombatSystem, the procedural map generator, and the lockstep
-# handshake seed all run through this instance, so the handshake state
-# and the world RNG state are the same object.
-var rng := DeterministicRng.new()
-var rng_seed_value: int = 0
+var rng := RandomNumberGenerator.new()
 var tick := 0
 var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
@@ -44,6 +32,8 @@ var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
 var switch_system := SwitchSystem.new()
+var special_objects := SpecialObjectSystem.new()
+var difficulty: int = int(SimConstants.Difficulty.VETERAN)
 var _switch_visited: Dictionary = {}
 var drones: Array[SimDrone] = []
 var vehicles: Array[SimVehicle] = []
@@ -109,15 +99,15 @@ func tick_overlays() -> void:
 			damage_map[i] = maxi(0, damage_map[i] - 8)
 
 
-func setup(p_map: GreyboxMap, seed_value: int) -> void:
+func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConstants.Difficulty.VETERAN)) -> void:
 	map = GreyboxMap.from_dict(p_map.to_dict())
+	difficulty = clampi(p_difficulty, 0, 2)
 	reset_overlays()
 	floor_maps.clear()
 	floor_maps.append(map)
 	for fl in range(1, map.floor_count):
 		floor_maps.append(map.slice_map(fl))
-	rng = DeterministicRng.from_seed(seed_value)
-	rng_seed_value = seed_value
+	rng.seed = seed_value
 	tick = 0
 	go_codes_issued.clear()
 	go_code_stream.clear()
@@ -148,9 +138,11 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	ballistics = BallisticsSuppression.new()
 	victory = VictoryConditions.new()
 	switch_system = SwitchSystem.new()
+	special_objects = SpecialObjectSystem.new()
 	_switch_visited.clear()
 	for fl in range(floor_maps.size()):
 		switch_system.load_from_map(floor_maps[fl], fl)
+		special_objects.load_from_map(floor_maps[fl], fl, difficulty)
 
 
 func map_on_floor(f: int) -> GreyboxMap:
@@ -184,6 +176,26 @@ func add_enemy(id: int, spawn_cell: Vector2i, archetype: StringName, facing_deg:
 	return o
 
 
+func configure_enemy_patrol(id: int, raw_patrol: Array, rand_patrol: bool = false, radius: int = PatrolRouteGenerator.DEFAULT_RADIUS) -> Array[Vector2i]:
+	var actor: SimOperative = enemy_actors.get(id)
+	var brain: EnemyAi = ai.enemies.get(id)
+	if actor == null or brain == null:
+		return []
+	var fmap := map_on_floor(actor.floor_idx)
+	var origin := GridUtil.cell_of(actor.pos)
+	var pts: Array[Vector2i] = []
+	if not raw_patrol.is_empty():
+		pts = PatrolRouteGenerator.normalize_waypoints(fmap, origin, raw_patrol)
+	elif rand_patrol:
+		pts = PatrolRouteGenerator.generate_seeded_loop(fmap, origin, int(rng.seed), id, actor.floor_idx, radius)
+	if not pts.is_empty():
+		brain.patrol_points = pts
+		brain.patrol_index = 0
+		brain.patrol_dwell_ticks = 0
+		brain.state = int(EnemyAi.State.PATROL)
+	return pts
+
+
 func add_hostage(id: int, spawn_cell: Vector2i, p_floor: int = 0) -> SimHostage:
 	var h := SimHostage.new()
 	h.id = id
@@ -212,8 +224,7 @@ func _step_hostages() -> void:
 			for op in operatives:
 				if op.faction_id != 0 or not op.is_alive() or op.floor_idx != h.floor_idx:
 					continue
-				# PF-K (P-m12): pure threshold check — compare squared distances.
-				if op.pos.distance_squared_to(h.pos) <= 1.5 * 1.5 and CombatSystem.line_clear(op.pos, h.pos, segs):
+				if op.pos.distance_to(h.pos) <= 1.5 and CombatSystem.line_clear(op.pos, h.pos, segs):
 					h.state = int(SimHostage.State.FOLLOWING)
 					h.escort_op_id = op.id
 					journal.append({"t": tick, "ev": &"hostage_rescued", "hostage": h.id, "op": op.id})
@@ -272,8 +283,7 @@ func _step_custody() -> void:
 		if e == null or not e.is_alive():
 			continue
 		for op in operatives:
-			# PF-K (P-m12): pure threshold check — compare squared distances.
-			if op.faction_id == 0 and op.is_alive() and op.floor_idx == e.floor_idx and op.pos.distance_squared_to(e.pos) <= 1.5 * 1.5:
+			if op.faction_id == 0 and op.is_alive() and op.floor_idx == e.floor_idx and op.pos.distance_to(e.pos) <= 1.5:
 				secured_enemies[eid] = true
 				journal.append({"t": tick, "ev": &"enemy_secured", "op": eid, "by": op.id})
 				break
@@ -426,9 +436,11 @@ func check_mission() -> Dictionary:
 			var cell := CpuCommander._cell_from_entry(obj)
 			if fm.in_bounds(cell) and not _has_ops_at_floor(cell, fl):
 				objectives_left += 1
+	var special_left := special_objects.incomplete_count() if special_objects != null else 0
+	var detonated := special_objects.any_detonated() if special_objects != null else false
 	var all_dead := not operatives.is_empty() and dead == operatives.size()
-	var complete := all_dead or (all_finished and pending.is_empty() and entities.is_empty())
-	return {"complete": complete, "dead": dead, "alive": alive, "objectives_left": objectives_left}
+	var complete := all_dead or (not detonated and all_finished and pending.is_empty() and entities.is_empty() and special_left == 0)
+	return {"complete": complete, "dead": dead, "alive": alive, "objectives_left": objectives_left + special_left, "detonated": detonated}
 
 
 func _has_ops_at_floor(c: Vector2i, f: int) -> bool:
@@ -475,6 +487,7 @@ func step() -> void:
 	combat.resolve(self)
 	_step_hostages()
 	_step_custody()
+	special_objects.step(self)
 	victory.step(self)
 
 
@@ -561,8 +574,8 @@ func snapshot_data() -> Dictionary:
 		vehicles_arr.append(vehicle.to_dict())
 	var snap_out := {
 		"tick": tick,
-		"rng_seed": rng_seed_value,
-		"rng_state": rng.to_state(),
+		"rng_seed": rng.seed,
+		"rng_state": rng.state,
 		"go_issued": issued_arr,
 		"map": map.to_dict(),
 		"floor_maps": extra_floors,
@@ -599,6 +612,10 @@ func snapshot_data() -> Dictionary:
 		snap_out["hostages"] = h_arr
 	if not secured_enemies.is_empty():
 		snap_out["secured_enemies"] = _int_dict_pairs(secured_enemies)
+	if difficulty != int(SimConstants.Difficulty.VETERAN):
+		snap_out["difficulty"] = difficulty
+	if special_objects != null and not special_objects.is_empty_state():
+		snap_out["special_objects"] = special_objects.to_dict()
 	return snap_out
 
 
@@ -647,17 +664,8 @@ func restore_from_data(d: Dictionary) -> void:
 	for sp_row in d.get("secured_enemies", []):
 		secured_enemies[int(sp_row[0])] = true
 	tick = int(d["tick"])
-	rng_seed_value = int(d["rng_seed"])
-	# PR-C (M10): rng_state is a DeterministicRng state dict. Legacy
-	# snapshots/manifests stored a RandomNumberGenerator int state, which
-	# cannot resume this stream; for those, restart the stream from the
-	# seed. That is exact for every real use: initial snapshots are always
-	# captured at tick 0, before any draw, where from_seed IS the state.
-	var rs: Variant = d.get("rng_state", {})
-	if rs is Dictionary:
-		rng = DeterministicRng.from_state(rs as Dictionary)
-	else:
-		rng = DeterministicRng.from_seed(rng_seed_value)
+	rng.seed = int(d["rng_seed"])
+	rng.state = int(d["rng_state"])
 	go_codes_issued.clear()
 	for s in d.get("go_issued", []):
 		go_codes_issued[StringName(String(s))] = true
@@ -725,6 +733,8 @@ func restore_from_data(d: Dictionary) -> void:
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
 	victory = VictoryConditions.from_dict(d.get("victory", {}))
 	switch_system = SwitchSystem.from_array(d.get("switch_system", []))
+	difficulty = clampi(int(d.get("difficulty", int(SimConstants.Difficulty.VETERAN))), 0, 2)
+	special_objects = SpecialObjectSystem.from_dict(d.get("special_objects", {}))
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
@@ -749,8 +759,7 @@ func _process_pending() -> void:
 				sound_event(cell, &"door_breach")
 				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
 				for h in hostages:
-					# PF-K (P-m12): pure threshold check — compare squared distances.
-					if h.is_alive() and h.floor_idx == fl and h.pos.distance_squared_to(blast_pos) <= 3.5 * 3.5:
+					if h.is_alive() and h.floor_idx == fl and h.pos.distance_to(blast_pos) <= 3.5:
 						h.duck_ticks = maxi(h.duck_ticks, 90)
 				journal.append({"t": tick, "ev": &"breach_opened", "cx": cell.x, "cy": cell.y, "floor": fl})
 		else:
@@ -802,15 +811,8 @@ func _step_operative(o: SimOperative) -> void:
 				_step_move(o, cmd)
 				return
 			AgentCommand.CommandType.SET_MODE:
-				# m53: an unknown ROE string is rejected loudly instead of
-				# silently falling through to advance-like behaviour — the
-				# mode is left unchanged and the bad command is dropped.
-				if cmd.mode_name != &"" and not CombatSystem.MODES.has(cmd.mode_name):
-					push_error("TacPlanShooter: rejecting unknown ROE mode '%s' for operative %d (valid: engage/advance/escort)" % [String(cmd.mode_name), o.id])
-					journal.append({"t": tick, "ev": &"mode_rejected", "op": o.id, "mode": String(cmd.mode_name)})
-				else:
-					o.mode_name = cmd.mode_name
-					journal.append({"t": tick, "ev": &"mode_set", "op": o.id, "mode": String(cmd.mode_name)})
+				o.mode_name = cmd.mode_name
+				journal.append({"t": tick, "ev": &"mode_set", "op": o.id, "mode": String(cmd.mode_name)})
 				o.queue.advance_cursor()
 			AgentCommand.CommandType.USE_STAIRS:
 				o.floor_idx = clampi(cmd.target_floor, 0, maxi(floor_maps.size() - 1, 0))
@@ -838,21 +840,7 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 			o.queue.advance_cursor()
 			return
 		var path := GridPathfinder.find_path(fmap, start, goal)
-		if path.is_empty():
-			# M20: find_path returns [] both when the goal is unreachable
-			# and when the operative's own start cell is solid (e.g. a door
-			# closed under it) — journal it instead of silently dropping
-			# the move. start == goal returns [goal] (size 1), not [].
-			var reason := "no_route"
-			if fmap.is_solid(start):
-				reason = "start_solid"
-			elif fmap.is_solid(goal):
-				reason = "goal_solid"
-			journal.append({"t": tick, "ev": &"move_unreachable", "op": o.id, "tx": int(goal.x), "ty": int(goal.y), "sx": int(start.x), "sy": int(start.y), "reason": reason})
-			o.queue.advance_cursor()
-			return
-		if path.size() == 1:
-			# start == goal: already there.
+		if path.size() <= 1:
 			o.queue.advance_cursor()
 			return
 		var centers := PackedVector2Array()
@@ -888,16 +876,6 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 			if o.move_blocked_from == 0:
 				o.move_blocked_from = tick
 				journal.append({"t": tick, "ev": &"move_blocked", "op": o.id, "x": cand.x, "y": cand.y})
-			elif tick - o.move_blocked_from >= BLOCKED_HALT_TICKS:
-				# M19: blocked too long (door closed mid-route, no replan
-				# available) — halt instead of retrying forever. The halt
-				# lets check_mission's all_finished become true so the
-				# mission can reach the AAR; the journal records why.
-				o.halted = true
-				o.active_path = PackedVector2Array()
-				o.path_index = 0
-				o.move_blocked_from = 0
-				journal.append({"t": tick, "ev": &"move_blocked_halt", "op": o.id, "x": cand.x, "y": cand.y, "blocked_for": BLOCKED_HALT_TICKS})
 			break
 		o.pos = cand
 		o.path_index = next_idx
@@ -940,9 +918,7 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 	var fmap := map_on_floor(o.floor_idx)
 	var target := cmd.target_cell
 	var target_center := Vector2(target) + Vector2(0.5, 0.5)
-	# PF-K (P-m12): pure threshold check — compare squared distances.
-	var range_cells := float(SimConstants.ACTION_MAX_RANGE_CELLS)
-	var in_range := o.pos.distance_squared_to(target_center) <= range_cells * range_cells
+	var in_range := o.pos.distance_to(target_center) <= float(SimConstants.ACTION_MAX_RANGE_CELLS)
 	var is_door := fmap.door_cells.has(target)
 	var is_door_tool := (
 		cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE
@@ -1033,16 +1009,6 @@ func _step_entities() -> void:
 	entities = keep
 
 
-# M14: faction of the operative that threw/spawned an entity (flashbang,
-# frag). Unknown thrower ids fail safe to the player faction, so an
-# unattributed blast can only affect non-player actors.
-func _thrower_faction(op_id: int) -> int:
-	for op in combat.actors(self):
-		if op.id == op_id:
-			return op.faction_id
-	return 0
-
-
 func _apply_entity_effect(e: SimEntity) -> void:
 	if e.kind == int(AgentCommand.ActionKind.TEAR_GAS):
 		ai.influence.add_smoke_zone(GridUtil.cell_of(e.pos), 2, tick + 240)
@@ -1056,25 +1022,18 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		for eid_raw in enemy_actors.keys():
 			var enemy: SimOperative = enemy_actors[eid_raw]
 			if enemy != null and enemy.is_alive() and enemy.floor_idx == e.floor_idx:
-				# PF-K (P-m12): pure threshold check — compare squared distances.
-				if enemy.pos.distance_squared_to(e.pos) <= 5.5 * 5.5:
+				if enemy.pos.distance_to(e.pos) <= 5.5:
 					var ec := GridUtil.cell_of(enemy.pos)
 					recon_pings.append({"cell": [ec.x, ec.y], "floor": e.floor_idx, "until_tick": tick + 360, "id": enemy.id})
 		journal.append({"t": tick, "ev": &"underdoor_recon", "op": e.op_id, "pings": recon_pings.size()})
 		return
 	if e.kind == int(AgentCommand.ActionKind.FLASHBANG):
 		var segs: Array = map_on_floor(e.floor_idx).get_wall_segments()
-		var thrower_faction := _thrower_faction(e.op_id)
 		for op in combat.actors(self):
 			if op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 				continue
-			# PF-K (P-m12): pure threshold check — compare squared distances.
-			if op.pos.distance_squared_to(e.pos) <= 2.5 * 2.5 and CombatSystem.line_clear(e.pos, op.pos, segs):
-				# M14: a flashbang suppresses only the other faction — the
-				# thrower's own squad is not suppressed by its own bang.
-				# (The stun/morale half below stays enemy-only; see M15.)
-				if op.faction_id != thrower_faction:
-					ballistics.apply_suppression(op.id, 60)
+			if op.pos.distance_to(e.pos) <= 2.5 and CombatSystem.line_clear(e.pos, op.pos, segs):
+				ballistics.apply_suppression(op.id, 60)
 				if ai.enemies.has(op.id):
 					var brain: EnemyAi = ai.enemies[op.id]
 					var alert_before: int = ai.blackboard.alert_of(op.id)
@@ -1085,25 +1044,15 @@ func _apply_entity_effect(e: SimEntity) -> void:
 					ai.blackboard.set_alert(op.id, maxi(alert_before, int(ThreatBlackboard.Alert.ALERTED)))
 					journal.append({"t": tick, "ev": &"flash_stun", "op": op.id, "by": e.op_id, "ticks": brain.stun_ticks})
 		for h in hostages:
-			# PF-K (P-m12): pure threshold check — compare squared distances.
-			if h.is_alive() and h.floor_idx == e.floor_idx and h.pos.distance_squared_to(e.pos) <= 3.5 * 3.5:
+			if h.is_alive() and h.floor_idx == e.floor_idx and h.pos.distance_to(e.pos) <= 3.5:
 				h.duck_ticks = maxi(h.duck_ticks, 90)
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
-	# PF-K (P-m12): pure threshold checks below — compare squared distances.
-	var frag_r := float(SimConstants.FRAG_RADIUS_CELLS)
 	for op in combat.actors(self):
 		if op.id == e.op_id or op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
 			continue
-		# M14 (reverted for frags): a frag is deliberately indiscriminate —
-		# it wounds the thrower's own squad too. The determinism harness
-		# pins this as intended behavior ("danger close" is a player
-		# decision): tests/determinism_harness.gd ~line 540 asserts a
-		# friendly caught in the blast takes FRAG_DAMAGE. The faction
-		# check applies to flashbangs only (above); enemy GOAP already
-		# refuses frags when a hostage is near.
-		if op.pos.distance_squared_to(e.pos) <= frag_r * frag_r:
+		if op.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
 			op.hp = maxi(op.hp - SimConstants.FRAG_DAMAGE, 0)
 			if op.hp == 0:
 				op.health = &"kia"
@@ -1113,9 +1062,9 @@ func _apply_entity_effect(e: SimEntity) -> void:
 	for h in hostages:
 		if not h.is_alive() or h.floor_idx != e.floor_idx:
 			continue
-		if h.pos.distance_squared_to(e.pos) <= frag_r * frag_r:
+		if h.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
 			h.hp = maxi(h.hp - SimConstants.FRAG_DAMAGE, 0)
-			if h.pos.distance_squared_to(e.pos) <= 0.75 * 0.75:
+			if h.pos.distance_to(e.pos) <= 0.75:
 				h.hp = 0
 			h.duck_ticks = maxi(h.duck_ticks, 90)
 			if h.hp == 0:
@@ -1163,9 +1112,8 @@ static func _polyline_intersects(a: Array[Vector2], b: Array[Vector2]) -> bool:
 
 
 static func _point_on_segment(p: Vector2, a: Vector2, b: Vector2) -> bool:
-	# PF-K (P-m12): pure threshold check — compare squared distances.
 	if (b - a).length_squared() < 0.0001:
-		return p.distance_squared_to(a) < 0.001 * 0.001
+		return p.distance_to(a) < 0.001
 	var cross := (p - a).cross(b - a)
 	if absf(cross) > 1e-4:
 		return false

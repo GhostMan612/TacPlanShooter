@@ -1,0 +1,578 @@
+# As Above, So Below. As Within, So Without.
+# The Future Dictates the Past and the Past is Always Present.
+
+"""Toxic Creationz Studio audio bridge for the Godot 4 asset vault forge.
+
+TCS exposes its AI co-producer in two ways:
+
+1. ``mcp/daw_mcp_server.py`` — a FastMCP server over stdio (needs ``mcp`` +
+   ``pydantic`` and the DAW running). Tool names are things like
+   ``forge_game_sfx_batch`` and ``generate_bgm_arrangement``.
+2. The native DAW's JSON-RPC IPC on ``127.0.0.1:9450`` — newline-delimited
+   requests with methods like ``game.forge_sfx_batch`` and
+   ``audio.export_seamless_loop``.
+
+This bridge talks to both, using the *real* tool names and argument shapes,
+plus the legacy REST endpoint. When nothing is running it returns ``None`` and
+the caller uses its deterministic NumPy LUFS fallback.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from studio_service.foundry_config import FoundryConfig
+
+DAW_HOST = os.environ.get("TCS_DAW_HOST", "127.0.0.1")
+DAW_PORT = int(os.environ.get("TCS_DAW_PORT", "9450"))
+
+# Correct TCS MCP tool names (from mcp/daw_mcp_server.py).
+MCP_TOOL_FOR_CATEGORY = {
+    "sfx": "forge_game_sfx_batch",
+    "ui": "forge_ui_sound_bank",
+    "bgm": "generate_bgm_arrangement",
+    "stem": "generate_ai_audio_stem",
+    "loop": "export_seamless_game_loop",
+    "adaptive": "export_adaptive_bgm_stems",
+    "pack": "export_godot_audio_pack",
+}
+
+# Legacy candidates kept so older TCS builds can still be discovered.
+AUDIO_TOOL_CANDIDATES = tuple(MCP_TOOL_FOR_CATEGORY.values()) + (
+    "generate_audio",
+    "render_audio",
+    "generate_bgm",
+    "generate_sfx",
+    "synthesize_audio",
+)
+
+AUDIO_SUFFIXES = (".wav", ".aiff", ".aif", ".flac", ".ogg")
+SFX_CATEGORIES = {
+    "tap": "ui_click",
+    "swipe": "ui_swipe",
+    "confirm": "ui_confirm",
+    "back": "ui_back",
+    "error": "ui_error",
+    "unlock": "ui_unlock",
+    "gunshot": "gunshot_tactical",
+    "footstep": "footstep_tactical",
+    "impact": "impact_metal",
+    "ambience": "ambience_room",
+}
+
+
+def _json_rpc_http(url: str, method: str, params: dict | None = None, req_id: int = 1, timeout: int = 15) -> dict:
+    payload = {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _json_rpc_stdio(cmd: list[str], cwd: str, method: str, params: dict | None = None, timeout: int = 30) -> dict:
+    init_req = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "godot4-asset-vault", "version": "2.0.0"},
+            },
+        }
+    )
+    call_req = json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}})
+    proc = subprocess.run(
+        cmd,
+        cwd=cwd,
+        input=f"{init_req}\n{call_req}\n",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    for line in reversed(proc.stdout.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if parsed.get("id") == 2:
+            return parsed
+    raise RuntimeError("No matching JSON-RPC response from TCS MCP stdio server")
+
+
+def _daw_rpc(method: str, params: dict | None = None, timeout: int = 30) -> dict | None:
+    """Call the DAW's native newline-delimited JSON-RPC IPC directly."""
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    try:
+        with socket.create_connection((DAW_HOST, DAW_PORT), timeout=4) as sock:
+            sock.settimeout(timeout)
+            sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+            buffer = b""
+            deadline = timeout
+            while deadline > 0:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buffer += chunk
+                if b"\n" in buffer:
+                    break
+                deadline -= 1
+        line = buffer.split(b"\n", 1)[0].decode("utf-8")
+        response = json.loads(line)
+        if "error" in response:
+            return None
+        result = response.get("result")
+        return result if isinstance(result, dict) else None
+    except (OSError, TimeoutError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def _seed_from(prompt: str) -> int:
+    return int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 1_000_000
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9]+", "_", text.strip()).strip("_")[:32].lower() or "audio"
+
+
+def _collect_audio_paths(node, found: list[Path]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.lower() in ("output_dir", "directory", "dir") and isinstance(value, str):
+                p = Path(value)
+                if p.is_dir():
+                    found.extend(sorted(f for f in p.rglob("*") if f.suffix.lower() in AUDIO_SUFFIXES))
+            else:
+                _collect_audio_paths(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_audio_paths(item, found)
+    elif isinstance(node, str):
+        candidate = Path(node)
+        if node.lower().endswith(AUDIO_SUFFIXES) and candidate.is_file():
+            found.append(candidate)
+
+
+def _extract_audio_payload(payload: dict, output_path: Path) -> bool:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    for key in ("output_path", "file_path", "wav_path", "path"):
+        val = payload.get(key)
+        if isinstance(val, str) and Path(val).is_file():
+            shutil.copy2(Path(val), output_path)
+            return True
+    for key in ("audio_base64", "wav_base64", "data_base64"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            output_path.write_bytes(base64.b64decode(val))
+            return True
+    found: list[Path] = []
+    _collect_audio_paths(payload, found)
+    if found:
+        shutil.copy2(found[0], output_path)
+        return True
+    return False
+
+
+def _unpack_mcp_result(rpc_response: dict, output_path: Path) -> bool:
+    result = rpc_response.get("result")
+    if not isinstance(result, dict):
+        return False
+    if _extract_audio_payload(result, output_path):
+        return True
+    for item in result.get("content", []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "audio" and isinstance(item.get("data"), str):
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(base64.b64decode(item["data"]))
+            return True
+        text = item.get("text")
+        if isinstance(text, str) and text.strip().startswith("{"):
+            try:
+                if _extract_audio_payload(json.loads(text), output_path):
+                    return True
+            except json.JSONDecodeError:
+                pass
+    return False
+
+
+def _copy_generated_wav(result: dict, output_path: Path) -> bool:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    found: list[Path] = []
+    _collect_audio_paths(result, found)
+    found = [p for p in found if p.resolve() != output_path.resolve()]
+    if found:
+        shutil.copy2(found[0], output_path)
+        return True
+    return False
+
+
+def _discover_mcp_tool(mcp_url: str, preferred_tool: str) -> str:
+    if preferred_tool:
+        return preferred_tool
+    try:
+        listed = _json_rpc_http(mcp_url, "tools/list", {}, req_id=1, timeout=4)
+        names = [t.get("name", "") for t in listed.get("result", {}).get("tools", []) if isinstance(t, dict)]
+        for candidate in AUDIO_TOOL_CANDIDATES:
+            if candidate in names:
+                return candidate
+        if names:
+            return names[0]
+    except Exception:
+        pass
+    return AUDIO_TOOL_CANDIDATES[0]
+
+
+def _mcp_arguments(tool_name: str, prompt: str, category: str, duration_s: float, output_path: Path, target_lufs: float) -> dict:
+    seed = _seed_from(prompt)
+    if tool_name == "forge_game_sfx_batch":
+        return {
+            "category": SFX_CATEGORIES.get(category, "ui_click"),
+            "count": 1,
+            "seed": seed,
+            "output_path": str(output_path.parent),
+            "prefix": _slug(category),
+            "duration_sec": min(10.0, max(0.05, float(duration_s))),
+            "peak_db": -1.0,
+            "import_first_to_track": -1,
+        }
+    if tool_name == "generate_bgm_arrangement":
+        return {"genre": "cinematic tactical", "key": "Am", "energy": 4, "bars": 8, "seed": seed, "bpm": 120.0}
+    if tool_name == "generate_ai_audio_stem":
+        return {
+            "prompt": prompt,
+            "duration_sec": float(duration_s),
+            "key": "Am",
+            "bpm": 120.0,
+            "backend": "auto",
+            "clip_name": _slug(prompt),
+        }
+    if tool_name == "export_seamless_game_loop":
+        return {
+            "start_beat": 0.0,
+            "end_beat": 8.0,
+            "output_path": str(output_path),
+            "tail_seconds": 2.0,
+            "target_lufs": target_lufs,
+        }
+    if tool_name == "export_adaptive_bgm_stems":
+        return {
+            "start_beat": 0.0,
+            "end_beat": 8.0,
+            "output_path": str(output_path.parent),
+            "layers": {"calm": [0], "combat": [1]},
+            "target_lufs": target_lufs,
+        }
+    if tool_name == "export_godot_audio_pack":
+        return {"output_path": str(output_path.parent), "include_manifest": True, "bpm": 120.0}
+    if tool_name == "forge_ui_sound_bank":
+        return {"seed": seed}
+    return {"prompt": prompt, "category": category, "duration_sec": float(duration_s)}
+
+
+def try_tcs_mcp_audio(
+    prompt: str,
+    category: str,
+    duration_s: float,
+    output_path: Path,
+    target_lufs: float = -16.0,
+    cfg: FoundryConfig | None = None,
+) -> dict | None:
+    c = cfg or FoundryConfig()
+    mcp_url = os.environ.get("TCS_MCP_URL", f"{c.tcs_api_url.rstrip('/')}/mcp").strip()
+    mcp_cmd = os.environ.get("TCS_MCP_CMD", "").strip()
+    preferred_tool = os.environ.get("TCS_MCP_TOOL", "").strip() or MCP_TOOL_FOR_CATEGORY.get(category, "forge_game_sfx_batch")
+
+    if mcp_url:
+        try:
+            tool_name = _discover_mcp_tool(mcp_url, preferred_tool)
+            rpc = _json_rpc_http(
+                mcp_url,
+                "tools/call",
+                {"name": tool_name, "arguments": _mcp_arguments(tool_name, prompt, category, duration_s, output_path, target_lufs)},
+                req_id=2,
+                timeout=40,
+            )
+            if _unpack_mcp_result(rpc, output_path):
+                return {
+                    "engine": f"tcs_mcp_http:{tool_name}",
+                    "path": str(output_path),
+                    "duration_s": duration_s,
+                    "target_lufs": target_lufs,
+                }
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+            pass
+
+    if mcp_cmd and Path(c.tcs_repo_dir).exists():
+        try:
+            tool_name = preferred_tool
+            rpc = _json_rpc_stdio(
+                mcp_cmd.split(),
+                cwd=c.tcs_repo_dir,
+                method="tools/call",
+                params={"name": tool_name, "arguments": _mcp_arguments(tool_name, prompt, category, duration_s, output_path, target_lufs)},
+                timeout=45,
+            )
+            if _unpack_mcp_result(rpc, output_path):
+                return {
+                    "engine": f"tcs_mcp_stdio:{tool_name}",
+                    "path": str(output_path),
+                    "duration_s": duration_s,
+                    "target_lufs": target_lufs,
+                }
+        except Exception:
+            pass
+    return None
+
+
+def try_tcs_ipc_audio(
+    prompt: str,
+    category: str,
+    duration_s: float,
+    output_path: Path,
+    target_lufs: float = -16.0,
+    cfg: FoundryConfig | None = None,
+) -> dict | None:
+    """Generate audio through the DAW's native IPC (no FastMCP needed)."""
+    seed = _seed_from(prompt)
+    result: dict | None = None
+    method = ""
+    if category in ("sfx", "ui"):
+        method = "game.forge_sfx_batch"
+        result = _daw_rpc(
+            method,
+            {
+                "category": SFX_CATEGORIES.get(category, "ui_click"),
+                "count": 1,
+                "seed": seed,
+                "output_dir": str(output_path.parent),
+                "prefix": _slug(prompt),
+                "duration_sec": min(10.0, max(0.05, float(duration_s))),
+                "peak_db": -1.0,
+                "import_first_to_track": -1,
+            },
+            timeout=40,
+        )
+    elif category == "bgm":
+        _daw_rpc("bgm.generate", {"genre": "cinematic tactical", "key": "Am", "energy": 4, "bars": 8, "seed": seed}, timeout=40)
+        method = "audio.export_seamless_loop"
+        result = _daw_rpc(
+            method,
+            {
+                "start_beat": 0.0,
+                "end_beat": 8.0,
+                "output_path": str(output_path),
+                "tail_seconds": 2.0,
+                "target_lufs": target_lufs,
+            },
+            timeout=40,
+        )
+    else:
+        method = "game.forge_sfx_batch"
+        result = _daw_rpc(
+            method,
+            {
+                "category": "ambience_room",
+                "count": 1,
+                "seed": seed,
+                "output_dir": str(output_path.parent),
+                "prefix": _slug(prompt),
+                "duration_sec": float(duration_s),
+                "peak_db": -1.0,
+                "import_first_to_track": -1,
+            },
+            timeout=40,
+        )
+    if result is None:
+        return None
+    if _copy_generated_wav(result, output_path) or _extract_audio_payload(result, output_path):
+        return {
+            "engine": f"tcs_daw_ipc:{method}",
+            "path": str(output_path),
+            "duration_s": duration_s,
+            "target_lufs": target_lufs,
+        }
+    return None
+
+
+def try_tcs_rest_audio(
+    prompt: str,
+    category: str,
+    duration_s: float,
+    output_path: Path,
+    target_lufs: float = -16.0,
+    cfg: FoundryConfig | None = None,
+) -> dict | None:
+    c = cfg or FoundryConfig()
+    endpoint = os.environ.get("TCS_RENDER_ENDPOINT", "/api/v1/audio/generate")
+    url = f"{c.tcs_api_url.rstrip('/')}{endpoint}"
+    payload = {
+        "prompt": prompt,
+        "category": category,
+        "duration_s": duration_s,
+        "format": "wav",
+        "target_lufs": target_lufs,
+    }
+    try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            ctype = resp.headers.get("Content-Type", "")
+            raw = resp.read()
+            if "audio/" in ctype or raw[:4] == b"RIFF":
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(raw)
+                return {
+                    "engine": "tcs_rest_binary",
+                    "path": str(output_path),
+                    "duration_s": duration_s,
+                    "target_lufs": target_lufs,
+                }
+            if "application/json" in ctype:
+                if _extract_audio_payload(json.loads(raw.decode("utf-8")), output_path):
+                    return {
+                        "engine": "tcs_rest_json",
+                        "path": str(output_path),
+                        "duration_s": duration_s,
+                        "target_lufs": target_lufs,
+                    }
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        return None
+    return None
+
+
+def request_tcs_audio(
+    prompt: str,
+    category: str,
+    duration_s: float,
+    output_path: Path,
+    target_lufs: float = -16.0,
+    cfg: FoundryConfig | None = None,
+) -> dict | None:
+    for attempt in (
+        lambda: try_tcs_ipc_audio(prompt, category, duration_s, output_path, target_lufs, cfg),
+        lambda: try_tcs_mcp_audio(prompt, category, duration_s, output_path, target_lufs, cfg),
+        lambda: try_tcs_rest_audio(prompt, category, duration_s, output_path, target_lufs, cfg),
+    ):
+        result = attempt()
+        if result is not None:
+            return result
+    return None
+
+
+def tcs_generate_pack(
+    output_dir: Path,
+    bpm: float = 120.0,
+    cfg: FoundryConfig | None = None,
+) -> dict | None:
+    """Ask TCS to export its Godot audio pack over native IPC."""
+    result = _daw_rpc("game.export_godot_pack", {"output_dir": str(output_dir), "include_manifest": True, "bpm": bpm}, timeout=40)
+    if result is None:
+        return None
+    found: list[Path] = []
+    _collect_audio_paths(result, found)
+    return {"status": "ok", "engine": "tcs_daw_ipc:game.export_godot_pack", "files": [str(f) for f in found], "result": result}
+
+
+def probe_tcs(cfg: FoundryConfig | None = None) -> dict:
+    c = cfg or FoundryConfig()
+    mcp_url = os.environ.get("TCS_MCP_URL", f"{c.tcs_api_url.rstrip('/')}/mcp").strip()
+    mcp_tools: list[str] = []
+    mcp_online = False
+    try:
+        listed = _json_rpc_http(mcp_url, "tools/list", {}, req_id=1, timeout=3)
+        mcp_tools = [t.get("name", "") for t in listed.get("result", {}).get("tools", []) if isinstance(t, dict)]
+        mcp_online = True
+    except Exception:
+        pass
+
+    ipc_online = _daw_rpc("daw.get_state", {}, timeout=3) is not None
+
+    rest_online = False
+    try:
+        with urllib.request.urlopen(f"{c.tcs_api_url.rstrip('/')}/health", timeout=3) as resp:
+            rest_online = 200 <= resp.status < 400
+    except Exception:
+        pass
+
+    return {
+        "tcs_repo_dir": c.tcs_repo_dir,
+        "tcs_repo_exists": Path(c.tcs_repo_dir).exists(),
+        "tcs_daw_ipc": f"{DAW_HOST}:{DAW_PORT}",
+        "tcs_daw_ipc_online": ipc_online,
+        "tcs_api_url": c.tcs_api_url,
+        "tcs_rest_online": rest_online,
+        "tcs_mcp_url": mcp_url,
+        "tcs_mcp_online": mcp_online,
+        "tcs_mcp_tools": mcp_tools,
+        "expected_mcp_tools": list(MCP_TOOL_FOR_CATEGORY.values()),
+    }
+
+
+def run_self_test() -> dict:
+    with tempfile.TemporaryDirectory(prefix="tcs_bridge_test_") as tmp:
+        out_wav = Path(tmp) / "test.wav"
+        fake_b64 = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVE").decode("ascii")
+        rpc = {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": json.dumps({"wav_base64": fake_b64})}]}}
+        assert _unpack_mcp_result(rpc, out_wav) is True
+        assert out_wav.read_bytes().startswith(b"RIFF")
+
+        staged = Path(tmp) / "staged.wav"
+        staged.write_bytes(b"RIFF\x24\x00\x00\x00WAVE")
+        target = Path(tmp) / "copied.wav"
+        assert _copy_generated_wav({"files": [str(staged)]}, target) is True
+        assert target.read_bytes().startswith(b"RIFF")
+
+        for category, tool in MCP_TOOL_FOR_CATEGORY.items():
+            args = _mcp_arguments(tool, "cinematic ambient loop", category, 8.0, Path(tmp) / "out.wav", -16.0)
+            assert isinstance(args, dict) and args
+    return {
+        "status": "ok",
+        "self_test": "passed",
+        "transports": ["tcs_daw_ipc", "tcs_mcp_http", "tcs_mcp_stdio", "tcs_rest"],
+        "env_vars": ["TCS_DAW_HOST", "TCS_DAW_PORT", "TCS_API_URL", "TCS_MCP_URL", "TCS_MCP_CMD", "TCS_MCP_TOOL", "TCS_RENDER_ENDPOINT"],
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Toxic Creationz Studio MCP + IPC + REST audio bridge.")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--probe", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        print(json.dumps(run_self_test(), indent=2))
+        return 0
+    print(json.dumps(probe_tcs(), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

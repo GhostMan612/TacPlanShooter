@@ -33,20 +33,11 @@ var _wall_material: ShaderMaterial = null
 var _actor_textures: Array[Texture2D] = []
 var _dir_textures: Dictionary = {}
 var _lamps: Array[OmniLight3D] = []
-# PF-D: shared materials/meshes, created once in setup(). Previously every
-# actor/prop/door allocated its own StandardMaterial3D (and often its own
-# mesh) per build — 2 decal materials + 2 meshes per actor (up to ~50
-# actors), one material per prop (~400 per op09 build), one BoxMesh +
-# material per door per rebuild. All of these are now shared and bounded.
-var _prop_material: StandardMaterial3D = null
-var _ao_material: StandardMaterial3D = null
-var _door_mesh: BoxMesh = null
-var _door_materials: Dictionary = {}
-var _shadow_material: StandardMaterial3D = null
-var _shadow_mesh: PlaneMesh = null
-var _ring_mesh: TorusMesh = null
-var _ring_friendly_material: StandardMaterial3D = null
-var _ring_hostile_material: StandardMaterial3D = null
+var _sun: DirectionalLight3D = null
+var _world_env: WorldEnvironment = null
+var active_lighting: StringName = &"DAY"
+var _preset_lamp_energy: float = 0.0
+var _preset_lamp_color: Color = Color(1.0, 0.702, 0.278)
 
 
 func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
@@ -89,20 +80,20 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	camera = TacticalCamera3D.new()
 	camera.name = "TacticalCamera3D"
 	add_child(camera)
-	var sun := DirectionalLight3D.new()
-	sun.name = "TacticalSun"
-	sun.light_energy = 0.8
-	sun.rotation_degrees = Vector3(-52.0, 38.0, 0.0)
-	add_child(sun)
-	var env := WorldEnvironment.new()
+	_sun = DirectionalLight3D.new()
+	_sun.name = "TacticalSun"
+	_sun.light_energy = 0.8
+	_sun.rotation_degrees = Vector3(-52.0, 38.0, 0.0)
+	add_child(_sun)
+	_world_env = WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.05, 0.08, 0.12)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.30, 0.40, 0.54)
 	e.ambient_light_energy = 0.42
-	env.environment = e
-	add_child(env)
+	_world_env.environment = e
+	add_child(_world_env)
 	for i in range(4):
 		var lamp := OmniLight3D.new()
 		lamp.name = "AmbientLamp%d" % i
@@ -125,33 +116,6 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	var floor_normal := ResourceLoader.load("res://assets/textures/spacegrunts_25d_tileset_n.png", "Texture2D") as Texture2D
 	if floor_normal != null:
 		_floor_material.normal_texture = floor_normal
-	# PF-D: shared greybox materials — one instance each, reused by every
-	# floor/door/actor until the view is freed. Values are byte-identical
-	# to the per-instance materials they replace (see _build_props,
-	# _build_ao, _build_doors, _add_ground_decals).
-	_prop_material = StandardMaterial3D.new()
-	_prop_material.albedo_color = Color(0.28, 0.33, 0.40)
-	_prop_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	_ao_material = StandardMaterial3D.new()
-	_ao_material.albedo_color = Color(0.02, 0.04, 0.07, 0.42)
-	_ao_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_door_mesh = BoxMesh.new()
-	_door_materials = _build_door_materials()
-	_shadow_material = StandardMaterial3D.new()
-	_shadow_material.albedo_color = Color(0.0, 0.0, 0.0, 0.45)
-	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_shadow_mesh = PlaneMesh.new()
-	_shadow_mesh.size = Vector2(1.1, 0.7)
-	_ring_mesh = TorusMesh.new()
-	_ring_mesh.inner_radius = 0.48
-	_ring_mesh.outer_radius = 0.54
-	_ring_friendly_material = StandardMaterial3D.new()
-	_ring_friendly_material.albedo_color = Color(0.25, 0.9, 0.55, 0.85)
-	_ring_friendly_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ring_hostile_material = StandardMaterial3D.new()
-	_ring_hostile_material.albedo_color = Color(1.0, 0.35, 0.25, 0.85)
-	_ring_hostile_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var shader_path := "res://scripts/view3d/wall_cutaway.gdshader"
 	if ResourceLoader.exists(shader_path):
 		_wall_material = ShaderMaterial.new()
@@ -184,8 +148,10 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 			if tex != null:
 				_dir_textures[key] = tex
 	rebuild()
+	apply_lighting_preset(map.lighting if map != null else &"DAY")
 	camera.focus(cell_to_world(Vector2i(map.width_cells / 2, map.height_cells / 2), floor))
 	camera.on_resize(viewport)
+	_on_resize(viewport)
 
 
 func is_active() -> bool:
@@ -195,66 +161,6 @@ func is_active() -> bool:
 func set_fog(f: FogLayer) -> void:
 	if f != null and fog_overlay != null and map != null:
 		fog_overlay.configure(f, map, active_floor)
-
-
-# PF-F: the warmup surface for ShaderWarmup. Returns every live material
-# the 3D view draws on its first frames (floor, cutaway walls, fog
-# overlay, the shared prop / AO / door materials), deduplicated by
-# identity. PF-D: prop / AO / door materials are shared members created
-# once in setup(), so they are listed directly instead of being collected
-# from the live _floor_root children. All three door materials are listed
-# even if no door of that state exists on the current map — any state can
-# appear after a door-signature rebuild.
-func warmup_materials() -> Array[Material]:
-	var out: Array[Material] = []
-	if _floor_material != null and not out.has(_floor_material):
-		out.append(_floor_material)
-	if _wall_material != null and not out.has(_wall_material):
-		out.append(_wall_material)
-	if fog_overlay != null and fog_overlay.material != null and not out.has(fog_overlay.material):
-		out.append(fog_overlay.material)
-	if _prop_material != null and not out.has(_prop_material):
-		out.append(_prop_material)
-	if _ao_material != null and not out.has(_ao_material):
-		out.append(_ao_material)
-	for key in _door_materials.keys():
-		var dm: Material = _door_materials[key]
-		if dm != null and not out.has(dm):
-			out.append(dm)
-	return out
-
-
-# PF-D: the three door materials, by state. DoorSystem has five states
-# (OPEN, CLOSED_UNLOCKED, LOCKED, BARRICADED, BREACHED_DESTROYED) but the
-# old per-door code rendered only three looks: OPEN grey-blue, destroyed
-# dark + orange emission, and everything else red — preserved exactly.
-static func _build_door_materials() -> Dictionary:
-	var out := {}
-	var open_mat := StandardMaterial3D.new()
-	open_mat.albedo_color = Color(0.24, 0.30, 0.38)
-	open_mat.emission_enabled = true
-	open_mat.emission = open_mat.albedo_color * 0.3
-	out[&"OPEN"] = open_mat
-	var closed_mat := StandardMaterial3D.new()
-	closed_mat.albedo_color = Color(0.55, 0.20, 0.12)
-	closed_mat.emission_enabled = true
-	closed_mat.emission = closed_mat.albedo_color * 0.3
-	out[&"CLOSED"] = closed_mat
-	var destroyed_mat := StandardMaterial3D.new()
-	destroyed_mat.albedo_color = Color(0.16, 0.18, 0.21)
-	destroyed_mat.emission_enabled = true
-	destroyed_mat.emission = Color(0.95, 0.45, 0.10)
-	destroyed_mat.emission_energy_multiplier = 0.6
-	out[&"BREACHED_DESTROYED"] = destroyed_mat
-	return out
-
-
-func _door_material_for(state: StringName) -> StandardMaterial3D:
-	if state == &"OPEN":
-		return _door_materials[&"OPEN"]
-	if state == &"BREACHED_DESTROYED":
-		return _door_materials[&"BREACHED_DESTROYED"]
-	return _door_materials[&"CLOSED"]
 
 
 func update_routes(src: Dictionary) -> void:
@@ -274,13 +180,14 @@ func _on_breach_3d(p: Vector2) -> void:
 		decals.stamp_breach(wp)
 	if camera != null:
 		camera.shake(0.45)
-	# PF-D (P-m11): the ad-hoc breach flash lived here — one OmniLight3D
-	# per breach, outside the 4-light Vfx3D pool, timer-freed. Deleted:
-	# vfx.breach() above already spawns a pooled light (energy 14.0) plus
-	# ring, rubble and glow for the same event. No comment or test in the
-	# repo asserts the double-flash look is intentional, so the pooled
-	# flash is now the only one. If the double flash is ever wanted back,
-	# extend the Vfx3D pool — do not re-add an ad-hoc light here.
+	if is_inside_tree():
+		var flash := OmniLight3D.new()
+		flash.light_color = Color(1.0, 0.65, 0.2)
+		flash.omni_range = 6.0
+		flash.light_energy = 2.4
+		flash.position = wp + Vector3(0.0, 0.8, 0.0)
+		add_child(flash)
+		get_tree().create_timer(0.18).timeout.connect(flash.queue_free)
 
 
 func _on_op_damaged_3d(_id: int, _hp: int) -> void:
@@ -300,6 +207,11 @@ func set_active(value: bool) -> void:
 func on_resize(size: Vector2) -> void:
 	if camera != null:
 		camera.on_resize(size)
+	_on_resize(size)
+
+
+func _on_resize(_size: Vector2) -> void:
+	pass
 
 
 static func cell_to_world(cell: Vector2i, floor: int) -> Vector3:
@@ -361,7 +273,7 @@ func rebuild() -> void:
 	if world == null or map == null or _floor_root == null:
 		return
 	for child in _floor_root.get_children():
-		child.queue_free()
+		child.free()
 	_floor_meshes.clear()
 	var count: int = maxi(1, map.floor_count)
 	for f in range(count):
@@ -384,6 +296,87 @@ func rebuild() -> void:
 		_floor_meshes[f] = {"floor": plate, "walls": walls, "ao": ao}
 	_door_signature = _signature()
 	_apply_floor_visibility()
+	if map != null:
+		apply_lighting_preset(map.lighting)
+
+
+func apply_lighting_preset(preset: StringName) -> Dictionary:
+	var key := String(preset).strip_edges().to_upper()
+	var norm := &"DAY"
+	var sun_energy := 0.80
+	var sun_color := Color(1.0, 0.98, 0.94)
+	var ambient_color := Color(0.30, 0.40, 0.54)
+	var ambient_energy := 0.42
+	var bg := Color(0.05, 0.08, 0.12)
+	var lamp_energy := 0.0
+	var lamp_color := Color(1.0, 0.702, 0.278)
+	if key == "LOW_LIGHT" or key == "LOW LIGHT" or key == "DUSK":
+		norm = &"LOW_LIGHT"
+		sun_energy = 0.46
+		sun_color = Color(0.92, 0.78, 0.62)
+		ambient_color = Color(0.20, 0.24, 0.38)
+		ambient_energy = 0.30
+		bg = Color(0.03, 0.05, 0.09)
+		lamp_energy = 0.65
+		lamp_color = Color(1.0, 0.68, 0.28)
+	elif key == "NIGHT" or key == "DARK":
+		norm = &"NIGHT"
+		sun_energy = 0.22
+		sun_color = Color(0.55, 0.72, 0.95)
+		ambient_color = Color(0.10, 0.20, 0.32)
+		ambient_energy = 0.24
+		bg = Color(0.02, 0.03, 0.06)
+		lamp_energy = 0.90
+		lamp_color = Color(0.45, 0.88, 0.95)
+	elif key == "ALERT" or key == "EMERGENCY" or key == "EMERGENCY_RED":
+		norm = &"ALERT"
+		sun_energy = 0.30
+		sun_color = Color(1.0, 0.38, 0.32)
+		ambient_color = Color(0.34, 0.10, 0.12)
+		ambient_energy = 0.28
+		bg = Color(0.07, 0.02, 0.03)
+		lamp_energy = 1.15
+		lamp_color = Color(1.0, 0.22, 0.18)
+	active_lighting = norm
+	_preset_lamp_energy = lamp_energy
+	_preset_lamp_color = lamp_color
+	if _sun != null:
+		_sun.light_energy = sun_energy
+		_sun.light_color = sun_color
+	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.background_color = bg
+		_world_env.environment.ambient_light_color = ambient_color
+		_world_env.environment.ambient_light_energy = ambient_energy
+	if not _lamps.is_empty():
+		var spots: Array[Vector2i] = []
+		if map != null:
+			var fm: GreyboxMap = world.map_on_floor(active_floor) if world != null else map
+			if fm != null:
+				for so in fm.special_objects:
+					var sc := CpuCommander._cell_from_entry(so)
+					if fm.in_bounds(sc):
+						spots.append(sc)
+				for obj in fm.objectives:
+					var oc := CpuCommander._cell_from_entry(obj)
+					if fm.in_bounds(oc):
+						spots.append(oc)
+				if spots.is_empty():
+					spots.append(Vector2i(fm.width_cells / 4, fm.height_cells / 4))
+					spots.append(Vector2i(fm.width_cells * 3 / 4, fm.height_cells / 4))
+					spots.append(Vector2i(fm.width_cells / 4, fm.height_cells * 3 / 4))
+					spots.append(Vector2i(fm.width_cells * 3 / 4, fm.height_cells * 3 / 4))
+		for i in range(_lamps.size()):
+			var lamp := _lamps[i]
+			lamp.light_color = lamp_color
+			lamp.light_energy = lamp_energy if i < spots.size() else 0.0
+			if i < spots.size():
+				lamp.position = cell_to_world(spots[i], active_floor) + Vector3(0.0, 2.1, 0.0)
+	return {
+		"preset": active_lighting,
+		"sun_energy": sun_energy,
+		"ambient_energy": ambient_energy,
+		"lamp_energy": lamp_energy,
+	}
 
 
 func _build_floor(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
@@ -453,10 +446,10 @@ func _build_props(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "RoomProps%d" % floor
 	inst.multimesh = mm
-	# PF-D: one shared prop material for all floors/rebuilds (was a new
-	# StandardMaterial3D per floor per rebuild).
-	if _prop_material != null:
-		inst.material_override = _prop_material
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.28, 0.33, 0.40)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	inst.material_override = mat
 	return inst
 
 
@@ -480,10 +473,10 @@ func _build_ao(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "WallAO%d" % floor
 	inst.multimesh = mm
-	# PF-D: one shared AO material for all floors/rebuilds (was a new
-	# StandardMaterial3D per floor per rebuild).
-	if _ao_material != null:
-		inst.material_override = _ao_material
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.02, 0.04, 0.07, 0.42)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inst.material_override = mat
 	return inst
 
 
@@ -492,11 +485,18 @@ func _build_doors(fm: GreyboxMap, floor: int) -> void:
 		var c := Vector2i(key)
 		var box := MeshInstance3D.new()
 		box.name = "Door3D_%d_%d_f%d" % [c.x, c.y, floor]
-		# PF-D: one shared BoxMesh + one shared material per door state
-		# (was a new BoxMesh + new StandardMaterial3D per door per rebuild).
-		box.mesh = _door_mesh
+		var mesh := BoxMesh.new()
+		box.mesh = mesh
+		var mat := StandardMaterial3D.new()
 		var state := fm.door_state(c)
-		box.material_override = _door_material_for(state)
+		mat.albedo_color = Color(0.24, 0.30, 0.38) if state == &"OPEN" else Color(0.55, 0.20, 0.12)
+		mat.emission_enabled = true
+		mat.emission = mat.albedo_color * 0.3
+		if state == &"BREACHED_DESTROYED":
+			mat.albedo_color = Color(0.16, 0.18, 0.21)
+			mat.emission = Color(0.95, 0.45, 0.10)
+			mat.emission_energy_multiplier = 0.6
+		box.material_override = mat
 		box.position = cell_to_world(c, floor) + Vector3(0.0, 1.1, 0.0)
 		box.scale = Vector3(0.45, 0.55, 0.25) if state == &"BREACHED_DESTROYED" else Vector3(1.35, 2.2, 0.25)
 		_floor_root.add_child(box)
@@ -560,16 +560,11 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 			_sync_actor(enemy as SimOperative, seen, local_faction)
 	for h in w.hostages:
 		_sync_hostage(h, seen)
+	if w.special_objects != null and w.special_objects.any_detonated():
+		if active_lighting != &"ALERT":
+			apply_lighting_preset(&"ALERT")
 	_update_lamps(w)
-	# PF-D: apply_room_culling() had zero game-code callers (only the
-	# phase-C harness exercised it). Wire it into the camera sync path so
-	# distant room props hide around the camera focus (42-unit radius).
-	if ecosystem != null and camera != null:
-		ecosystem.apply_room_culling(camera.focus_point)
 	for id in _actors.keys():
-		if not is_instance_valid(_actors[id]):
-			_actors.erase(id)
-			continue
 		if not seen.has(id):
 			var stale := _actors[id] as Node3D
 			if stale != null:
@@ -580,7 +575,7 @@ func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
 	if h == null:
 		return
 	var key := 10000 + h.id
-	if not _actors.has(key) or not is_instance_valid(_actors[key]):
+	if not _actors.has(key):
 		var sprite := Sprite3D.new()
 		sprite.name = "Hostage%d" % h.id
 		sprite.billboard = 2
@@ -594,7 +589,7 @@ func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
 		_actor_root.add_child(sprite)
 		_actors[key] = sprite
 	var node := _actors[key] as Node3D
-	if not is_instance_valid(node):
+	if node == null:
 		return
 	seen[key] = true
 	node.visible = h.floor_idx == active_floor and h.is_alive() and h.state != int(SimHostage.State.EXTRACTED)
@@ -628,24 +623,39 @@ func _update_lamps(w: SimWorld) -> void:
 			continue
 		var entry: Dictionary = candidates[i]
 		lamp.global_position = (entry["pos"] as Vector3) + Vector3(0.0, 2.1, 0.0)
-		lamp.light_color = Color(1.0, 0.702, 0.278) if bool(entry["warm"]) else Color(0.176, 0.831, 0.745)
-		lamp.light_energy = 1.5 if i < 2 else 1.0
+		if active_lighting == &"ALERT" or active_lighting == &"NIGHT":
+			lamp.light_color = _preset_lamp_color
+			lamp.light_energy = _preset_lamp_energy
+		else:
+			var base_e := _preset_lamp_energy if _preset_lamp_energy > 0.0 else (1.5 if i < 2 else 1.0)
+			lamp.light_color = Color(1.0, 0.702, 0.278) if bool(entry["warm"]) else Color(0.176, 0.831, 0.745)
+			lamp.light_energy = base_e
 
 
 func _add_ground_decals(node: Node3D, friendly: bool) -> void:
-	# PF-D: 3 shared decal materials + 2 shared meshes for all actors
-	# (was a new PlaneMesh + material and TorusMesh + material per actor).
 	var shadow := MeshInstance3D.new()
 	shadow.name = "FootShadow"
-	shadow.mesh = _shadow_mesh
-	shadow.material_override = _shadow_material
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.1, 0.7)
+	shadow.mesh = plane
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.0, 0.0, 0.0, 0.45)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow.material_override = smat
 	shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	shadow.position = Vector3(0.0, -0.9, 0.0)
 	node.add_child(shadow)
 	var ring := MeshInstance3D.new()
 	ring.name = "SquadRing"
-	ring.mesh = _ring_mesh
-	ring.material_override = _ring_friendly_material if friendly else _ring_hostile_material
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.48
+	torus.outer_radius = 0.54
+	ring.mesh = torus
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.25, 0.9, 0.55, 0.85) if friendly else Color(1.0, 0.35, 0.25, 0.85)
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rmat
 	ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	ring.position = Vector3(0.0, -0.88, 0.0)
 	node.add_child(ring)
@@ -654,7 +664,7 @@ func _add_ground_decals(node: Node3D, friendly: bool) -> void:
 func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 	if o == null:
 		return
-	if not _actors.has(o.id) or not is_instance_valid(_actors[o.id]):
+	if not _actors.has(o.id):
 		var is_friendly: bool = o.faction_id == local_faction
 		var tint := Color(0.82, 0.92, 1.0) if is_friendly else Color(1.0, 0.82, 0.78)
 		var rig := Unit8DirSpriteRig.new()
@@ -664,7 +674,7 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 			_actors[o.id] = rig
 			_add_ground_decals(rig, is_friendly)
 		else:
-			rig.queue_free()
+			rig.free()
 			var sprite := Sprite3D.new()
 			sprite.name = "Actor%d" % o.id
 			sprite.billboard = 2
@@ -683,7 +693,7 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 			_actors[o.id] = sprite
 			_add_ground_decals(sprite, is_friendly)
 	var node := _actors[o.id] as Node3D
-	if not is_instance_valid(node):
+	if node == null:
 		return
 	seen[o.id] = true
 	node.visible = o.floor_idx == active_floor and o.is_alive()

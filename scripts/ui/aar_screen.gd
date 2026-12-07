@@ -25,7 +25,7 @@ func _ready() -> void:
 	var settings := ThemeManager.load_settings()
 	var pal := tm.palette()
 	var col := UiKit.build_screen(self, pal)
-	_bg_rect = get_node_or_null("%Background") as ColorRect
+	_bg_rect = get_node_or_null("Background") as ColorRect
 	if _bg_rect != null:
 		var c: Color = pal["bg"]
 		_bg_rect.color = Color(c.r, c.g, c.b, 0.72)
@@ -44,27 +44,14 @@ func _ready() -> void:
 		return
 	var grade_str := String(result.get("grade", ""))
 	var rp_val := int(result.get("rp", 0))
-	# PR-G (M22): the heading shows RP actually banked, not RP merely
-	# computed — on a failed mission only the partial credit is banked,
-	# and on a practice / two-player mission nothing is banked at all.
-	var rp_banked := int(result.get("rp_banked", rp_val))
-	var rp_forfeited := int(result.get("rp_forfeited", 0))
 	if grade_str != "" or rp_val > 0:
-		col.add_child(UiKit.heading("GRADE %s · +%d RP" % [grade_str if grade_str != "" else "B", rp_banked], pal, 32))
-	if result.has("rp_banked") and (not bool(result.get("completed", false)) or rp_forfeited > 0):
-		col.add_child(UiKit.caption("BANKED +%d RP · FORFEITED %d RP" % [rp_banked, rp_forfeited], pal, false))
-	var xp_recipients := int(result.get("xp_recipients", 0))
-	if xp_recipients > 0:
-		col.add_child(UiKit.caption("SQUAD XP +%d SPLIT %d WAYS" % [int(result.get("xp_pool", rp_banked)), xp_recipients], pal, false))
+		col.add_child(UiKit.heading("GRADE %s · +%d RP" % [grade_str if grade_str != "" else "B", rp_val], pal, 32))
 	col.add_child(UiKit.caption(String(result["reason"]), pal, false))
 	var summary := "%d/%d checkpoints reached · %d/%d operatives standing · %.1f s" % [
 		int(result["reached"]), int(result["checkpoints"]), int(result["alive"]),
 		int(result["operatives"]), float(result["ticks"]) * SimWorld.DT,
 	]
 	col.add_child(UiKit.caption(summary, pal))
-	if result.has("seed"):
-		# PR-C (M9): the mission seed, so a run can be reproduced exactly.
-		col.add_child(UiKit.caption("MISSION SEED %d · same seed, same dice" % int(result["seed"]), pal))
 	var next_path := String(result.get("next_map_path", ""))
 	if next_path != "" and bool(result.get("completed", false)):
 		col.add_child(UiKit.button("NEXT OPERATION", _on_next, settings))
@@ -118,6 +105,10 @@ func _timeline_lines() -> Array[String]:
 			out.append("t=%.1fs · AI %s" % [t_sec, String(e.get("callout", ""))])
 		elif ev == "stairs_used":
 			out.append("t=%.1fs · STAIRS -> F%d (%d,%d)" % [t_sec, int(e.get("floor", 0)) + 1, int(e.get("cx", 0)), int(e.get("cy", 0))])
+		elif ev == "special_object_complete":
+			out.append("t=%.1fs · %s COMPLETE (%d,%d)" % [t_sec, String(e.get("kind", "OBJECT")).to_upper(), int(e.get("cx", 0)), int(e.get("cy", 0))])
+		elif ev == "bomb_detonated":
+			out.append("t=%.1fs · BOMB DETONATED (%d,%d)" % [t_sec, int(e.get("cx", 0)), int(e.get("cy", 0))])
 		if out.size() >= 10:
 			break
 	var ops := int(result["operatives"])
@@ -153,10 +144,7 @@ func _on_replay() -> void:
 	if not replay_requested.get_connections().is_empty():
 		replay_requested.emit()
 	else:
-		# PR-J (M6): the LOADING route was removed (routed dead-end: no
-		# progress driver, no exit). Fall back to TITLE, as _leave does
-		# when there is no result to show.
-		ScreenRouter.goto_stage(ScreenRouter.Stage.TITLE)
+		ScreenRouter.goto_stage(ScreenRouter.Stage.LOADING)
 
 
 func _on_save_replay() -> void:

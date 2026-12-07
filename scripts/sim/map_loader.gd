@@ -52,6 +52,7 @@ static func _build_floor(d: Dictionary, floor_idx: int) -> GreyboxMap:
 	var m := GreyboxMap.new()
 	m.floor_index = floor_idx
 	m.tileset_theme = StringName(String(d.get("tileset_theme", "tactical_compound")))
+	m.lighting = StringName(String(d.get("lighting", "DAY")))
 	m.width_cells = int(d.get("width_cells", 16))
 	m.height_cells = int(d.get("height_cells", 12))
 	if floor_idx > 0:
@@ -84,8 +85,10 @@ static func _build_floor(d: Dictionary, floor_idx: int) -> GreyboxMap:
 	m.ai_spawns = floor_filter(d.get("ai_spawns", []), floor_idx)
 	m.hostage_spawns = floor_filter(d.get("hostage_spawns", []), floor_idx)
 	m.jammer_nodes = floor_filter(d.get("jammer_nodes", []), floor_idx)
+	m.switches = floor_filter(d.get("switches", []), floor_idx)
+	m.special_objects = floor_filter(d.get("special_objects", []), floor_idx)
 	if floor_idx > 0:
-		for lst in [m.objectives, m.ai_spawns, m.hostage_spawns]:
+		for lst in [m.objectives, m.ai_spawns, m.hostage_spawns, m.special_objects]:
 			for e in lst:
 				if e is Dictionary and e.has("cell"):
 					_carve_walkable(m, _snap(e["cell"]))
