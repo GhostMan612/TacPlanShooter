@@ -9,6 +9,20 @@ signal route_committed(op_id: int, waypoints: Array[Vector2i])
 signal cell_tapped(cell: Vector2i)
 signal execution_cell_tapped(cell: Vector2i)
 
+
+# Planning phase runs the shared sim object in TURN_BASED; execution runs
+# it in REAL_TIME. Same battle object, same update tail — only the pacing
+# changes (SimWorld.BattleMode; this controller's own Mode enum is the
+# UI input mode and is unrelated).
+func enter_planning_phase(world: SimWorld) -> void:
+	if world != null:
+		world.set_battle_mode(SimWorld.BattleMode.TURN_BASED)
+
+
+func enter_execution_phase(world: SimWorld) -> void:
+	if world != null:
+		world.set_battle_mode(SimWorld.BattleMode.REAL_TIME)
+
 enum Mode { OBSERVATION, ROUTING }
 
 const LONG_PRESS_SEC := 0.28
