@@ -43,6 +43,18 @@ func damage_for(caliber: StringName, armor: StringName) -> int:
 	return max(pen - int(ARMOR_TABLE.get(armor, 0)), 1)
 
 
+# REA (JA2, idea-level): the LOS walk yields a hit chance, not just a
+# boolean. Compose a base accuracy (e.g. CombatSystem.accuracy) with the
+# chance-to-get-through from Visibility.chance_to_get_through: a shot
+# that must pass a closed door, or has no path at all, is worth less than
+# the same shot in the open. Pure function — no RNG, no state — so it is
+# deterministic-sim-safe. Live fire resolution (CombatSystem._fire) does
+# not call this yet: wiring it in changes hit resolution and is a
+# follow-up decision, not part of this copy.
+static func effective_hit_chance(base_accuracy: float, chance_to_get_through: float) -> float:
+	return clampf(base_accuracy * clampf(chance_to_get_through, 0.0, 1.0), 0.0, 1.0)
+
+
 func apply_suppression(op_id: int, ticks: int) -> void:
 	suppression[op_id] = mini(ticks, MAX_SUPPRESSION_TICKS)
 
