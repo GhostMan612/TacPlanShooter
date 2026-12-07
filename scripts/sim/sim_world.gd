@@ -46,6 +46,14 @@ var _funnel_visited: Dictionary = {}
 var gas_map := PackedByteArray()
 var damage_map := PackedByteArray()
 var fog_map := PackedByteArray()
+# REA three-layer fog (OpenXcom/Frozen Synapse, ideas-only): the sim-side fog
+# state — live refcounts, sticky discovered tiles, aged last-known contacts.
+# NOTE (S7, open Glenn decision): the byte-per-cell `fog_map` overlay above is
+# NOT written by this fog. Whether it becomes the render source of truth or is
+# deleted is still undecided; FogState is the sim source of truth and fog_map
+# is left exactly as it stands by this change.
+var fog_state: Visibility.FogState = null
+var _fog_dirty_key := ""
 
 
 static func overlay_index(cell: Vector2i, width: int) -> int:
@@ -99,10 +107,98 @@ func tick_overlays() -> void:
 			damage_map[i] = maxi(0, damage_map[i] - 8)
 
 
+func _init_fog() -> void:
+	fog_state = Visibility.FogState.new()
+	fog_state.setup(map.width_cells, map.height_cells)
+	_fog_dirty_key = ""
+
+
+# Dirty-driven fog refresh (OpenApoc §D2): recompute only when an observer
+# cell, an enemy cell, or door state changed since the last update; the live
+# layer is a pure function of that state, so skipping a tick changes nothing.
+# Runs after the operatives move so a spot halts the unit the same tick it
+# gains sight, before the next tick's movement and before combat resolves.
+func _update_fog() -> void:
+	if map == null:
+		return
+	if fog_state == null:
+		_init_fog()
+	var key := _fog_dirty_key_for()
+	if key == _fog_dirty_key:
+		return
+	_fog_dirty_key = key
+	var newly_spotted: Array = []
+	for fl in range(floor_maps.size()):
+		var fmap := floor_maps[fl]
+		var observers: Array = []
+		for o in operatives:
+			if o.is_alive() and o.floor_idx == fl:
+				observers.append({"id": o.id, "pos": o.pos, "floor": fl, "can_halt": true})
+		for d in drones:
+			if not d.destroyed and fl == 0:
+				observers.append({"id": -1000 - d.id, "pos": d.pos, "floor": 0, "can_halt": false})
+		if observers.is_empty():
+			fog_state.clear_floor_live(fl)
+			continue
+		var enemies: Array = []
+		for id in enemy_actors.keys():
+			var e: SimOperative = enemy_actors[id]
+			if e.is_alive() and e.floor_idx == fl:
+				enemies.append({"id": int(id), "pos": e.pos, "floor": fl})
+		newly_spotted.append_array(fog_state.update_for_floor(tick, fl, observers, enemies, fmap.get_wall_segments(), fmap.width_cells, fmap.height_cells))
+	_apply_spotted_halts(newly_spotted)
+
+
+func _fog_dirty_key_for() -> String:
+	var parts: Array = []
+	for o in operatives:
+		if o.is_alive():
+			var c := GridUtil.cell_of(o.pos)
+			parts.append([o.id, c.x, c.y, o.floor_idx])
+	for d in drones:
+		if not d.destroyed:
+			var c := GridUtil.cell_of(d.pos)
+			parts.append([-1000 - d.id, c.x, c.y, 0])
+	var eids: Array = enemy_actors.keys()
+	eids.sort()
+	for id in eids:
+		var e: SimOperative = enemy_actors[id]
+		if e.is_alive():
+			var c := GridUtil.cell_of(e.pos)
+			parts.append([int(id), c.x, c.y, e.floor_idx])
+	for fl in range(floor_maps.size()):
+		parts.append(str(floor_maps[fl].door_open))
+	return str(parts)
+
+
+# Frozen Synapse "stop and shoot on contact": a walking unit that newly spots
+# an enemy halts mid-route (halted, path dropped) so it is not stranded out of
+# cover by its own orders. Stationary units are already stopped and do not
+# halt. A tap-in override clears `halted` and resumes the unit, as with the
+# collision halt. Drone spots record the contact but halt nothing.
+func _apply_spotted_halts(newly_spotted: Array) -> void:
+	for spot in newly_spotted:
+		var oid := int(spot["observer_id"])
+		if oid < 0:
+			continue
+		var o := _find_operative_by_id(oid)
+		if o == null or not o.is_alive() or o.halted or o.done:
+			continue
+		if o.active_path.is_empty():
+			continue
+		o.halted = true
+		o.active_path = PackedVector2Array()
+		o.path_index = 0
+		o.move_carry = 0.0
+		var cell: Vector2i = spot["cell"]
+		journal.append({"t": tick, "ev": &"spotted_halt", "op": o.id, "enemy": int(spot["enemy_id"]), "cx": cell.x, "cy": cell.y, "floor": int(spot["floor"])})
+
+
 func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConstants.Difficulty.VETERAN)) -> void:
 	map = GreyboxMap.from_dict(p_map.to_dict())
 	difficulty = clampi(p_difficulty, 0, 2)
 	reset_overlays()
+	_init_fog()
 	floor_maps.clear()
 	floor_maps.append(map)
 	for fl in range(1, map.floor_count):
@@ -484,6 +580,7 @@ func step() -> void:
 	ai.step_world(self)
 	for o in operatives:
 		_step_operative(o)
+	_update_fog()
 	combat.resolve(self)
 	_step_hostages()
 	_step_custody()
@@ -574,6 +671,7 @@ func snapshot_data() -> Dictionary:
 		vehicles_arr.append(vehicle.to_dict())
 	var snap_out := {
 		"tick": tick,
+		"fog": fog_state.to_dict() if fog_state != null else {},
 		"rng_seed": rng.seed,
 		"rng_state": rng.state,
 		"go_issued": issued_arr,
@@ -738,6 +836,14 @@ func restore_from_data(d: Dictionary) -> void:
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
+	# Fog is derived state: restore the discovered memory, contacts, and the
+	# spotted baseline so the first post-load update does not re-report
+	# already-visible enemies as newly spotted (and spuriously halt units).
+	# The live layer itself is rebuilt by the next dirty-driven update.
+	if fog_state == null:
+		fog_state = Visibility.FogState.new()
+	fog_state.restore_from_dict(d.get("fog", {}))
+	_fog_dirty_key = ""
 
 
 func state_hash() -> String:

@@ -59,6 +59,27 @@ func live_polygons_cells() -> Array[PackedVector2Array]:
 	return polygons
 
 
+# Frozen Synapse dark-mode aging: the sim-side FogState keeps each spotted
+# enemy's last-known cell and the sim tick it was last seen. The UI renders
+# these greyed out with their age (fresh / stale / cold) — the memory
+# viewports above show where the player has been, this shows where the enemy
+# was last seen. Empty until the sim has run a fog update.
+func aged_contacts(world: SimWorld) -> Array:
+	if world == null or world.fog_state == null:
+		return []
+	return world.fog_state.aged_contacts(world.tick)
+
+
+# Per-tile fog layer for one cell, from the sim-side FogState
+# (Visibility.FogState.Layer: UNSEEN / DISCOVERED / LIVE). The two GPU
+# viewports above stay the render path; this is the query path for UI and
+# planning overlays that need tile truth instead of textures.
+func fog_layer_of(world: SimWorld, cell: Vector2i, floor_idx: int) -> int:
+	if world == null or world.fog_state == null:
+		return Visibility.FogState.Layer.UNSEEN
+	return world.fog_state.layer_of(cell, floor_idx)
+
+
 func _make_viewport(extent: Vector2i) -> SubViewport:
 	var vp := SubViewport.new()
 	vp.size = extent
