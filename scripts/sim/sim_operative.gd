@@ -24,6 +24,11 @@ var stance := &"normal"
 var hp := 100
 var queue: CommandQueue = null
 var cooldown_ticks := 0
+# Interrupt-duel lockout (JA2 idea-level, see CombatSystem): set when
+# this operative wins an interrupt; while > 0 they cannot interrupt
+# again — the "passed on a previous interrupt this turn is barred" bar.
+# Ticked down by CombatSystem.resolve().
+var interrupt_lockout_ticks: int = 0
 # M15: friendly magazine — parity with the hostile one on EnemyAi
 # (mag_size / ammo / reload_ticks_left). 30-round magazines; the reload
 # cycle is ticked by CombatSystem.resolve().
@@ -86,6 +91,13 @@ func firearms_accuracy_bonus() -> float:
 	return clampf(float(int(skills[&"firearms"]) - 50) * 0.002, -0.06, 0.10)
 
 
+# Base interrupt-duel points (JA2 CalcInterruptDuelPts base = effective
+# experience level): firearms skill mapped 0-100 -> 0-10, default 50
+# (untrained) -> 5.
+func interrupt_base_points() -> int:
+	return clampi(int(skills.get(&"firearms", 50)) / 10, 0, 10)
+
+
 func demolitions_fuse_ticks(base_fuse: int) -> int:
 	if not skills.has(&"demolitions"):
 		return base_fuse
@@ -106,6 +118,7 @@ func to_dict() -> Dictionary:
 		"stance": String(stance),
 		"hp": hp,
 		"cooldown": cooldown_ticks,
+		"int_lock": interrupt_lockout_ticks,
 		"fof": field_of_fire_deg,
 		"path": path_arr,
 		"path_index": path_index,
@@ -140,6 +153,7 @@ static func from_dict(d: Dictionary) -> SimOperative:
 	o.stance = StringName(String(d.get("stance", "normal")))
 	o.hp = int(d.get("hp", 100))
 	o.cooldown_ticks = int(d.get("cooldown", 0))
+	o.interrupt_lockout_ticks = int(d.get("int_lock", 0))
 	o.field_of_fire_deg = int(d.get("fof", -1))
 	var path_arr: Array = d.get("path", [])
 	var p := PackedVector2Array()

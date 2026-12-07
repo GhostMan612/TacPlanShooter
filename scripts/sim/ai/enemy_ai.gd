@@ -80,6 +80,13 @@ func is_stunned() -> bool:
 	return state == int(State.STUNNED)
 
 
+# Interrupt-duel modifier (JA2 duel-points modifiers, morale half):
+# morale 50 is neutral; high morale steadies the interrupt, low morale
+# shakes it. Suppression's -1 shock is applied by CombatSystem.
+func duel_points_modifier() -> int:
+	return morale / 10 - 5
+
+
 func ai_tick() -> void:
 	if state == int(State.SURRENDER):
 		return
