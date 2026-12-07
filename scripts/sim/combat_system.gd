@@ -11,6 +11,20 @@ const ENGAGE_HALF_ANGLE_DEG := 60.0
 const FRIENDLY_REACTION_TICKS := 12
 const FIRE_INTERVAL_TICKS := 12
 const SUPPRESS_TICKS := 45
+# Interrupt duel (JA2-Stracciatella TeamTurns.cc, READ-ONLY idea-level
+# reimplementation — no JA2 code is used here, only the behavioral spec
+# in tacplan-rea/deep-open-source.md §C1/§C8). When an operative is about
+# to fire, enemies who can see them duel on interrupt points; winners
+# fire first, smallest duel margin first. TacPlan has no AP economy, so
+# the MIN_APS_TO_INTERRUPT = 4 gate maps to "weapon ready with ammo"
+# (can_fire); there is no turn handover in this tick sim, so the queue
+# orders the winners' reaction shots ahead of the actor's shot and the
+# actor fires after them. Movement interrupts are not covered: the only
+# discrete "act" in this sim is firing.
+const AUTOMATIC_INTERRUPT := 10
+const INTERRUPT_MAX_POINTS := 9
+const INTERRUPT_LOCKOUT_TICKS := 24
+const INTERRUPT_LONG_RANGE_CELLS := 5.0
 const ENEMY_MORALE_HIT := 30
 const HIT_DAMAGE_SCALE := 10
 const WOUNDED_HP := 50
@@ -50,6 +64,8 @@ var fire_cooldowns := {}
 var sight := {}
 var calibers := {}
 var reactions := {}
+var hidden_interrupts := {}
+var interrupted_this_tick := {}
 
 
 static func armor_key(armor_class: StringName) -> StringName:
@@ -141,6 +157,160 @@ func can_fire(world: SimWorld, o: SimOperative) -> bool:
 	return true
 
 
+static func _can_see(world: SimWorld, watcher: SimOperative, target: SimOperative, segs_by_floor: Dictionary) -> bool:
+	var d := watcher.pos.distance_to(target.pos)
+	if d > ENGAGE_RANGE_CELLS:
+		return false
+	if mode_of(watcher) != MODE_CLEAR and absf(angle_diff(angle_to(watcher.pos, target.pos), watcher.facing_deg)) > ENGAGE_HALF_ANGLE_DEG:
+		return false
+	if not segs_by_floor.has(watcher.floor_idx):
+		segs_by_floor[watcher.floor_idx] = world.map_on_floor(watcher.floor_idx).get_wall_segments()
+	return line_clear(watcher.pos, target.pos, segs_by_floor[watcher.floor_idx])
+
+
+# True when no operative of `faction_id` currently has `o` as a sight
+# target — the hidden-interrupt analog (JA2 gfHiddenInterrupt): the
+# interrupt is real, but the other side has not seen the interrupter yet.
+func _is_hidden_from_faction(world: SimWorld, o: SimOperative, faction_id: int) -> bool:
+	for other in actors(world):
+		if other.faction_id != faction_id or other.id == o.id:
+			continue
+		var seen: Dictionary = sight.get(other.id, {})
+		if not seen.is_empty() and int(seen.get("target", -1)) == o.id:
+			return false
+	return true
+
+
+# Duel points, JA2 CalcInterruptDuelPts adapted to TacPlan fields.
+# Base is the operative's experience (firearms skill) plus the enemy
+# morale modifier; then the spec's additive modifiers: +1 watched
+# location (already tracking the actor), +1 opponent seen before,
+# -1 shock (suppressed), -distance/10 at range, +1 cautious at long
+# range while unseen, -2 running. Uncapped: callers cap at
+# INTERRUPT_MAX_POINTS and test AUTOMATIC_INTERRUPT on the raw total.
+func _duel_points(world: SimWorld, o: SimOperative, actor: SimOperative, dist: float) -> int:
+	var pts := o.interrupt_base_points()
+	if world.ai.enemies.has(o.id):
+		var brain: EnemyAi = world.ai.enemies[o.id]
+		pts += brain.duel_points_modifier()
+		if brain.suppression > 0:
+			pts -= 1
+	elif world.ballistics.suppressed_ticks(o.id) > 0:
+		pts -= 1
+	var seen: Dictionary = sight.get(o.id, {})
+	if not seen.is_empty() and int(seen.get("target", -1)) == actor.id:
+		pts += 1
+	var actor_seen: Dictionary = sight.get(actor.id, {})
+	if not actor_seen.is_empty() and int(actor_seen.get("target", -1)) == o.id:
+		pts += 1
+	pts -= int(dist) / 10
+	if o.stance == &"cautious" and dist > INTERRUPT_LONG_RANGE_CELLS and (actor_seen.is_empty() or int(actor_seen.get("target", -1)) != o.id):
+		pts += 1
+	if o.stance == &"blitz":
+		pts -= 2
+	return pts
+
+
+# Eligibility checklist, JA2 StandardInterruptConditionsMet adapted:
+# opposite faction, alive, weapon ready with ammo (the MIN_APS analog —
+# TacPlan has no AP economy), not locked out by a recent interrupt, not
+# already involved in an interrupt this tick, same floor, and can see
+# the actor. Hearing-only interrupts are not modeled: there is no
+# noise-propagation path into interrupts in this sim.
+func _interrupt_eligible(world: SimWorld, o: SimOperative, actor: SimOperative, segs_by_floor: Dictionary) -> bool:
+	if o.faction_id == actor.faction_id:
+		return false
+	if not o.is_alive() or o.interrupt_lockout_ticks > 0:
+		return false
+	if interrupted_this_tick.has(o.id):
+		return false
+	if not can_fire(world, o):
+		return false
+	if o.floor_idx != actor.floor_idx:
+		return false
+	return _can_see(world, o, actor, segs_by_floor)
+
+
+static func _interrupt_before(a: Dictionary, b: Dictionary) -> bool:
+	if bool(a["auto"]) != bool(b["auto"]):
+		return bool(a["auto"])
+	if int(a["margin"]) != int(b["margin"]):
+		return int(a["margin"]) < int(b["margin"])
+	return int(a["id"]) < int(b["id"])
+
+
+func _actor_by_id(world: SimWorld, id: int) -> SimOperative:
+	for o in actors(world):
+		if o.id == id:
+			return o
+	return null
+
+
+# Interrupt duel + margin-ordered queue, JA2 InterruptDuel /
+# ResolveInterruptsVs / AddToIntList adapted. Every enemy who can see
+# `actor` duels them; a raw total of AUTOMATIC_INTERRUPT or more wins
+# outright, otherwise the interrupter must beat the actor's points.
+# Winners are queued smallest margin first (closest duels interrupt
+# first), the actor's own shot stays pending first in line, and each
+# winner fires before the actor resumes. Returns false only when the
+# actor can no longer act (killed by an interrupt).
+func resolve_interrupts(world: SimWorld, actor: SimOperative, segs_by_floor: Dictionary) -> bool:
+	if interrupted_this_tick.has(actor.id):
+		return actor.is_alive()
+	var winners: Array = []
+	for other in actors(world):
+		if not _interrupt_eligible(world, other, actor, segs_by_floor):
+			continue
+		var dist := other.pos.distance_to(actor.pos)
+		var other_raw := _duel_points(world, other, actor, dist)
+		var actor_raw := _duel_points(world, actor, other, dist)
+		var other_pts := mini(other_raw, INTERRUPT_MAX_POINTS)
+		var actor_pts := mini(actor_raw, INTERRUPT_MAX_POINTS)
+		if other_raw >= AUTOMATIC_INTERRUPT or other_pts > actor_pts:
+			winners.append({
+				"id": other.id,
+				"margin": other_pts - actor_pts,
+				"auto": other_raw >= AUTOMATIC_INTERRUPT,
+				"hidden": _is_hidden_from_faction(world, other, actor.faction_id),
+			})
+	if winners.is_empty():
+		return actor.is_alive()
+	var ordered: Array = []
+	for w in winners:
+		var at := 0
+		while at < ordered.size() and _interrupt_before(ordered[at], w):
+			at += 1
+		ordered.insert(at, w)
+	interrupted_this_tick[actor.id] = true
+	for w in ordered:
+		var interrupter := _actor_by_id(world, int(w["id"]))
+		if interrupter == null or not interrupter.is_alive() or not can_fire(world, interrupter):
+			continue
+		interrupter.interrupt_lockout_ticks = INTERRUPT_LOCKOUT_TICKS
+		interrupted_this_tick[interrupter.id] = true
+		if bool(w["hidden"]):
+			hidden_interrupts[interrupter.id] = {"actor": actor.id, "faction": actor.faction_id, "tick": world.tick}
+		world.journal.append({"t": world.tick, "ev": &"interrupt", "op": interrupter.id, "target": actor.id, "margin": int(w["margin"]), "hidden": bool(w["hidden"])})
+		_fire(world, interrupter, actor)
+		if not actor.is_alive():
+			return false
+	return actor.is_alive()
+
+
+# Hidden interrupts are revealed (JA2 DisplayHiddenInterrupt) once any
+# operative of the interrupted side gains sight of the interrupter.
+func _reveal_hidden_interrupts(world: SimWorld) -> void:
+	for id in hidden_interrupts.keys():
+		var rec: Dictionary = hidden_interrupts[id]
+		var o := _actor_by_id(world, int(id))
+		if o == null or not o.is_alive():
+			hidden_interrupts.erase(id)
+			continue
+		if not _is_hidden_from_faction(world, o, int(rec["faction"])):
+			world.journal.append({"t": world.tick, "ev": &"interrupt_revealed", "op": int(id)})
+			hidden_interrupts.erase(id)
+
+
 func pick_target(shooter: SimOperative, all: Array[SimOperative], world: SimWorld, segs_by_floor: Dictionary) -> SimOperative:
 	var best: SimOperative = null
 	var best_d := INF
@@ -163,6 +333,11 @@ func pick_target(shooter: SimOperative, all: Array[SimOperative], world: SimWorl
 
 
 func resolve(world: SimWorld) -> void:
+	interrupted_this_tick.clear()
+	for o in actors(world):
+		if o.interrupt_lockout_ticks > 0:
+			o.interrupt_lockout_ticks -= 1
+	_reveal_hidden_interrupts(world)
 	for id in fire_cooldowns.keys():
 		var left := int(fire_cooldowns[id]) - 1
 		if left <= 0:
@@ -192,6 +367,8 @@ func resolve(world: SimWorld) -> void:
 		if world.tick - int(seen["since"]) < reaction_for_world(world, shooter.id):
 			continue
 		if fire_cooldowns.has(shooter.id):
+			continue
+		if not resolve_interrupts(world, shooter, segs_by_floor):
 			continue
 		_fire(world, shooter, target)
 
@@ -245,7 +422,13 @@ func to_dict() -> Dictionary:
 	cd_ids.sort()
 	for id in cd_ids:
 		cd_rows.append([int(id), int(fire_cooldowns[id])])
-	return {"sight": sight_rows, "calibers": cal_rows, "cooldowns": cd_rows}
+	var hi_rows: Array = []
+	var hi_ids: Array = hidden_interrupts.keys()
+	hi_ids.sort()
+	for id in hi_ids:
+		var r: Dictionary = hidden_interrupts[id]
+		hi_rows.append([int(id), int(r["actor"]), int(r["faction"]), int(r["tick"])])
+	return {"sight": sight_rows, "calibers": cal_rows, "cooldowns": cd_rows, "hidden_interrupts": hi_rows}
 
 
 static func from_dict(d: Dictionary) -> CombatSystem:
@@ -257,4 +440,6 @@ static func from_dict(d: Dictionary) -> CombatSystem:
 		c.reactions[int(row[0])] = int(row[2])
 	for row in d.get("cooldowns", []):
 		c.fire_cooldowns[int(row[0])] = int(row[1])
+	for row in d.get("hidden_interrupts", []):
+		c.hidden_interrupts[int(row[0])] = {"actor": int(row[1]), "faction": int(row[2]), "tick": int(row[3])}
 	return c
