@@ -97,8 +97,12 @@ history via the commits API (short SHAs below are the merge commits):
     "12 placeholder WAVs" is corrected here to **10** (3 `sfx_ui_blip_0x`
     + 7 `sfx_ui_squelch_0x`).
   - PF-K closes **P-M8 decision + P-m12 + P-m13 + P-m15** —
-    `ai_coordinator.gd` staggers threat/influence/facts work onto the
-    12-tick round-robin the GOAP replan already uses (~5 Hz per unit);
+    `ai_coordinator.gd` staggers the threat sweep onto the 12-tick
+    round-robin the GOAP replan already uses (~5 Hz per unit); the
+    influence-danger decimation was tried and reverted, so
+    `_refresh_influence_danger` still runs unconditionally every tick
+    (`ai_coordinator.gd:136`) — the stagger covers threat work, not
+    influence/facts (corrected 6 Dec, recursion re-check);
     `distance_squared_to` is live (3 hits `ai_coordinator.gd`, 1
     `combat_system.gd`, 11 `sim_world.gd` — the code-search API returned
     0 for this term, which is a search-index limitation, not an

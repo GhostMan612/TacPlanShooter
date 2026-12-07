@@ -17,11 +17,15 @@
 #     var, negative = n/a) so this file parses and runs with PF-A absent.
 #     Until PF-A lands there is no such node and this path is inert.
 #  2. CPU fallback (live today): sustained TIME_PROCESS pressure —
-#     rolling average over 120 frames > 12.0 ms. TIME_PROCESS is a 1 Hz
-#     rolling max, so a sustained average above the 12 ms spike/red line
-#     means every recent second contained an over-budget frame. The 12 ms
-#     line (not 13) is deliberate: it is the book's CPU-side red line,
-#     the same line PF-A's HUD uses for spikes.
+#     rolling average over 120 frames > 12.0 ms, read from the child
+#     CpuProcessSampler (scripts/debug/cpu_process_sampler.gd) so the
+#     Performance. call lives in scripts/debug/ per PF-A acceptance (5)
+#     while the leg still works in release builds, where FrameTelemetry
+#     never runs. TIME_PROCESS is a 1 Hz rolling max, so a sustained
+#     average above the 12 ms spike/red line means every recent second
+#     contained an over-budget frame. The 12 ms line (not 13) is
+#     deliberate: it is the book's CPU-side red line, the same line
+#     PF-A's HUD uses for spikes.
 # Hysteresis: enter on sustained heat, exit only after 30 s of sustained
 # cool-down (COOL_DOWN_SECONDS), so the cap never flaps every few
 # seconds. The proxy only ever reports WARNING, never CRITICAL — the
@@ -52,6 +56,7 @@ const GPU_STALE_SECONDS := 5.0
 const GPU_SAMPLE_INTERVAL_SECONDS := 1.0
 
 const FRAME_TELEMETRY_PATH := "res://scripts/debug/frame_telemetry.gd"
+const CPU_SAMPLER_PATH := "res://scripts/debug/cpu_process_sampler.gd"
 
 # Which signal is driving the current state: "gpu" or "cpu".
 var active_source: String = "cpu"
@@ -61,12 +66,27 @@ var _cpu_samples: Array[float] = []
 var _gpu_sample_timer: float = 0.0
 var _gpu_sample_age: float = 0.0
 var _telemetry_node: Node = null
+var _cpu_sampler: Node = null
 var _latched_thermal: bool = false
 var _cool_timer: float = 0.0
 # Test / harness injection. -1 = no override; otherwise forces the
 # reported state (SimClock re-evaluation test, device QA). The latch
 # keeps updating underneath; clearing the override restores it.
 var _override_state: int = -1
+
+
+func _ready() -> void:
+	# Own the CPU sampler as a child (see file header): the TIME_PROCESS
+	# read lives in scripts/debug/ while the CPU thermal leg stays live
+	# in release builds, where FrameTelemetry never runs. If the sampler
+	# file is ever absent, the leg degrades to 0.0 instead of failing
+	# to load — same duck-typed posture as the FrameTelemetry lookup.
+	if ResourceLoader.exists(CPU_SAMPLER_PATH):
+		var sampler_script: GDScript = load(CPU_SAMPLER_PATH) as GDScript
+		if sampler_script != null:
+			_cpu_sampler = sampler_script.new() as Node
+			if _cpu_sampler != null:
+				add_child(_cpu_sampler)
 
 
 func _process(delta: float) -> void:
@@ -158,11 +178,16 @@ func _average(values: Array[float]) -> float:
 
 
 func _read_cpu_ms() -> float:
-	# Performance.TIME_PROCESS is seconds (and a 1 Hz rolling max, so a
-	# sustained average above threshold means every recent second held
-	# an over-budget frame — exactly the sustained-pressure semantics
-	# the proxy needs).
-	return float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+	# Recursion FAIL 2 (wave 2): the Performance. read used to live here.
+	# PF-A acceptance (5) requires the only runtime sampler in
+	# scripts/debug/, so the TIME_PROCESS value now comes from the child
+	# CpuProcessSampler (see _ready). Returns 0.0 when no sample exists
+	# yet — headless tests drive the proxy via record_sample().
+	if _cpu_sampler != null and is_instance_valid(_cpu_sampler):
+		var v: Variant = _cpu_sampler.get("cpu_ms")
+		if (v is float or v is int) and float(v) >= 0.0:
+			return float(v)
+	return 0.0
 
 
 func _read_gpu_ms() -> float:
