@@ -72,7 +72,6 @@ func _initialize() -> void:
 	failures += _test_ai_lkp_freeze()
 	failures += _test_ai_cone_vision()
 	failures += _test_ai_acoustic_events()
-	failures += _test_ai_hostage_lof_safety()
 	failures += _test_ai_determinism_replay()
 	print("[HARNESS] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
@@ -804,15 +803,15 @@ func _test_ai_lkp_freeze() -> int:
 	return 0 if ok else 1
 
 
-func _test_ai_hostage_lof_safety() -> int:
-	var f := FriendlyReflexAi.new()
-	var ok := not f.lof_clear([Vector2i(8, 6)], Vector2(0.0, 100.0), Vector2(256.0, 100.0))
-	ok = ok and f.lof_clear([Vector2i(0, 0)], Vector2(0.0, 100.0), Vector2(256.0, 100.0))
-	ok = ok and f.mode == FriendlyReflexAi.RoeMode.ENGAGE
-	f.set_roe(FriendlyReflexAi.RoeMode.ADVANCE)
-	ok = ok and f.mode == FriendlyReflexAi.RoeMode.ADVANCE
-	print("[HARNESS] ai_hostage_lof_safety %s" % ("PASS" if ok else "FAIL"))
-	return 0 if ok else 1
+# S13: _test_ai_hostage_lof_safety was deleted with FriendlyReflexAi — the
+# class was the fourth ROE system (RoeMode enum {ENGAGE, ADVANCE, ESCORT,
+# CLEAR}), test-only: no live sim code ever called it, only the two
+# harnesses. The ROE-mode half is covered by _test_roe_modes against the
+# live CombatSystem string modes (engage/advance/escort/clear); the
+# lof_clear hostage-LOF geometry half had no live counterpart (there is
+# no live hostage-LOF gate in CombatSystem), so it goes with the class
+# instead of being re-pointed at a function the sim never calls.
+# (Same m54 precedent as the MoraleEngine RoeMode deletion in PR #18.)
 
 
 func _test_ai_determinism_replay() -> int:

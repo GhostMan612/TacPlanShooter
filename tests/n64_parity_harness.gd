@@ -76,9 +76,12 @@ func _test_pointmode_clear() -> int:
 		var o := SimOperative.new()
 		o.mode_name = mode
 		ok = ok and o.get_display_status() == String(mode).to_upper()
-	var reflex := FriendlyReflexAi.new()
-	reflex.set_roe(int(FriendlyReflexAi.RoeMode.CLEAR))
-	ok = ok and reflex.mode_name() == &"clear"
+	# S13: FriendlyReflexAi is deleted (fourth ROE system, test-only).
+	# CLEAR is a live CombatSystem string mode; check it there instead.
+	ok = ok and CombatSystem.MODES.has(&"clear")
+	var _clear_op := SimOperative.new()
+	_clear_op.mode_name = &"clear"
+	ok = ok and CombatSystem.mode_of(_clear_op) == &"clear"
 	var clear_world := _roe_world(&"clear", 77, Vector2i(2, 3), 90.0)
 	var engage_world := _roe_world(&"engage", 77, Vector2i(2, 3), 90.0)
 	for i in range(20):
