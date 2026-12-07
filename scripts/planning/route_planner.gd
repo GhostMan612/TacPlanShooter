@@ -137,12 +137,25 @@ static func _append_node(m: GreyboxMap, commands: Array[AgentCommand], waits: Di
 		# instead of being baked into a plan that would silently behave
 		# like advance.
 		if mode_name != &"" and not CombatSystem.MODES.has(mode_name):
-			push_error("TacPlanShooter: rejecting unknown ROE mode '%s' in route order (valid: engage/advance/escort)" % String(mode_name))
+			push_error("TacPlanShooter: rejecting unknown ROE mode '%s' in route order (valid: clear/engage/advance/escort)" % String(mode_name))
 		else:
 			var mode := AgentCommand.new()
 			mode.command_type = AgentCommand.CommandType.SET_MODE
 			mode.mode_name = mode_name
 			commands.append(mode)
+	# R6 mode x speed: speed is a separate, orthogonal field on the
+	# waypoint — how fast/loud the team moves, not how it behaves.
+	# Same loud-rejection rule as mode: an unknown speed string is
+	# rejected at compile time instead of silently behaving like advance.
+	if order.has("speed"):
+		var speed_name: StringName = StringName(order["speed"])
+		if speed_name != &"" and not AgentCommand.SPEEDS.has(speed_name):
+			push_error("TacPlanShooter: rejecting unknown movement speed '%s' in route order (valid: safety/advance/blitz)" % String(speed_name))
+		else:
+			var speed := AgentCommand.new()
+			speed.command_type = AgentCommand.CommandType.SET_SPEED
+			speed.speed_name = speed_name
+			commands.append(speed)
 	if order.has("fof"):
 		var fof := AgentCommand.new()
 		fof.command_type = AgentCommand.CommandType.SET_FIELD_OF_FIRE
@@ -189,6 +202,35 @@ static func _append_wait(commands: Array[AgentCommand], waits: Dictionary, cell:
 	command.command_type = AgentCommand.CommandType.WAIT_GO_CODE
 	command.go_code = w_val
 	commands.append(command)
+
+
+# Go-code schedule view (R6 §A4.3): the paper notes the Rogue Spear manual
+# tells players to write down, rendered as data. For a compiled command
+# list, returns which codes are waited on, who holds on each code (in
+# command order), and the intended release order — the order codes are
+# first waited on. Four codes, reusable: any number of holders may wait
+# on the same code, and a code may appear in several phases.
+# Shape: {"codes": [String], "holds": {code: [{command_index, target_cell, target_floor}]}, "release_order": [String]}
+static func build_go_code_schedule(commands: Array[AgentCommand]) -> Dictionary:
+	var holds: Dictionary = {}
+	var codes: Array[String] = []
+	for i in range(commands.size()):
+		var cmd := commands[i]
+		if cmd.command_type != AgentCommand.CommandType.WAIT_GO_CODE:
+			continue
+		var code := String(cmd.go_code)
+		if code == "":
+			continue
+		if not holds.has(code):
+			holds[code] = []
+			codes.append(code)
+		var holders: Array = holds[code]
+		holders.append({
+			"command_index": i,
+			"target_cell": cmd.target_cell,
+			"target_floor": cmd.target_floor,
+		})
+	return {"codes": codes, "holds": holds, "release_order": codes.duplicate()}
 
 
 static func _connect(m: GreyboxMap, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
