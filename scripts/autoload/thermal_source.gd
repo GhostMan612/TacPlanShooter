@@ -13,8 +13,8 @@
 # Signal priority (PF-A plan contract):
 #  1. GPU: rolling average of PF-A FrameTelemetry's 1 Hz gpu_ms snapshot
 #     > 13.0 ms over >= 5 snapshots (10 s window). The snapshot is read
-#     duck-typed (node named "FrameTelemetry" exposing a float `gpu_ms`
-#     var, negative = n/a) so this file parses and runs with PF-A absent.
+#     duck-typed (node named "FrameTelemetry" exposing a `get_gpu_ms()`
+#     method, negative = n/a) so this file parses and runs with PF-A absent.
 #     Until PF-A lands there is no such node and this path is inert.
 #  2. CPU fallback (live today): sustained TIME_PROCESS pressure —
 #     rolling average over 120 frames > 12.0 ms, read from the child
@@ -193,8 +193,9 @@ func _read_cpu_ms() -> float:
 func _read_gpu_ms() -> float:
 	# PF-A not merged yet: no scripts/debug/ at all, so there is nothing
 	# to look up. When PF-A lands, its FrameTelemetry node exposes the
-	# 1 Hz gpu_ms snapshot; negative means the GPU timer returned no
-	# real values under gl_compatibility (C11 n/a fallback).
+	# GPU value via the get_gpu_ms() method; negative means the GPU
+	# timer returned no real values under gl_compatibility (C11 n/a
+	# fallback).
 	if not ResourceLoader.exists(FRAME_TELEMETRY_PATH):
 		return -1.0
 	if _telemetry_node != null and not is_instance_valid(_telemetry_node):
@@ -206,7 +207,13 @@ func _read_gpu_ms() -> float:
 		_telemetry_node = tree.root.find_child("FrameTelemetry", true, false)
 		if _telemetry_node == null:
 			return -1.0
-	var v: Variant = _telemetry_node.get("gpu_ms")
+	# FrameTelemetry exposes the GPU value as the get_gpu_ms() method,
+	# not a `gpu_ms` var — .get("gpu_ms") returned null, so this leg
+	# was inert and the CPU fallback carried the proxy. Duck-typed
+	# .call() keeps the PF-A-absent posture: no method, no GPU signal.
+	if not _telemetry_node.has_method("get_gpu_ms"):
+		return -1.0
+	var v: Variant = _telemetry_node.call("get_gpu_ms")
 	if (v is float or v is int) and float(v) >= 0.0:
 		return float(v)
 	return -1.0
