@@ -87,6 +87,9 @@ func _run_checks() -> void:
 		await process_frame
 		ta.play_blip()
 		ta.play_gun(true)
+		# S11+S12: flashbang wire pin — play_flashbang() must put the
+		# flashbang Randomizer stream on the SFX pool (checked below).
+		ta.play_flashbang()
 		if not (ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX")):
 			print("[HARNESS] ui_audio_smoke debug inside_tree=%s blip_exists=%s gun_exists=%s pools=%s" % [ta.is_inside_tree(), ResourceLoader.exists("res://assets/audio/sfx_ui_blip_01.wav"), ResourceLoader.exists("res://assets/audio/sfx_gun_loud.wav"), ta._sfx_pool.keys()])
 		_check(ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX"), "UI and SFX pools created")
@@ -104,6 +107,15 @@ func _run_checks() -> void:
 				if p.bus == "SFX" and p.stream is AudioStreamRandomizer:
 					sfx_ok = true
 			_check(sfx_pool.size() == 3 and sfx_ok, "gun on SFX bus via Randomizer")
+			# S11+S12: flashbang wire pin — one SFX pool player must carry
+			# the flashbang Randomizer stream (play_flashbang above).
+			var flash_ok := false
+			for p in sfx_pool:
+				if p.stream is AudioStreamRandomizer:
+					var rz_flash := p.stream as AudioStreamRandomizer
+					if rz_flash.streams_count > 0 and rz_flash.get_stream(0) != null and String(rz_flash.get_stream(0).resource_path) == "res://assets/audio/sfx_flashbang.wav":
+						flash_ok = true
+			_check(flash_ok, "flashbang on SFX bus via Randomizer")
 		ta.free()
 	var ok := _ok
 	print("[HARNESS] ui_audio_smoke %s" % ("PASS" if ok else "FAIL"))

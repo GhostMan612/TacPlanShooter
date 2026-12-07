@@ -84,6 +84,14 @@ func play_gun(loud: bool) -> void:
 	_play_path("res://assets/audio/sfx_gun_loud.wav" if loud else "res://assets/audio/sfx_gun_suppressed.wav", &"SFX")
 
 
+func play_flashbang() -> void:
+	# S11+S12: flashbang detonation. Wired from PlanningRoot
+	# _emit_audio_events on the sim's entity_effect/FLASHBANG journal
+	# entry — the same pattern as play_gun on "shot". Routes to the named
+	# SFX bus, through the Randomizer in _play_path.
+	_play_path("res://assets/audio/sfx_flashbang.wav", &"SFX")
+
+
 func _duck_ambient(factor: float) -> void:
 	_duck_factor = clampf(factor, 0.05, 1.0)
 	_duck_until = Time.get_ticks_msec() + int(DUCK_SECONDS * 1000.0)

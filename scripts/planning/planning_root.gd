@@ -430,16 +430,24 @@ func _emit_audio_events(from_idx: int) -> void:
 					if op.id == tid and eb != null:
 						eb.operative_damaged.emit(op.id, op.hp)
 						break
-		elif ev == &"entity_effect" and vfx != null and int(e.get("floor", 0)) == _active_floor:
-			var ep := GridUtil.cell_center_px(Vector2i(int(e.get("tx", 0)), int(e.get("ty", 0))))
+		elif ev == &"entity_effect":
+			# S11+S12: flashbang audio is NOT floor-gated (like gunfire
+			# above) — the bang is heard even off the active floor. VFX
+			# below stays floor-gated exactly as before.
 			var kind := int(e.get("kind", 0))
 			if kind == int(AgentCommand.ActionKind.FLASHBANG):
-				vfx.spawn_flashbang_bloom(ep)
-				vfx.spawn_stun_ring(ep)
-			elif kind == int(AgentCommand.ActionKind.TEAR_GAS):
-				vfx.spawn_tear_gas_cloud(ep)
-			elif kind == int(AgentCommand.ActionKind.FRAG):
-				vfx.spawn_breach_shockwave(ep)
+				var ta_fb: Node = _tactical_audio
+				if ta_fb != null:
+					ta_fb.play_flashbang()
+			if vfx != null and int(e.get("floor", 0)) == _active_floor:
+				var ep := GridUtil.cell_center_px(Vector2i(int(e.get("tx", 0)), int(e.get("ty", 0))))
+				if kind == int(AgentCommand.ActionKind.FLASHBANG):
+					vfx.spawn_flashbang_bloom(ep)
+					vfx.spawn_stun_ring(ep)
+				elif kind == int(AgentCommand.ActionKind.TEAR_GAS):
+					vfx.spawn_tear_gas_cloud(ep)
+				elif kind == int(AgentCommand.ActionKind.FRAG):
+					vfx.spawn_breach_shockwave(ep)
 
 
 func _find_actor(id: int) -> SimOperative:
