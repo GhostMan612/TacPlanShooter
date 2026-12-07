@@ -262,9 +262,10 @@ func best_cover_cell(map: GreyboxMap, origin_cell: Vector2i, threat_pos: Vector2
 			var cov: int = cover_score_at(map, c, threat_pos, segs)
 			if cov <= 0:
 				continue
-			# FIXUP (PR #17 CI): cover/throw reachability plans through doors —
-			# see AiCoordinator._follow_tactical_path (AI has no door interaction).
-			if GridPathfinder.find_path(map, origin_cell, c, true).is_empty():
+			# S14: reachability is door-free now — the enemy breaches a
+			# closed door through AiCoordinator._enemy_door_step when it
+			# actually moves, instead of planning through it free here.
+			if GridPathfinder.find_path(map, origin_cell, c).is_empty():
 				continue
 			var manhattan: int = absi(c.x - origin_cell.x) + absi(c.y - origin_cell.y)
 			var total: int = cov - effective_danger(c) - 4 * manhattan
@@ -345,8 +346,8 @@ func best_throw_cell(map: GreyboxMap, origin_cell: Vector2i, target_cell: Vector
 				continue
 			if pick_grenade_landing_cell(map, center, target_cell, max_throw_range, segs) == NO_CELL:
 				continue
-			# FIXUP (PR #17 CI): same door-permissive reachability as cover cells.
-			var path: Array[Vector2i] = GridPathfinder.find_path(map, origin_cell, c, true)
+			# S14: same door-free reachability as cover cells (see above).
+			var path: Array[Vector2i] = GridPathfinder.find_path(map, origin_cell, c)
 			if path.is_empty():
 				continue
 			var cost: int = effective_danger(c) + 4 * path.size()

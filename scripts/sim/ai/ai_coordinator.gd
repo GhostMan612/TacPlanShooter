@@ -13,6 +13,14 @@ var commander := CpuCommander.new()
 var squad := SquadCoordinator.new()
 var last_acoustic_idx: int = 0
 
+# S14: _enemy_door_step outcomes — STAGE means a staging path was set in
+# active_path (keep walking it), WAIT means a breach is pending / cooling
+# down / no staging route (not arrived), DROP means no route even through
+# doors (drop the move, the pre-S14 behaviour).
+const DOOR_STEP_STAGE := 0
+const DOOR_STEP_WAIT := 1
+const DOOR_STEP_DROP := 2
+
 # PF-K (P-M8): the 12-tick round-robin the GOAP replan already uses
 # (GoapPlanner.should_replan: (tick + absi(unit_id)) % 12 == 0, ~5 Hz per
 # unit at 60 Hz ticks) is the cadence for the per-enemy AI tick:
@@ -122,6 +130,9 @@ func step_world(world: SimWorld) -> void:
 				brain.ammo = brain.mag_size
 		if brain.grenade_cooldown > 0:
 			brain.grenade_cooldown -= 1
+		# S14: the door-breach cooldown ticks down with the grenade one.
+		if brain.breach_cooldown > 0:
+			brain.breach_cooldown -= 1
 		if brain.suppression > 0:
 			brain.ai_tick()
 	influence.ensure_size(world.map)
@@ -197,7 +208,16 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 			var id: int = int(listeners[li]["id"])
 			var brain: EnemyAi = enemies[id]
 			if kind == &"door_breach":
-				brain.heard_breach_cell = ev_cell
+				# S14: an enemy breaching a door itself already knows about
+				# it — hearing its own breach must not send it off on a
+				# breach_counter plan for a door it just opened. The
+				# breach_counter goal only clears heard_breach_cell via
+				# PreAimFatalFunnel, and the planner can pick RePeek
+				# instead (same cost, satisfies F_PRE_AIMED) — so the
+				# breacher would loop Fallback/RePeek forever and never
+				# resume its queue. Other enemies still hear the breach.
+				if brain.breach_cell != ev_cell:
+					brain.heard_breach_cell = ev_cell
 				blackboard.escalate(id)
 			elif kind == &"gunshot_unsuppressed":
 				if not blackboard.has_threat(id):
@@ -618,39 +638,138 @@ func _step_enemy_queue(world: SimWorld, actor: SimOperative) -> void:
 			actor.queue.advance_cursor()
 
 
-# FIXUP (PR #17 CI, scene smoke): enemy-AI movement/positioning plans
-# through doors (through_doors=true). The AI has no door-interaction
-# (breach/open) ability, so the M18 default-block traps defenders in
-# their spawn rooms (op01: ai_s03/ai_s04 lose 464/480 reachable cells)
-# and the first campaign mission cannot complete (deterministic seed).
-# Player bare moves stay blocked (sim_world._step_move); a real enemy
-# door-breach interaction is follow-up work, not this fix-up.
+# S14: enemy door-breach interaction. The PR #17 fix-up let enemy-AI
+# movement/positioning plan through doors (through_doors=true) because the
+# AI had no door-interaction ability, so defenders were sealed in their
+# spawn rooms (op01: ai_s03/ai_s04 lose 464/480 reachable cells) without
+# it. Now _follow_tactical_path / _follow_grid_path plan door-free first
+# and _enemy_door_step breaches a blocking door instead — mirroring the
+# player BREACH_CHARGE path (SimConstants.ACTION_FUSE_TICKS fuse via the
+# world's pending breach, SimConstants.ACTION_COOLDOWN_TICKS cooldown,
+# same breach_opened journal event and door_breach sound). Player bare
+# moves stay blocked (sim_world._step_move).
 func _follow_tactical_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i, danger_weight: int) -> bool:
 	var fmap := world.map_on_floor(actor.floor_idx)
 	if actor.active_path.is_empty():
-		var cells: Array[Vector2i] = influence.find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight, {}, true)
-		if cells.size() <= 1:
-			return true
-		var pts := PackedVector2Array()
-		for c in cells:
-			pts.append(Vector2(c) + Vector2(0.5, 0.5))
-		actor.active_path = pts
-		actor.path_index = 0
+		var cells: Array[Vector2i] = influence.find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight, {}, false)
+		if cells.size() > 1:
+			_set_active_path(actor, cells)
+		else:
+			var door_step: int = _enemy_door_step(world, actor, fmap, goal_cell, danger_weight, true)
+			if door_step == DOOR_STEP_DROP:
+				return true
+			if door_step == DOOR_STEP_WAIT:
+				return false
+			# DOOR_STEP_STAGE: a staging path was set; fall through and walk it.
 	return _step_active_path(world, actor)
 
 
 func _follow_grid_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i) -> bool:
 	var fmap := world.map_on_floor(actor.floor_idx)
 	if actor.active_path.is_empty():
-		var cells: Array[Vector2i] = GridPathfinder.find_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, true)
-		if cells.size() <= 1:
-			return true
-		var pts := PackedVector2Array()
-		for c in cells:
-			pts.append(Vector2(c) + Vector2(0.5, 0.5))
-		actor.active_path = pts
-		actor.path_index = 0
+		var cells: Array[Vector2i] = GridPathfinder.find_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, false)
+		if cells.size() > 1:
+			_set_active_path(actor, cells)
+		else:
+			var door_step: int = _enemy_door_step(world, actor, fmap, goal_cell, 1, false)
+			if door_step == DOOR_STEP_DROP:
+				return true
+			if door_step == DOOR_STEP_WAIT:
+				return false
+			# DOOR_STEP_STAGE: a staging path was set; fall through and walk it.
 	return _step_active_path(world, actor)
+
+
+static func _set_active_path(actor: SimOperative, cells: Array[Vector2i]) -> void:
+	var pts := PackedVector2Array()
+	for c in cells:
+		pts.append(Vector2(c) + Vector2(0.5, 0.5))
+	actor.active_path = pts
+	actor.path_index = 0
+
+
+# S14: enemy door-breach step. Called when no door-free route to the goal
+# exists. Plans through the door only to find the blocking door cell — the
+# enemy never walks that path: it stages to the door, breaches it at the
+# player BREACH_CHARGE cost (fuse via the world's pending breach, cooldown
+# on the brain), waits for the breach to open it, then re-plans door-free.
+# Returns DOOR_STEP_STAGE, DOOR_STEP_WAIT or DOOR_STEP_DROP (see consts).
+func _enemy_door_step(world: SimWorld, actor: SimOperative, fmap: GreyboxMap, goal_cell: Vector2i, danger_weight: int, tactical: bool) -> int:
+	if not enemies.has(actor.id):
+		return DOOR_STEP_DROP
+	var brain: EnemyAi = enemies[actor.id]
+	var start_cell: Vector2i = GridUtil.cell_of(actor.pos)
+	var door_path: Array[Vector2i]
+	if tactical:
+		door_path = influence.find_tactical_path(fmap, start_cell, goal_cell, danger_weight, {}, true)
+	else:
+		door_path = GridPathfinder.find_path(fmap, start_cell, goal_cell, true)
+	if door_path.size() <= 1:
+		return DOOR_STEP_DROP
+	var door := Vector2i(-1, -1)
+	for c in door_path:
+		if fmap.door_cells.has(c) and fmap.is_solid(c):
+			door = c
+			break
+	if door == Vector2i(-1, -1):
+		return DOOR_STEP_DROP
+	var breach_pending := false
+	for e in world.pending:
+		if int(e.get("cx", -1)) == door.x and int(e.get("cy", -1)) == door.y and int(e.get("floor", 0)) == actor.floor_idx:
+			breach_pending = true
+			break
+	if brain.breach_cell == door:
+		if not fmap.is_solid(door):
+			# The breach opened it (or someone else did) — re-plan
+			# door-free next tick.
+			brain.breach_cell = Vector2i(-1, -1)
+			return DOOR_STEP_WAIT
+		if breach_pending:
+			return DOOR_STEP_WAIT
+		# The pending breach is gone but the door is still closed (e.g.
+		# a snapshot restore) — clear the marker and re-evaluate below.
+		brain.breach_cell = Vector2i(-1, -1)
+	if breach_pending:
+		# A breach is already pending for this door (own or another
+		# actor's) — wait for it instead of stacking another.
+		brain.breach_cell = door
+		return DOOR_STEP_WAIT
+	var door_center := Vector2(door) + Vector2(0.5, 0.5)
+	# PF-K (P-m12): pure threshold check — compare squared distances.
+	if actor.pos.distance_squared_to(door_center) <= float(SimConstants.ACTION_MAX_RANGE_CELLS) * float(SimConstants.ACTION_MAX_RANGE_CELLS):
+		if brain.breach_cooldown > 0:
+			return DOOR_STEP_WAIT
+		var fuse: int = actor.demolitions_fuse_ticks(SimConstants.ACTION_FUSE_TICKS)
+		world.pending.append({
+			"due": world.tick + fuse,
+			"cx": int(door.x),
+			"cy": int(door.y),
+			"floor": actor.floor_idx,
+			"op": actor.id,
+			"quiet": false,
+		})
+		brain.breach_cell = door
+		brain.breach_cooldown = SimConstants.ACTION_COOLDOWN_TICKS
+		world.journal.append({"t": world.tick, "ev": &"enemy_breach", "op": actor.id, "tx": int(door.x), "ty": int(door.y), "floor": actor.floor_idx, "fuse": fuse})
+		return DOOR_STEP_WAIT
+	# Out of breach range: stage to the last walkable cell before the door.
+	var staging := Vector2i(-1, -1)
+	for c in door_path:
+		if c == door:
+			break
+		if not fmap.is_solid(c) and not fmap.door_cells.has(c):
+			staging = c
+	if staging == Vector2i(-1, -1) or staging == start_cell:
+		return DOOR_STEP_WAIT
+	var stage_path: Array[Vector2i]
+	if tactical:
+		stage_path = influence.find_tactical_path(fmap, start_cell, staging, danger_weight, {}, false)
+	else:
+		stage_path = GridPathfinder.find_path(fmap, start_cell, staging, false)
+	if stage_path.size() <= 1:
+		return DOOR_STEP_WAIT
+	_set_active_path(actor, stage_path)
+	return DOOR_STEP_STAGE
 
 
 func _step_active_path(world: SimWorld, actor: SimOperative) -> bool:

@@ -62,6 +62,7 @@ func _initialize() -> void:
 	failures += _test_tapin_cooldowns()
 	failures += _test_tapin_cp_budget()
 	failures += _test_door_breach()
+	failures += _test_enemy_door_breach()
 	failures += _test_ballistics()
 	failures += _test_drones()
 	failures += _test_vehicles()
@@ -684,6 +685,47 @@ func _test_door_breach() -> int:
 	ok = ok and ds.state(Vector2i(8, 6)) == DoorSystem.State.BREACHED_DESTROYED
 	ok = ok and ds.breach(Vector2i(7, 5), &"none")
 	print("[HARNESS] door_breach %s" % ("PASS" if ok else "FAIL"))
+	return 0 if ok else 1
+
+
+func _test_enemy_door_breach() -> int:
+	# S14: an enemy sealed behind the default map's closed door (8, 6) —
+	# the only crossing between the halves — breaches it at a cost
+	# instead of passing through free. The enemy is queue-driven (no
+	# threat, so GOAP idles with an empty plan and the queue runs).
+	var w := SimWorld.new()
+	w.setup(GreyboxMap.build_default(), 4242)
+	w.door_system.add_door(Vector2i(8, 6))
+	var enemy := w.add_enemy(10, Vector2i(10, 6), &"room_anchor", 180.0)
+	var move := AgentCommand.new()
+	move.command_type = AgentCommand.CommandType.MOVE_TO_CELL
+	move.target_cell = Vector2i(4, 6)
+	enemy.queue.enqueue(move)
+	var breach_tick := -1
+	var opened_tick := -1
+	var crossed_tick := -1
+	var ok := true
+	for i in range(300):
+		w.step()
+		for e in w.journal:
+			if StringName(String(e.get("ev", ""))) == &"enemy_breach" and breach_tick < 0:
+				breach_tick = int(e["t"])
+			if StringName(String(e.get("ev", ""))) == &"breach_opened" and opened_tick < 0:
+				opened_tick = int(e["t"])
+		if crossed_tick < 0 and GridUtil.cell_of(enemy.pos).x < 9:
+			crossed_tick = w.tick
+		if GridUtil.cell_of(enemy.pos) == Vector2i(4, 6):
+			break
+	# The breach costs the player fuse (45 ticks) — the door opens exactly
+	# one fuse after the breach is started, and the enemy crosses only
+	# after it opens, never through the closed door.
+	ok = ok and breach_tick > 0
+	ok = ok and opened_tick == breach_tick + SimConstants.ACTION_FUSE_TICKS
+	ok = ok and crossed_tick >= opened_tick
+	ok = ok and GridUtil.cell_of(enemy.pos) == Vector2i(4, 6)
+	ok = ok and not w.map.is_solid(Vector2i(8, 6))
+	ok = ok and w.door_system.is_passable(Vector2i(8, 6))
+	print("[HARNESS] enemy_door_breach %s (breach_tick=%d opened_tick=%d crossed_tick=%d)" % ["PASS" if ok else "FAIL", breach_tick, opened_tick, crossed_tick])
 	return 0 if ok else 1
 
 

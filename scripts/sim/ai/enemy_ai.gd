@@ -26,6 +26,11 @@ var ammo: int = 30
 var reload_ticks_left: int = 0
 var stun_ticks: int = 0
 var grenade_cooldown: int = 0
+# S14: enemy door-breach state — the door this brain is breaching (or
+# (-1, -1) when none) and the cooldown before it may breach again.
+# Serialized with the rest of the brain so snapshot/restore stays exact.
+var breach_cell: Vector2i = Vector2i(-1, -1)
+var breach_cooldown: int = 0
 var has_flashbang: bool = false
 var has_frag: bool = false
 var has_smoke: bool = false
@@ -114,6 +119,9 @@ func to_dict() -> Dictionary:
 		"reload_ticks_left": reload_ticks_left,
 		"stun_ticks": stun_ticks,
 		"grenade_cooldown": grenade_cooldown,
+		"brx": breach_cell.x,
+		"bry": breach_cell.y,
+		"breach_cd": breach_cooldown,
 		"has_flashbang": has_flashbang,
 		"has_frag": has_frag,
 		"has_smoke": has_smoke,
@@ -151,6 +159,8 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.reload_ticks_left = int(d.get("reload_ticks_left", 0))
 	e.stun_ticks = int(d.get("stun_ticks", 0))
 	e.grenade_cooldown = int(d.get("grenade_cooldown", 0))
+	e.breach_cell = Vector2i(int(d.get("brx", -1)), int(d.get("bry", -1)))
+	e.breach_cooldown = int(d.get("breach_cd", 0))
 	e.has_flashbang = bool(d.get("has_flashbang", false))
 	e.has_frag = bool(d.get("has_frag", false))
 	e.has_smoke = bool(d.get("has_smoke", false))
