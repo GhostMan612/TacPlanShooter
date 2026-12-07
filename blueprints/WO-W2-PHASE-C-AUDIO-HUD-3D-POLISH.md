@@ -100,11 +100,11 @@ static func resolve_anim_event(event_id: StringName) -> Dictionary:
 		&"mag_out":
 			return {"path": "res://assets/audio/sfx_door_locked.wav", "bus": &"TacticalSFX", "essential": false, "dur_ms": 200}
 		&"mag_in":
-			return {"path": "res://assets/audio/sfx_ui_blip_02.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 200}
+			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 200}
 		&"door_charge_set":
 			return {"path": "res://assets/audio/sfx_breach_c4.wav", "bus": &"TacticalSFX", "essential": true, "dur_ms": 900}
 		&"switch_flip":
-			return {"path": "res://assets/audio/sfx_ui_blip_03.wav", "bus": &"RadioComms", "essential": true, "dur_ms": 180}
+			return {"path": "res://assets/audio/sfx_ui_blip_01.wav", "bus": &"RadioComms", "essential": true, "dur_ms": 180}
 		_:
 			return {}
 ```
