@@ -112,8 +112,8 @@ func _run_checks() -> void:
 			var flash_ok := false
 			for p in sfx_pool:
 				if p.stream is AudioStreamRandomizer:
-					var rz := p.stream as AudioStreamRandomizer
-					if rz.streams_count > 0 and rz.get_stream(0) != null and String(rz.get_stream(0).resource_path) == "res://assets/audio/sfx_flashbang.wav":
+					var rz_flash := p.stream as AudioStreamRandomizer
+					if rz_flash.streams_count > 0 and rz_flash.get_stream(0) != null and String(rz_flash.get_stream(0).resource_path) == "res://assets/audio/sfx_flashbang.wav":
 						flash_ok = true
 			_check(flash_ok, "flashbang on SFX bus via Randomizer")
 		ta.free()
