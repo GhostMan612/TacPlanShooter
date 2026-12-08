@@ -30,12 +30,32 @@ static func load_from_string(text: String) -> GreyboxMap:
 static func from_data(d: Dictionary) -> GreyboxMap:
 	if d.has("solids") or d.has("w"):
 		return GreyboxMap.from_dict(d)
-	var m := _build_floor(d, GROUND_FLOOR)
-	var count := maxi(1, int(d.get("floors", 1)))
+	# REA wave 2 item 16 (Door Kickers 1, IDEAS-ONLY): the scenario header.
+	# Maps without it load exactly as before (scenario == {}).
+	var scenario := parse_scenario(d.get("scenario", {}))
+	# REA wave 2 item 16: "floors" is either the legacy int count or an
+	# ordered array of per-floor specs (DK1's ordered <Storey> list). The
+	# array is positional: entry i is floor i. A non-Dictionary entry falls
+	# back to top-level defaults for that floor with a warning.
+	var floors_v: Variant = d.get("floors", 1)
+	var floor_specs: Array = []
+	var count := 1
+	if floors_v is Array:
+		for entry in (floors_v as Array):
+			if entry is Dictionary:
+				floor_specs.append(entry)
+			else:
+				push_warning("[MapLoader] floors entry is not a Dictionary; using top-level defaults for that floor")
+				floor_specs.append({})
+		count = maxi(1, floor_specs.size())
+	else:
+		count = maxi(1, int(floors_v))
+	var m := _build_floor(d, GROUND_FLOOR, floor_specs[0] if not floor_specs.is_empty() else {})
+	m.scenario = scenario
 	m.floor_count = count
 	var slices: Array[GreyboxMap] = [m]
 	for fl in range(1, count):
-		var fm := _build_floor(d, fl)
+		var fm := _build_floor(d, fl, floor_specs[fl] if fl < floor_specs.size() else {})
 		fm.floor_count = count
 		slices.append(fm)
 	var links := _normalize_stairs(d.get("stair_links", []), slices)
@@ -48,13 +68,18 @@ static func from_data(d: Dictionary) -> GreyboxMap:
 	return m
 
 
-static func _build_floor(d: Dictionary, floor_idx: int) -> GreyboxMap:
+static func _build_floor(d: Dictionary, floor_idx: int, floor_spec: Dictionary = {}) -> GreyboxMap:
 	var m := GreyboxMap.new()
 	m.floor_index = floor_idx
-	m.tileset_theme = StringName(String(d.get("tileset_theme", "tactical_compound")))
-	m.lighting = StringName(String(d.get("lighting", "DAY")))
-	m.width_cells = int(d.get("width_cells", 16))
-	m.height_cells = int(d.get("height_cells", 12))
+	# REA wave 2 item 16: a per-floor spec overrides only the scalar map
+	# properties (theme / lighting / size). Walls, doors and zones still
+	# come from the top-level lists, filtered by their "floor" key.
+	if floor_spec.has("floor") and int(floor_spec.get("floor", floor_idx)) != floor_idx:
+		push_warning("[MapLoader] floors array is positional; entry %d declares floor %d, using position" % [floor_idx, int(floor_spec.get("floor", floor_idx))])
+	m.tileset_theme = StringName(String(floor_spec.get("tileset_theme", d.get("tileset_theme", "tactical_compound"))))
+	m.lighting = StringName(String(floor_spec.get("lighting", d.get("lighting", "DAY"))))
+	m.width_cells = int(floor_spec.get("width_cells", d.get("width_cells", 16)))
+	m.height_cells = int(floor_spec.get("height_cells", d.get("height_cells", 12)))
 	if floor_idx > 0:
 		for x in range(m.width_cells):
 			m.solid_cells[Vector2i(x, 0)] = true
@@ -190,3 +215,68 @@ static func wall_cells(a: Vector2i, b: Vector2i, w: int, h: int) -> Array[Vector
 
 static func _snap(p: Array) -> Vector2i:
 	return Vector2i(int(float(p[0])), int(float(p[1])))
+
+
+# REA wave 2 item 16 (Door Kickers 1, IDEAS-ONLY): the scenario header.
+# Known keys only — id / name / type (String), counts (Dictionary),
+# reference_resolve_time_seconds (number), challenges (Array). Unknown keys
+# are dropped with a warning and wrong-typed values are dropped, so a
+# typo'd header can never silently change a mission. Missing header -> {}.
+static func parse_scenario(raw: Variant) -> Dictionary:
+	var out := {}
+	if not (raw is Dictionary):
+		if raw != null:
+			push_warning("[MapLoader] scenario must be a Dictionary; ignoring")
+		return out
+	var d := raw as Dictionary
+	for key in ["id", "name", "type"]:
+		if d.has(key) and d[key] is String:
+			out[key] = String(d[key])
+		elif d.has(key):
+			push_warning("[MapLoader] scenario.%s must be a String; ignoring" % key)
+	if d.has("counts") and d["counts"] is Dictionary:
+		out["counts"] = (d["counts"] as Dictionary).duplicate(true)
+	elif d.has("counts"):
+		push_warning("[MapLoader] scenario.counts must be a Dictionary; ignoring")
+	if d.has("reference_resolve_time_seconds") and (d["reference_resolve_time_seconds"] is float or d["reference_resolve_time_seconds"] is int):
+		out["reference_resolve_time_seconds"] = float(d["reference_resolve_time_seconds"])
+	elif d.has("reference_resolve_time_seconds"):
+		push_warning("[MapLoader] scenario.reference_resolve_time_seconds must be a number; ignoring")
+	if d.has("challenges") and d["challenges"] is Array:
+		out["challenges"] = (d["challenges"] as Array).duplicate(true)
+	elif d.has("challenges"):
+		push_warning("[MapLoader] scenario.challenges must be an Array; ignoring")
+	for key in d.keys():
+		if not ["id", "name", "type", "counts", "reference_resolve_time_seconds", "challenges"].has(key):
+			push_warning("[MapLoader] unknown scenario key '%s'; ignoring" % String(key))
+	return out
+
+
+# REA wave 2 item 16: the mods rule (Door Kickers 1, IDEAS-ONLY). Mods are
+# additive template folders registered in a bundle index — never edits to
+# stock files. A bundle index is {"bundles": [{"id": String, "path":
+# String, "templates": [String, ...]}, ...]}. This validates the index and
+# returns the template folder paths; any bundle whose path resolves inside
+# the stock maps folder (res://data/maps) is refused — mods may add, never
+# overwrite stock. Nothing here writes to disk; registration is the rule.
+# A bundle index is not a mission file: load it separately and pass the
+# returned paths to whatever consumes mod templates.
+static func mod_bundle_paths(bundle_index: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for bundle in bundle_index.get("bundles", []):
+		if not (bundle is Dictionary):
+			push_warning("[MapLoader] mod bundle entry is not a Dictionary; skipping")
+			continue
+		var bd := bundle as Dictionary
+		var path := String(bd.get("path", ""))
+		if path.is_empty():
+			push_warning("[MapLoader] mod bundle '%s' has no path; skipping" % String(bd.get("id", "?")))
+			continue
+		if path == "res://data/maps" or path.begins_with("res://data/maps/"):
+			push_error("[MapLoader] mod bundle '%s' points at stock maps (%s); mods never edit stock files" % [String(bd.get("id", "?")), path])
+			continue
+		for template in bd.get("templates", []):
+			var tpath := path.rstrip("/") + "/" + String(template).lstrip("/")
+			if not out.has(tpath):
+				out.append(tpath)
+	return out

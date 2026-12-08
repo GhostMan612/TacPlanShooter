@@ -32,6 +32,12 @@ var defeat_rules := []
 var switches := []
 var special_objects := []
 var lighting: StringName = &"DAY"
+# REA wave 2 item 16 (Door Kickers 1, IDEAS-ONLY): the scenario header block
+# of the mission file (id / name / type / counts /
+# reference_resolve_time_seconds / challenges). Mission-level, not
+# per-floor: it round-trips in to_dict/from_dict, never in slice dicts.
+# Maps without a header load with scenario == {}.
+var scenario := {}
 
 
 static func build_default() -> GreyboxMap:
@@ -217,6 +223,7 @@ func to_slice_dict() -> Dictionary:
 func to_dict() -> Dictionary:
 	var d := to_slice_dict()
 	d["floor_slices"] = floor_slices.duplicate(true)
+	d["scenario"] = scenario.duplicate(true)
 	return d
 
 
@@ -252,4 +259,7 @@ static func from_dict(d: Dictionary) -> GreyboxMap:
 	m.switches = (d.get("switches", []) as Array).duplicate(true)
 	m.special_objects = (d.get("special_objects", []) as Array).duplicate(true)
 	m.lighting = StringName(String(d.get("lighting", "DAY")))
+	var sc: Variant = d.get("scenario", {})
+	if sc is Dictionary:
+		m.scenario = (sc as Dictionary).duplicate(true)
 	return m
