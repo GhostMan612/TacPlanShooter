@@ -554,6 +554,10 @@ func snapshot_data() -> Dictionary:
 		}
 		if bool(e.get("quiet", false)):
 			pending_row["quiet"] = true
+		if String(e.get("kind", "")) != "":
+			pending_row["kind"] = String(e["kind"])
+		if int(e.get("shooter", -1)) >= 0:
+			pending_row["shooter"] = int(e["shooter"])
 		pending_arr.append(pending_row)
 	var extra_floors: Array = []
 	for fl in range(1, floor_maps.size()):
@@ -589,6 +593,7 @@ func snapshot_data() -> Dictionary:
 		"drones": drones_arr,
 		"vehicles": vehicles_arr,
 		"door_system": door_system.to_array(),
+		"door_openings": door_system.openings_to_array(),
 		"suppression": _int_dict_pairs(ballistics.suppression),
 		"journal": journal.duplicate(true),
 		"entity_seq": entity_seq,
@@ -690,6 +695,10 @@ func restore_from_data(d: Dictionary) -> void:
 		}
 		if bool(e.get("quiet", false)):
 			pending_row["quiet"] = true
+		if String(e.get("kind", "")) != "":
+			pending_row["kind"] = String(e["kind"])
+		if int(e.get("shooter", -1)) >= 0:
+			pending_row["shooter"] = int(e["shooter"])
 		pending.append(pending_row)
 	entities.clear()
 	for ed in d.get("entities", []):
@@ -729,6 +738,7 @@ func restore_from_data(d: Dictionary) -> void:
 	cpu_commander = ai.commander
 	combat = CombatSystem.from_dict(d.get("combat", {}))
 	door_system = DoorSystem.from_array(d.get("door_system", []))
+	door_system.set_openings(d.get("door_openings", []))
 	ballistics = BallisticsSuppression.new()
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
 	victory = VictoryConditions.from_dict(d.get("victory", {}))
@@ -753,9 +763,11 @@ func _process_pending() -> void:
 			map_on_floor(fl).open_door(cell)
 			if bool(e.get("quiet", false)):
 				door_system.unlock_quietly(cell)
+				door_system.complete_open(cell)
 				journal.append({"t": tick, "ev": &"door_lockpicked", "cx": cell.x, "cy": cell.y, "floor": fl})
 			else:
 				door_system.breach(cell, &"c4")
+				door_system.cancel_open(cell)
 				sound_event(cell, &"door_breach")
 				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
 				for h in hostages:
@@ -914,6 +926,52 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 		_check_collision(o)
 
 
+# Door delay, two jobs (DK1, ideas-only): starting a door open records the
+# opener + the nearest covering shooter and the tick the door finishes
+# opening, and schedules the completion through the existing pending
+# mechanism (same due ticks as before: breach fuse, lockpick 45). The
+# opener cannot fire until then — CombatSystem.can_fire asks
+# DoorSystem.is_opener_busy. When the door is already open / destroyed,
+# begin_open refuses and the legacy pending entry (no kind, no journal)
+# preserves the old behaviour.
+func _begin_door_open(opener: SimOperative, cell: Vector2i, delay_ticks: int, method: StringName, quiet: bool) -> void:
+	var shooter := _cover_shooter_for(opener, cell)
+	var due := tick + maxi(1, int(delay_ticks))
+	var started := door_system.begin_open(cell, opener.id, shooter, tick, delay_ticks)
+	var entry := {
+		"due": due,
+		"cx": int(cell.x),
+		"cy": int(cell.y),
+		"floor": opener.floor_idx,
+		"op": opener.id,
+		"quiet": quiet,
+	}
+	if started:
+		entry["kind"] = "door_open"
+		entry["shooter"] = shooter
+		journal.append({"t": tick, "ev": &"door_open_started", "op": opener.id, "shooter": shooter, "cx": int(cell.x), "cy": int(cell.y), "floor": opener.floor_idx, "method": method, "due": due})
+	pending.append(entry)
+
+
+# The shooter of a two-job door operation: the nearest other alive friendly
+# operative on the same floor within action range of the door. Lowest id
+# wins a tie. -1 when the opener works alone.
+func _cover_shooter_for(opener: SimOperative, cell: Vector2i) -> int:
+	var center := Vector2(cell) + Vector2(0.5, 0.5)
+	var best := -1
+	var best_d := INF
+	for op in operatives:
+		if op.id == opener.id or op.faction_id != 0 or not op.is_alive() or op.floor_idx != opener.floor_idx:
+			continue
+		var d := op.pos.distance_to(center)
+		if d > float(SimConstants.ACTION_MAX_RANGE_CELLS):
+			continue
+		if d < best_d or (d == best_d and best != -1 and op.id < best):
+			best = op.id
+			best_d = d
+	return best
+
+
 func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 	var fmap := map_on_floor(o.floor_idx)
 	var target := cmd.target_cell
@@ -953,23 +1011,9 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 		"fuse": fuse,
 	})
 	if cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE:
-		pending.append({
-			"due": tick + fuse,
-			"cx": int(target.x),
-			"cy": int(target.y),
-			"floor": o.floor_idx,
-			"op": o.id,
-			"quiet": false,
-		})
+		_begin_door_open(o, target, fuse, &"breach", false)
 	elif cmd.action_kind == AgentCommand.ActionKind.LOCKPICK:
-		pending.append({
-			"due": tick + 45,
-			"cx": int(target.x),
-			"cy": int(target.y),
-			"floor": o.floor_idx,
-			"op": o.id,
-			"quiet": true,
-		})
+		_begin_door_open(o, target, 45, &"lockpick", true)
 	elif cmd.action_kind == AgentCommand.ActionKind.UNDERDOOR_CAM:
 		var cam_e := SimEntity.new()
 		cam_e.id = entity_seq

@@ -132,6 +132,12 @@ func actors(world: SimWorld) -> Array[SimOperative]:
 func can_fire(world: SimWorld, o: SimOperative) -> bool:
 	if not o.is_alive():
 		return false
+	# Door delay, two jobs (DK1, ideas-only): while an operative is the
+	# opener of a door that has not finished opening, they cannot fire —
+	# the shooter covers. (3-line gate; the delay itself lives in
+	# DoorSystem / SimWorld._begin_door_open.)
+	if world != null and world.door_system != null and world.door_system.is_opener_busy(o.id, world.tick):
+		return false
 	if world.ai.enemies.has(o.id):
 		var brain: EnemyAi = world.ai.enemies[o.id]
 		if brain.is_stunned() or brain.state == int(EnemyAi.State.SURRENDER) or brain.reload_ticks_left > 0 or brain.ammo <= 0:
