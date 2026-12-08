@@ -19,6 +19,38 @@ const CALM_FAST_TICKS := 300
 const ENEMY_BREAK_SPLIT_DELTA := 25
 
 
+# REA wave 2 — turn end by idle time (OpenApoc battle.cpp:updateTB,
+# IDEAS-ONLY, GPL-3.0). Low-morale units interrupt first: the threshold
+# matches EnemyAi.surrender_check (morale <= 20).
+const LOW_MORALE_THRESHOLD := 20
+
+
+static func is_low_morale(morale: int) -> bool:
+	return morale <= LOW_MORALE_THRESHOLD
+
+
+# Deterministic interrupt order: lowest morale first, then highest stress,
+# then lowest unit id. Input: Array of {"id": int, "morale": int,
+# "stress": int}; returns the unit ids in interrupt order.
+static func order_interrupt_queue(units: Array) -> Array[int]:
+	var rows: Array = units.duplicate()
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ma := int(a.get("morale", 0))
+		var mb := int(b.get("morale", 0))
+		if ma != mb:
+			return ma < mb
+		var sa := int(a.get("stress", 0))
+		var sb := int(b.get("stress", 0))
+		if sa != sb:
+			return sa > sb
+		return int(a.get("id", 0)) < int(b.get("id", 0))
+	)
+	var out: Array[int] = []
+	for r in rows:
+		out.append(int((r as Dictionary).get("id", -1)))
+	return out
+
+
 static func compute_operative_stress(
 	is_wounded: bool,
 	squad_kia: int,
