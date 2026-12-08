@@ -17,6 +17,7 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	var result := {
 		"samples": [],
 		"collisions": [],
+		"door_events": [],
 		"total_ticks": 0,
 		"all_done": false,
 	}
@@ -65,6 +66,15 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 			break
 	result["samples"] = samples
 	result["collisions"] = collisions
+	# Door delay, two jobs (DK1, ideas-only): surface the door openings the
+	# preview actually executed — opener, shooter, method, due tick — so the
+	# planner can show the synchronised operation instead of a silent door.
+	var door_events: Array = []
+	for entry in w.journal:
+		var ev := String(entry.get("ev", ""))
+		if ev == "door_open_started" or ev == "door_lockpicked" or ev == "breach_opened":
+			door_events.append((entry as Dictionary).duplicate(true))
+	result["door_events"] = door_events
 	result["total_ticks"] = w.tick
 	result["all_done"] = w.all_done()
 	return result
