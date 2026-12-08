@@ -608,7 +608,7 @@ func _process_idle_interrupts() -> void:
 		journal.append({"t": tick, "ev": &"interrupt_begin", "queue": interrupt_queue.duplicate()})
 	if interrupt_queue.is_empty():
 		return
-	var eid := interrupt_queue.pop_front()
+	var eid: int = interrupt_queue.pop_front()
 	interrupt_active_id = eid
 	_interrupt_done[eid] = true
 	var brain2: EnemyAi = ai.enemies.get(eid)
