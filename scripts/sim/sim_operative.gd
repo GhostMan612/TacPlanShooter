@@ -48,6 +48,11 @@ var faction_id: int = 0
 var owner_peer_id: int = -1
 var stress: int = 0
 var stress_calm_cd: int = 0
+# Five-state morale (REA wave 2, item 11 — Battle Brothers, IDEAS-ONLY).
+# MoraleEngine.MoraleState: 0 Confident, 1 Steady (default), 2 Wavering,
+# 3 Breaking, 4 Fleeing. Driven only by deterministic events (see
+# CombatSystem._fire); never a dice roll.
+var morale_state: int = 1
 
 
 func set_pending_go_code(code: StringName) -> void:
@@ -124,6 +129,7 @@ func to_dict() -> Dictionary:
 		"owner_peer_id": owner_peer_id,
 		"stress": stress,
 		"stress_calm_cd": stress_calm_cd,
+		"morale_state": morale_state,
 		"ammo": ammo,
 		"mag_size": mag_size,
 		"reload": reload_ticks_left,
@@ -163,6 +169,7 @@ static func from_dict(d: Dictionary) -> SimOperative:
 	o.owner_peer_id = int(d.get("owner_peer_id", -1))
 	o.stress = int(d.get("stress", 0))
 	o.stress_calm_cd = int(d.get("stress_calm_cd", 0))
+	o.morale_state = clampi(int(d.get("morale_state", 1)), 0, 4)
 	o.ammo = int(d.get("ammo", 30))
 	o.mag_size = int(d.get("mag_size", 30))
 	o.reload_ticks_left = int(d.get("reload", 0))

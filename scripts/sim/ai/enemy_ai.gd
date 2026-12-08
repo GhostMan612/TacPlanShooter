@@ -14,6 +14,11 @@ const PATROL_DWELL_TICKS := 24
 var state := int(State.IDLE_GUARD)
 var suppression := 0
 var morale := 50
+# Five-state morale (REA wave 2, item 11 — Battle Brothers, IDEAS-ONLY).
+# MoraleEngine.MoraleState; default Steady. `morale` (0-100) stays the
+# bravery input to the deterministic checks; `morale_state` is the
+# five-state machine it feeds.
+var morale_state: int = 1
 var stress: int = 0
 var stepback_ticks: int = 0
 var flanked_hit: bool = false
@@ -83,6 +88,13 @@ func is_stunned() -> bool:
 func ai_tick() -> void:
 	if state == int(State.SURRENDER):
 		return
+	# Fleeing (REA wave 2, item 11): the unit loses player/AI control and
+	# falls back — the existing FALLBACK_RALLY state is the retreat it
+	# already knows. Fleeing also blocks firing (CombatSystem.can_fire);
+	# the run-away pathing itself is a follow-up.
+	if morale_state == int(MoraleEngine.MoraleState.FLEEING):
+		transition(int(State.FALLBACK_RALLY))
+		return
 	if surrender_check():
 		transition(int(State.SURRENDER))
 	elif suppression >= 80:
@@ -105,6 +117,7 @@ func to_dict() -> Dictionary:
 		"state": state,
 		"suppression": suppression,
 		"morale": morale,
+		"morale_state": morale_state,
 		"stress": stress,
 		"stepback_ticks": stepback_ticks,
 		"flanked_hit": flanked_hit,
@@ -150,6 +163,7 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.state = int(d.get("state", int(State.IDLE_GUARD)))
 	e.suppression = int(d.get("suppression", 0))
 	e.morale = int(d.get("morale", 50))
+	e.morale_state = clampi(int(d.get("morale_state", 1)), 0, 4)
 	e.stress = int(d.get("stress", 0))
 	e.stepback_ticks = int(d.get("stepback_ticks", 0))
 	e.flanked_hit = bool(d.get("flanked_hit", false))
