@@ -10,6 +10,12 @@ const BASE_SPEED_CELLS_PER_SEC: float = 4.0
 const PLANNING_FPS_CAP: int = 30
 const EXECUTION_FPS_CAP: int = 60
 
+# REA wave 2 item 13 (Breach & Clear, IDEAS-ONLY): one phase is ~5 s of sim
+# at the 60 Hz tick (SimWorld.DT). The ghost preview is atomic at one phase,
+# not the whole mission; cheap retry is the loop's virtue.
+const PHASE_SECONDS: float = 5.0
+const PHASE_TICKS: int = 300
+
 enum Difficulty { RECRUIT, VETERAN, TIER_ONE }
 const REACTION_MULTIPLIERS: Array[float] = [1.35, 1.0, 0.8]
 const GOAP_CADENCE: Array[int] = [24, 12, 8]

@@ -472,6 +472,11 @@ func record_funnel_encounter(cell: Vector2i, op_id: int) -> void:
 
 func step() -> void:
 	tick += 1
+	# REA wave 2 item 13 (Breach & Clear, IDEAS-ONLY): phase boundary — one
+	# phase is SimConstants.PHASE_TICKS (~5 s). The journal records the
+	# boundary so replays and the ghost preview can tell where a phase ends.
+	if tick % SimConstants.PHASE_TICKS == 0:
+		journal.append({"t": tick, "ev": &"phase_boundary", "phase": phase_index()})
 	tick_overlays()
 	_process_go_code_stream()
 	if tapin_player_cooldown > 0:
@@ -526,6 +531,16 @@ func all_done() -> bool:
 		if not o.done:
 			return false
 	return true
+
+
+# REA wave 2 item 13 (Breach & Clear, IDEAS-ONLY): the phase index is the
+# count of whole ~5 s phases elapsed since setup; phase 0 runs ticks 0-299.
+func phase_index() -> int:
+	return tick / SimConstants.PHASE_TICKS
+
+
+func phase_ticks_remaining() -> int:
+	return SimConstants.PHASE_TICKS - (tick % SimConstants.PHASE_TICKS)
 
 
 func _overrides_arr() -> Array:
