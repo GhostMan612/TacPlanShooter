@@ -8,6 +8,7 @@ extends Node
 signal route_committed(op_id: int, waypoints: Array[Vector2i])
 signal cell_tapped(cell: Vector2i)
 signal execution_cell_tapped(cell: Vector2i)
+signal sync_warning_issued(warnings: Array[String])
 
 enum Mode { OBSERVATION, ROUTING }
 
@@ -240,6 +241,22 @@ func _handle_tap(pos: Vector2) -> void:
 		execution_cell_tapped.emit(cell)
 		return
 	cell_tapped.emit(cell)
+
+
+# REA wave 2 item 13 (Breach & Clear, IDEAS-ONLY): planning-UI hook for the
+# no-wait-order warning. Call with the same plans Dictionary handed to
+# GhostPreviewSim.simulate (op_id -> Array[AgentCommand]); returns the
+# warnings and emits sync_warning_issued so the HUD can surface them.
+# A plan with no WAIT_GO_CODE / go-code order on any operative is
+# unsynchronisable — B&C's documented sync difficulty, which TacPlan's
+# go-codes exist to solve.
+func check_plan_sync(plans: Dictionary) -> Array[String]:
+	var warnings := GhostPreviewSim.sync_warnings(plans)
+	if not warnings.is_empty():
+		sync_warning_issued.emit(warnings)
+		for w in warnings:
+			print("[PLAN] sync warning: %s" % w)
+	return warnings
 
 
 func _ensure_preview() -> void:

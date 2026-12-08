@@ -7,9 +7,12 @@ extends RefCounted
 
 
 const SAMPLE_INTERVAL_TICKS: int = 12
-const MAX_PREVIEW_TICKS: int = 600
 
 
+# REA wave 2 item 13 (Breach & Clear, IDEAS-ONLY): the ghost preview is
+# atomic at ONE phase — ~5 s of sim (SimConstants.PHASE_TICKS), not the
+# whole mission. One action per soldier per phase, then re-plan; cheap
+# retry is the loop's virtue. The old whole-mission cap (600 ticks) is gone.
 # PR-C (M9): seed_val is required — no default. The preview must simulate
 # with the mission seed (PlanningRoot passes _mission_seed); a default
 # would silently predict a different mission than the one that runs.
@@ -19,9 +22,14 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 		"collisions": [],
 		"total_ticks": 0,
 		"all_done": false,
+		"phase_ticks": SimConstants.PHASE_TICKS,
+		"phase_seconds": SimConstants.PHASE_SECONDS,
+		"phase_complete": false,
+		"sync_warnings": [],
 	}
 	if map == null or spawn_cells.is_empty():
 		return result
+	result["sync_warnings"] = sync_warnings(plans)
 	var w := SimWorld.new()
 	w.setup(map, seed_val)
 	for op_id in range(spawn_cells.size()):
@@ -33,7 +41,8 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	var samples: Array = []
 	var collisions: Array[Vector2i] = []
 	var recorded_halt := {}
-	for _t in range(MAX_PREVIEW_TICKS):
+	var ended_early := false
+	for _t in range(SimConstants.PHASE_TICKS):
 		var waiting_codes: Dictionary = {}
 		var all_waiting_or_done := true
 		for op in w.operatives:
@@ -62,9 +71,44 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 				halted_all = false
 				break
 		if finished or halted_all:
+			ended_early = true
 			break
 	result["samples"] = samples
 	result["collisions"] = collisions
 	result["total_ticks"] = w.tick
 	result["all_done"] = w.all_done()
+	result["phase_complete"] = not ended_early
 	return result
+
+
+# REA wave 2 item 13: B&C has no delay/wait primitive and reviewers name
+# this as the sync difficulty. TacPlan's go-codes + hold orders fill exactly
+# this gap — warn in preview validation when a plan has NO wait/hold/go-code
+# order on any operative: the plan is unsynchronisable. A "sync order" is a
+# WAIT_GO_CODE command or any command carrying a go_code. This is a warning,
+# not a validation failure: the plan still simulates and executes.
+static func sync_warnings(plans: Dictionary) -> Array[String]:
+	var warnings: Array[String] = []
+	var ops_without_sync: Array = []
+	var any_sync := false
+	for op_id in plans.keys():
+		var has_sync := false
+		for c in plans[op_id]:
+			var cmd: AgentCommand = null
+			if c is AgentCommand:
+				cmd = c
+			elif c is Dictionary:
+				cmd = AgentCommand.from_dict(c)
+			if cmd == null:
+				continue
+			if cmd.command_type == AgentCommand.CommandType.WAIT_GO_CODE or cmd.go_code != &"":
+				has_sync = true
+				break
+		if has_sync:
+			any_sync = true
+		else:
+			ops_without_sync.append(op_id)
+	if not any_sync and not plans.is_empty():
+		ops_without_sync.sort()
+		warnings.append("no_sync_orders: no WAIT_GO_CODE or go-code order on any operative (ops without sync: %s) — the plan cannot be synchronised; add a hold or a go-code before execution" % [str(ops_without_sync)])
+	return warnings
