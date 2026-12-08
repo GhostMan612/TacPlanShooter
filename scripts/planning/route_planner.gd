@@ -43,9 +43,33 @@ static func repair_freehand_waypoints(m: GreyboxMap, waypoints: Array[Vector2i])
 	return out
 
 
-static func plan(m: GreyboxMap, start: Vector2i, waypoints: Array[Vector2i]) -> Dictionary:
+# Total TU cost of a cell list: TU_COST_PER_CELL per step plus
+# TU_COST_DOOR_OPEN for each door cell crossed (the door's open charge;
+# the reserved action cost is separate — see the reserve gate in plan()).
+static func route_tu_cost(m: GreyboxMap, cells: Array[Vector2i], tu_per_cell: int = SimConstants.TU_COST_PER_CELL, door_cost: int = SimConstants.TU_COST_DOOR_OPEN) -> int:
+	var total := 0
+	for cell in cells:
+		total += tu_per_cell
+		if m != null and m.door_cells.has(cell):
+			total += door_cost
+	return total
+
+
+# Reserve-mode route gate (OpenXcom, GPL-3.0, IDEAS-ONLY). With `reserve`
+# given — {"tu_max", "mode", "kneel", "tu_per_cell", "door_cost"} — the
+# route is compiled against a planning TU ledger (tu_now starts at tu_max)
+# and a leg is REFUSED the moment spending it would dip below the reserved
+# cost: the route is truncated there, `blocked_at` is the refused cell,
+# `blocked_reason` is "reserve", and the refusal is recorded in
+# `reserve_flags` (cell, leg_cost, tu_after, reserved). Without `reserve`
+# the behaviour is exactly the old one. The gate is the route planner's
+# answer to "can I still shoot after this move".
+static func plan(m: GreyboxMap, start: Vector2i, waypoints: Array[Vector2i], reserve: Dictionary = {}) -> Dictionary:
 	var cells: Array[Vector2i] = []
 	var blocked := NO_CELL
+	var blocked_reason := ""
+	var reserve_flags: Array = []
+	var tu_spent := 0
 	var prev := start
 	for c in waypoints:
 		if c == prev or (not cells.is_empty() and c == cells[cells.size() - 1]):
@@ -57,7 +81,28 @@ static func plan(m: GreyboxMap, start: Vector2i, waypoints: Array[Vector2i]) -> 
 		for sc in step_cells:
 			cells.append(sc)
 		prev = c
-	return {"cells": cells, "commands": compile_commands(m, start, cells), "blocked_at": blocked}
+	if not reserve.is_empty():
+		var ledger := SimOperative.new()
+		ledger.tu_max = int(reserve.get("tu_max", SimConstants.TU_MAX_DEFAULT))
+		ledger.tu_now = ledger.tu_max
+		ledger.reserve_mode = int(reserve.get("mode", SimConstants.ReserveMode.NONE))
+		ledger.reserve_kneel = bool(reserve.get("kneel", false))
+		var tu_per_cell := int(reserve.get("tu_per_cell", SimConstants.TU_COST_PER_CELL))
+		var door_cost := int(reserve.get("door_cost", SimConstants.TU_COST_DOOR_OPEN))
+		var kept: Array[Vector2i] = []
+		for cell in cells:
+			var leg_cost := tu_per_cell
+			if m.door_cells.has(cell):
+				leg_cost += door_cost
+			if not ledger.spend_tu(leg_cost):
+				blocked = cell
+				blocked_reason = "reserve"
+				reserve_flags.append({"cell": cell, "leg_cost": leg_cost, "tu_after": ledger.tu_now, "reserved": ledger.reserved_tu_cost()})
+				break
+			tu_spent += leg_cost
+			kept.append(cell)
+		cells = kept
+	return {"cells": cells, "commands": compile_commands(m, start, cells), "blocked_at": blocked, "blocked_reason": blocked_reason, "reserve_flags": reserve_flags, "tu_spent": tu_spent}
 
 
 static func compile_commands(m: GreyboxMap, start: Vector2i, cells: Array[Vector2i], waits: Dictionary = {}, orders: Dictionary = {}, floor_idx: int = 0) -> Array[AgentCommand]:
