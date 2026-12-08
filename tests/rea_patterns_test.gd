@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_adaptive_bgm_cue_machine()
 	_test_r6_alert_sensory_and_daze()
 	_test_r6_acoustics_leadership_and_training()
+	_test_contract_renewal()
 	_test_r6_auto_planner()
 	_test_space_grunts_procedural_compound_and_decals()
 	_test_custom_map_share_codec_and_ui_helpers()
@@ -311,6 +312,45 @@ func _test_r6_acoustics_leadership_and_training() -> void:
 	var roundtrip := ProgressionSave.load_from_string(save.save_json())
 	var rt_ok := roundtrip != null and not roundtrip.profiles.is_empty() and (roundtrip.profiles[0] as UnitProfile).stat_tier(&"firearms") == 3
 	_check("r6_acoustics_leadership_and_training", acoustic_ok and default_lead and trained_lead and train_ok and rt_ok)
+
+
+func _test_contract_renewal() -> void:
+	# REA wave 2, item 10 (JA2 §C3): roster contracts are a clock —
+	# missions tick them down, expiry raises a renewal prompt at prep,
+	# renewal extends (with an equipment ask recorded), refusal removes
+	# the operative from the roster, and contract state round-trips
+	# through the save JSON as the profile "contract" section.
+	var save := ProgressionSave.new()
+	var p := UnitProfile.new()
+	p.operative_id = 0
+	p.codename = &"vanguard"
+	save.profiles.append(p)
+	var signed := save.sign_contract(0, 2)
+	var due1 := save.tick_contracts_after_mission()
+	var due2 := save.tick_contracts_after_mission()
+	var pending := save.renewals_due() == [0]
+	var flow := MissionPrepFlow.new()
+	var collected := flow.collect_renewals(save)
+	var answered := flow.answer_renewal(0, true, &"tool_underdoor_cam")
+	var applied := flow.apply_renewals(save)
+	var renewed_ok := int(applied["renewed"].size()) == 1 and (save.profiles[0] as UnitProfile).contract_missions_left == ProgressionSave.DEFAULT_CONTRACT_MISSIONS and (save.profiles[0] as UnitProfile).contract_equipment_ask == &"tool_underdoor_cam"
+	save.sign_contract(0, 1)
+	var due3 := save.tick_contracts_after_mission()
+	flow.collect_renewals(save)
+	flow.answer_renewal(0, false)
+	var applied2 := flow.apply_renewals(save)
+	var removed_ok := int(applied2["removed"].size()) == 1 and save.profiles.is_empty()
+	var save2 := ProgressionSave.new()
+	var q := UnitProfile.new()
+	q.operative_id = 7
+	q.codename = &"rearguard"
+	save2.profiles.append(q)
+	save2.sign_contract(7, 2)
+	var rt := ProgressionSave.load_from_string(save2.save_json())
+	var rt_ok := rt != null and not rt.profiles.is_empty() and (rt.profiles[0] as UnitProfile).contract_missions_left == 2
+	var legacy := UnitProfile.from_dict({"operative_id": 9, "codename": "old"})
+	var legacy_ok := legacy.contract_missions_left == -1 and legacy.contract_status_label() == "PERMANENT"
+	_check("contract_renewal", signed and due1.is_empty() and due2 == [0] and pending and collected == [0] and answered and renewed_ok and due3 == [0] and removed_ok and rt_ok and legacy_ok, "due=%s renewed=%d removed=%d" % [str(due2), int(applied["renewed"].size()), int(applied2["removed"].size())])
 
 
 func _test_r6_auto_planner() -> void:
