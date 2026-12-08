@@ -10,6 +10,7 @@ const VERSION: int = 1
 const SCHEMA_VERSION: int = 1
 const SAVE_PATH := "user://progression.json"
 const MAX_BACKUP_GENERATIONS: int = 3
+const DEFAULT_CONTRACT_MISSIONS := 3
 const DEFAULT_UNLOCKS: Array[String] = [
 	"weapon_smg_standard",
 	"weapon_carbine_compact",
@@ -110,6 +111,85 @@ func train_operative_stat(op_id: int, codename: StringName, role: int, stat: Str
 	campaign_state["total_rp"] = rp - cost
 	target.training_tiers[stat] = target.stat_tier(stat) + 1
 	return true
+
+
+# Roster contracts (REA wave 2, item 10 — JA2 §C3, READ-ONLY /
+# IDEA-LEVEL). The roster is a clock: each completed mission ticks every
+# time-boxed contract down by one. A contract that reaches 0 raises a
+# renewal prompt at the prep screen (MissionPrepFlow.collect_renewals);
+# renewal extends it, refusal removes the operative from the roster
+# (JA2's StrategicRemoveMerc). Contract state is a save section: it rides
+# inside each profile's "contract" sub-dict in save_json(), so it is
+# persisted, versioned and restored by the existing save path with no
+# second section to drift.
+func _profile_for(op_id: int, codename: StringName = &"", role: int = -1) -> UnitProfile:
+	for sp in profiles:
+		var up := sp as UnitProfile
+		if up != null and up.operative_id == op_id:
+			return up
+	var created := UnitProfile.new()
+	created.operative_id = op_id
+	created.codename = codename
+	if role >= 0:
+		created.assign_role(role)
+	profiles.append(created)
+	return created
+
+
+func sign_contract(op_id: int, missions: int = DEFAULT_CONTRACT_MISSIONS, codename: StringName = &"", role: int = -1) -> bool:
+	if missions < 0:
+		return false
+	_profile_for(op_id, codename, role).sign_contract(missions)
+	return true
+
+
+func renewals_due() -> Array[int]:
+	var out: Array[int] = []
+	for sp in profiles:
+		var up := sp as UnitProfile
+		if up != null and up.contract_renewal_pending:
+			out.append(up.operative_id)
+	return out
+
+
+func tick_contracts_after_mission() -> Array[int]:
+	# Called once per completed mission. Returns the operative ids whose
+	# contracts just expired (renewal now due). Permanent members
+	# (missions_left < 0) never tick; an already-pending renewal is not
+	# re-raised.
+	var due: Array[int] = []
+	for sp in profiles:
+		var up := sp as UnitProfile
+		if up == null or up.contract_missions_left < 0 or up.contract_renewal_pending:
+			continue
+		up.contract_missions_left = maxi(up.contract_missions_left - 1, 0)
+		if up.contract_missions_left == 0:
+			up.begin_renewal()
+			due.append(up.operative_id)
+	return due
+
+
+func renew_contract(op_id: int, missions: int = DEFAULT_CONTRACT_MISSIONS, equipment_ask: StringName = &"") -> bool:
+	if missions < 0:
+		return false
+	for sp in profiles:
+		var up := sp as UnitProfile
+		if up != null and up.operative_id == op_id:
+			up.renew_contract(missions, equipment_ask)
+			return true
+	return false
+
+
+func refuse_renewal(op_id: int) -> bool:
+	# Strategic removal (JA2 StrategicRemoveMerc): the operative leaves
+	# the roster. The profile (XP, ribbons, training) is discarded with
+	# it — a refused renewal is a departure, not a benching.
+	for i in range(profiles.size()):
+		var up := profiles[i] as UnitProfile
+		if up != null and up.operative_id == op_id:
+			profiles.remove_at(i)
+			return true
+	return false
 
 
 # Atomic write (M21): write to a temp file next to the target, then rename
