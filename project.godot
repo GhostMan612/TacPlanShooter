@@ -15,6 +15,14 @@ run/main_scene="res://scenes/splash.tscn"
 config/version="1.0.0"
 config/quit_on_go_back=false
 
+; Boot splash (cold start): background is the default DARK_TACTICAL theme bg
+; (#0B0F14 — the same value ThemeManager sets as the default clear color),
+; so the engine splash hands off to the splash scene without a black flash.
+; No boot_splash/image yet: no TacPlan logo/splash art exists in the tree
+; (the vendored screens/ PNGs are missing, only .import files remain), so
+; the logo is a separate design task; the engine default shows until then.
+boot_splash/bg_color=Color(0.0431, 0.0588, 0.0784, 1)
+
 [autoload]
 
 EventBus="*res://scripts/autoload/event_bus.gd"

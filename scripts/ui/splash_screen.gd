@@ -11,6 +11,7 @@ const SPLASH_SEC := 1.8
 
 var _done := false
 var _timer: Timer = null
+var _fade_in: Tween = null
 
 
 func _ready() -> void:
@@ -33,6 +34,11 @@ func _ready() -> void:
 	add_child(_timer)
 	_timer.start()
 	print("[TacPlan] screen=splash theme=%d" % tm.current)
+	# Fade in from the boot splash so the first scene never pops in from
+	# black; the 1.8 s timer and tap-to-skip still bound the total time.
+	modulate.a = 0.0
+	_fade_in = create_tween()
+	_fade_in.tween_property(self, "modulate:a", 1.0, 0.25)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -55,6 +61,8 @@ func _advance() -> void:
 	_done = true
 	if _timer != null:
 		_timer.stop()
+	if _fade_in != null:
+		_fade_in.kill()
 	for arg in OS.get_cmdline_user_args():
 		if String(arg).begins_with("--autostart-op="):
 			ScreenRouter.set_param("autostart_quick", true)
