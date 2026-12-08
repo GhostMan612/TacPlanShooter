@@ -126,3 +126,11 @@ Half the book is already built here; the missing half is all concrete and CI-adj
 - **Source:** Sovereign Engineering Masterbook Series.
 - **Packs:** 1 Windows Packaging Landscape (ZIP, Inno, MSIX & WiX) · 2 MSVC CMake Release Builds, DLL Dependencies & Portable ZIPs · 3 Inno Setup Mastery · 4 MSIX Packaging, AppxManifest.xml & Microsoft Store · 5 Windows Code Signing, SmartScreen & Timestamping · 6 Packaging Flutter Windows, Python & Godot 4 Exports · 7 Windows Paths, AppData, Long Paths, DPI & UAC · 8 Automated Updates, SHA-256 Checksums & GitHub Releases · 9 GitHub Actions Windows CI-CD, WinGet & Sandbox Smoke · 10 Master Index & Visual Gallery.
 - **Fit: HIGH** — the repo has a live Windows Desktop preset (`[preset.1]`, PR #33) and a pending first release (signing, WinGet). Packs 5 (code signing/SmartScreen) and 9 (Windows CI-CD, WinGet) are the directly applicable packs; Pack 6 covers Godot 4 exports.
+
+## ZDoom-GZDoom, ZScript, ACS & UDMF Modding — Complete 10-Pack Masterbook
+
+- **File:** `zdoom_gzdoom_zscript_acs_udmf_complete_masterbook.pdf` (1,426,361 bytes, 12 pages; no version in source filename)
+- **Set:** Drive "ZDoom-GZDoom, ZScript, ACS & UDMF Modding (10-Pack Masterbook)" (7 Dec inventory #58).
+- **Source:** Sovereign Engineering Masterbook Series.
+- **Packs:** 1 PK3 Layout, GZDoom & UZDoom 2026 · 2 ZScript Actors, States & Lifecycle · 3 EventHandler, Thinker, Play & UI Scope · 4 BaseStatusBar, MENUDEF & CVARINFO · 5 UDMF, Procedural TEXTMAP & 3D Floors · 6 ACS, acc, LOADACS & ZScript Bridge · 7 ZMAPINFO, Episodes, DoomEdNums & IPK3 · 8 SNDINFO, Sprites, GLDEFS & MODELDEF · 9 PK3 Packaging, CI, Profiling & QA · 10 Master Index, Decoder & Modding Gallery.
+- **Fit: THEMATIC ONLY** — TacPlanShooter is Godot, not GZDoom; placed on Glenn's "place everything everywhere" call (8 Dec 2026). The design steals are real (tactical shooter, grid sim, Doom-adjacent ideas in REA pass 1), but no GZDoom code runs here. Sovereign-Nodes is the engine-true home (live GZDoom FPS tree) and gets the same set.
