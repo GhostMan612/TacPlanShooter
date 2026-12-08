@@ -20,6 +20,21 @@ const MIN_ACCURACY := 0.05
 const MAX_ACCURACY := 0.95
 const LOS_EPS := 0.000001
 const FRIENDLY_CALIBER := &"5.56"
+# Flood-fill explosion (REA wave 2, item 9 — OpenApoc §D3, IDEAS-ONLY,
+# GPL-3.0; fresh reimplementation from the behavioral description, never
+# upstream code). An explosion is a frontier that expands one step per
+# tick: power depletes by DEPLETION per step, so the depletion rate IS the
+# radius. Damage is dealt when the frontier first visits a cell, falling
+# with distance — never a flat radial blast, never a raycast.
+const EXPLOSION_MAX_ACTIVE := 8
+const FRAG_EXPLOSION_POWER := 105
+const FRAG_EXPLOSION_DEPLETION := 40
+const EXPLOSION_FALL_DAMAGE := 20
+const EXPLOSION_PART_HP := {
+	&"drywall": 20,
+	&"concrete": 60,
+	&"default": 30,
+}
 const ENEMY_CALIBERS := {
 	&"patrol_sentry": &"9mm",
 	&"room_anchor": &"5.56",
@@ -50,6 +65,7 @@ var fire_cooldowns := {}
 var sight := {}
 var calibers := {}
 var reactions := {}
+var explosions: Array[Dictionary] = []
 
 
 static func armor_key(armor_class: StringName) -> StringName:
@@ -228,6 +244,156 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		target.health = &"wounded"
 
 
+# Flood-fill explosion (REA wave 2, item 9 — OpenApoc §D3, IDEAS-ONLY).
+# The explosion lives as one Dictionary per active blast:
+#   ox/oy/floor: origin cell + floor. power/depletion: initial power and
+#   the per-step depletion (depletion IS the radius). safe_op: the
+#   thrower, excluded from blast damage (TacPlan's pre-existing FRAG
+#   friendly-fire guard). frontier: Array of [x, y, power] cells the blast
+#   stands on this tick. visited: Dictionary Vector2i -> power at visit
+#   (a cell is damaged at most once per explosion). visited_count /
+#   parts_destroyed / units_hit: journal counters.
+# Determinism: no RNG anywhere; frontier order is insertion order with
+# GridPathfinder.ORTHO neighbours, so two runs with the same seed produce
+# the same frontier, the same damage and the same journal.
+func start_explosion(world: SimWorld, origin: Vector2i, floor_idx: int, power: int, depletion: int, safe_op_id: int = -1) -> int:
+	if explosions.size() >= EXPLOSION_MAX_ACTIVE:
+		return -1
+	var fmap := world.map_on_floor(floor_idx)
+	if fmap == null or not fmap.in_bounds(origin) or fmap.is_solid(origin):
+		return -1
+	var p := maxi(power, 1)
+	var ex := {
+		"ox": origin.x,
+		"oy": origin.y,
+		"floor": floor_idx,
+		"power": p,
+		"depletion": maxi(depletion, 1),
+		"safe_op": safe_op_id,
+		"frontier": [[origin.x, origin.y, p]],
+		"visited": {origin: p},
+		"visited_count": 0,
+		"parts_destroyed": 0,
+		"units_hit": 0,
+	}
+	explosions.append(ex)
+	world.journal.append({"t": world.tick, "ev": &"explosion_started", "cx": origin.x, "cy": origin.y, "floor": floor_idx, "power": p, "depletion": maxi(depletion, 1)})
+	return explosions.size() - 1
+
+
+func tick_explosions(world: SimWorld) -> void:
+	var keep: Array[Dictionary] = []
+	for ex in explosions:
+		if _tick_explosion(world, ex):
+			keep.append(ex)
+	explosions = keep
+
+
+func _tick_explosion(world: SimWorld, ex: Dictionary) -> bool:
+	var fmap: GreyboxMap = world.map_on_floor(int(ex["floor"]))
+	var frontier: Array = ex["frontier"]
+	var visited: Dictionary = ex["visited"]
+	var depletion: int = int(ex["depletion"])
+	var next_frontier: Array = []
+	for fcell in frontier:
+		var cell := Vector2i(int(fcell[0]), int(fcell[1]))
+		var cell_power: int = int(fcell[2])
+		# Damage the cell the frontier stands on (the origin on tick 1).
+		_damage_explosion_cell(world, ex, cell, cell_power)
+		for d in GridPathfinder.ORTHO:
+			var nb := cell + d
+			if not fmap.in_bounds(nb) or visited.has(nb):
+				continue
+			var nb_power := cell_power - depletion
+			if nb_power <= 0:
+				continue
+			visited[nb] = nb_power
+			if fmap.is_solid(nb):
+				# A solid part takes the blast; the flood only pours
+				# through once the part is destroyed — the explosion is
+				# intrinsically chained through breached walls.
+				if world.damage_map_part(nb, int(ex["floor"]), nb_power):
+					ex["parts_destroyed"] = int(ex["parts_destroyed"]) + 1
+					next_frontier.append([nb.x, nb.y, nb_power])
+			else:
+				next_frontier.append([nb.x, nb.y, nb_power])
+	ex["frontier"] = next_frontier
+	if next_frontier.is_empty():
+		world.journal.append({"t": world.tick, "ev": &"explosion_ended", "cx": int(ex["ox"]), "cy": int(ex["oy"]), "floor": int(ex["floor"]), "visited": int(ex["visited_count"]), "parts": int(ex["parts_destroyed"]), "units_hit": int(ex["units_hit"])})
+		return false
+	return true
+
+
+func _damage_explosion_cell(world: SimWorld, ex: Dictionary, cell: Vector2i, power: int) -> void:
+	var floor_idx: int = int(ex["floor"])
+	ex["visited_count"] = int(ex["visited_count"]) + 1
+	world.overlay_set(&"damage", cell, 255)
+	var fmap := world.map_on_floor(floor_idx)
+	if fmap.is_solid(cell):
+		return
+	# Ground swaps to a destroyed-ground tile, never deleted: the cell
+	# stays walkable; only its rendered state changes.
+	world.mark_ground_destroyed(cell, floor_idx)
+	for op in actors(world):
+		if op.id == int(ex["safe_op"]) or not op.is_alive() or op.floor_idx != floor_idx:
+			continue
+		if GridUtil.cell_of(op.pos) != cell:
+			continue
+		_apply_explosion_hit(world, ex, op, power)
+	for h in world.hostages:
+		if not h.is_alive() or h.floor_idx != floor_idx:
+			continue
+		if GridUtil.cell_of(h.pos) != cell:
+			continue
+		h.hp = maxi(h.hp - power, 0)
+		h.duck_ticks = maxi(h.duck_ticks, 90)
+		ex["units_hit"] = int(ex["units_hit"]) + 1
+		world.journal.append({"t": world.tick, "ev": &"explosion_hit", "hostage": h.id, "cx": cell.x, "cy": cell.y, "dmg": power, "hp": h.hp})
+		if h.hp == 0:
+			h.state = int(SimHostage.State.KIA)
+			world.journal.append({"t": world.tick, "ev": &"hostage_kia", "hostage": h.id, "by": int(ex["safe_op"])})
+
+
+func _apply_explosion_hit(world: SimWorld, ex: Dictionary, op: SimOperative, power: int) -> void:
+	op.hp = maxi(op.hp - power, 0)
+	ex["units_hit"] = int(ex["units_hit"]) + 1
+	var cell := GridUtil.cell_of(op.pos)
+	world.journal.append({"t": world.tick, "ev": &"explosion_hit", "op": op.id, "cx": cell.x, "cy": cell.y, "dmg": power, "hp": op.hp})
+	if op.hp == 0:
+		op.health = &"kia"
+		op.active_path = PackedVector2Array()
+		world.journal.append({"t": world.tick, "ev": &"kia", "op": op.id, "by": int(ex["safe_op"])})
+	elif op.hp <= WOUNDED_HP:
+		op.health = &"wounded"
+
+
+func _explosions_arr() -> Array:
+	var out: Array = []
+	for ex in explosions:
+		var frows: Array = []
+		for f in (ex["frontier"] as Array):
+			frows.append([int(f[0]), int(f[1]), int(f[2])])
+		var vrows: Array = []
+		var vkeys: Array = (ex["visited"] as Dictionary).keys()
+		vkeys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+		for k in vkeys:
+			vrows.append([int(k.x), int(k.y), int((ex["visited"] as Dictionary)[k])])
+		out.append({
+			"ox": int(ex["ox"]),
+			"oy": int(ex["oy"]),
+			"floor": int(ex["floor"]),
+			"power": int(ex["power"]),
+			"depletion": int(ex["depletion"]),
+			"safe_op": int(ex["safe_op"]),
+			"frontier": frows,
+			"visited": vrows,
+			"visited_count": int(ex["visited_count"]),
+			"parts_destroyed": int(ex["parts_destroyed"]),
+			"units_hit": int(ex["units_hit"]),
+		})
+	return out
+
+
 func to_dict() -> Dictionary:
 	var sight_rows: Array = []
 	var ids: Array = sight.keys()
@@ -245,7 +411,7 @@ func to_dict() -> Dictionary:
 	cd_ids.sort()
 	for id in cd_ids:
 		cd_rows.append([int(id), int(fire_cooldowns[id])])
-	return {"sight": sight_rows, "calibers": cal_rows, "cooldowns": cd_rows}
+	return {"sight": sight_rows, "calibers": cal_rows, "cooldowns": cd_rows, "explosions": _explosions_arr()}
 
 
 static func from_dict(d: Dictionary) -> CombatSystem:
@@ -257,4 +423,23 @@ static func from_dict(d: Dictionary) -> CombatSystem:
 		c.reactions[int(row[0])] = int(row[2])
 	for row in d.get("cooldowns", []):
 		c.fire_cooldowns[int(row[0])] = int(row[1])
+	for erow in d.get("explosions", []):
+		var ex := {
+			"ox": int(erow.get("ox", 0)),
+			"oy": int(erow.get("oy", 0)),
+			"floor": int(erow.get("floor", 0)),
+			"power": int(erow.get("power", 1)),
+			"depletion": int(erow.get("depletion", 1)),
+			"safe_op": int(erow.get("safe_op", -1)),
+			"frontier": [],
+			"visited": {},
+			"visited_count": int(erow.get("visited_count", 0)),
+			"parts_destroyed": int(erow.get("parts_destroyed", 0)),
+			"units_hit": int(erow.get("units_hit", 0)),
+		}
+		for f in erow.get("frontier", []):
+			(ex["frontier"] as Array).append([int(f[0]), int(f[1]), int(f[2])])
+		for v in erow.get("visited", []):
+			(ex["visited"] as Dictionary)[Vector2i(int(v[0]), int(v[1]))] = int(v[2])
+		c.explosions.append(ex)
 	return c
