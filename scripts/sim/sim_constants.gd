@@ -51,3 +51,18 @@ const ACTION_MAX_RANGE_CELLS: int = 6
 const ACTION_ENTITY_LIFE_TICKS: int = 30
 const FRAG_DAMAGE: int = 25
 const FRAG_RADIUS_CELLS: int = 2
+
+# REA wave 2 item 17 (OpenXcom §A5, IDEAS-ONLY): allowed override keys per
+# armory rule table. RuleTableLoader fails loudly on any other key — a typo
+# in a mod override is an error, never a silent no-op. "id" is the key and
+# "delete" removes an entry; neither is listed here because the loader
+# handles them before the key check. This is the v1 key set; value types
+# are not checked by the loader.
+const RULE_TABLE_ALLOWED_KEYS: Dictionary = {
+	&"weapons": [&"label", &"cost", &"tier", &"requires", &"caliber", &"damage", &"mag_size"],
+	&"attachments": [&"label", &"cost", &"tier", &"requires"],
+	&"armor": [&"label", &"cost", &"tier", &"requires", &"protection"],
+	&"tools": [&"label", &"cost", &"tier", &"requires"],
+	&"drones": [&"label", &"cost", &"tier", &"requires"],
+	&"vehicles": [&"label", &"cost", &"tier", &"requires"],
+}
