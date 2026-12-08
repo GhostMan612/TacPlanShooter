@@ -42,6 +42,17 @@ var patrol_points: Array[Vector2i] = []
 var patrol_index: int = 0
 var patrol_dwell_ticks: int = 0
 
+# REA wave 2 item 14 (Into the Breach, IDEAS-ONLY): telegraphed intent — the
+# enemy's intended next action, exposed for the planning phase before the
+# player commits. Populated by AiCoordinator.telegraphed_intents(); empty
+# (&"" / -1) means no telegraphed attack. Round-trips in to_dict/from_dict.
+var intended_kind: StringName = &""
+var intended_target_op: int = -1
+var intended_target_cell := Vector2i(-1, -1)
+var intended_damage: int = 0
+var intended_accuracy: float = 0.0
+var intended_reaction_ticks: int = 0
+
 
 func configure(p_archetype: StringName, p_doctrine: int = 1) -> void:
 	archetype = p_archetype if not String(p_archetype).is_empty() else &"patrol_sentry"
@@ -78,6 +89,29 @@ func surrender_check() -> bool:
 
 func is_stunned() -> bool:
 	return state == int(State.STUNNED)
+
+
+# REA wave 2 item 14: record / clear the telegraphed next action.
+func set_intent(kind: StringName, target_op: int, target_cell: Vector2i, damage: int, accuracy: float, reaction_ticks: int) -> void:
+	intended_kind = kind
+	intended_target_op = target_op
+	intended_target_cell = target_cell
+	intended_damage = damage
+	intended_accuracy = accuracy
+	intended_reaction_ticks = reaction_ticks
+
+
+func clear_intent() -> void:
+	intended_kind = &""
+	intended_target_op = -1
+	intended_target_cell = Vector2i(-1, -1)
+	intended_damage = 0
+	intended_accuracy = 0.0
+	intended_reaction_ticks = 0
+
+
+func has_intent() -> bool:
+	return intended_kind != &"" and intended_target_cell != Vector2i(-1, -1)
 
 
 func ai_tick() -> void:
@@ -134,6 +168,13 @@ func to_dict() -> Dictionary:
 		"bcx": bound_goal_cell.x,
 		"bcy": bound_goal_cell.y,
 		"last_ct": last_callout_target,
+		"ikind": String(intended_kind),
+		"itop": intended_target_op,
+		"itcx": intended_target_cell.x,
+		"itcy": intended_target_cell.y,
+		"idmg": intended_damage,
+		"iacc": intended_accuracy,
+		"irt": intended_reaction_ticks,
 	}
 	if not patrol_points.is_empty():
 		var pts: Array = []
@@ -175,6 +216,12 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.ally_suppressing = bool(d.get("ally_sup", false))
 	e.bound_goal_cell = Vector2i(int(d.get("bcx", -1)), int(d.get("bcy", -1)))
 	e.last_callout_target = int(d.get("last_ct", -1))
+	e.intended_kind = StringName(String(d.get("ikind", "")))
+	e.intended_target_op = int(d.get("itop", -1))
+	e.intended_target_cell = Vector2i(int(d.get("itcx", -1)), int(d.get("itcy", -1)))
+	e.intended_damage = int(d.get("idmg", 0))
+	e.intended_accuracy = float(d.get("iacc", 0.0))
+	e.intended_reaction_ticks = int(d.get("irt", 0))
 	for raw_pt in d.get("patrol_pts", []):
 		if typeof(raw_pt) == TYPE_ARRAY and (raw_pt as Array).size() >= 2:
 			e.patrol_points.append(Vector2i(int(raw_pt[0]), int(raw_pt[1])))

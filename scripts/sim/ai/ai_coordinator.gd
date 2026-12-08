@@ -129,6 +129,74 @@ func step_world(world: SimWorld) -> void:
 		_step_enemy_brain(world, actor, brain, any_suppressing, segs_by_floor[actor.floor_idx])
 
 
+# REA wave 2 item 14 (Into the Breach, IDEAS-ONLY): every enemy attack
+# telegraphed a turn ahead — target tile + damage shown in the planning
+# phase before the player commits. Reads the threat blackboard (the AI's
+# own spotting, refreshed by update_threats inside step_world), so the
+# telegraph is deterministic: no RNG; damage is the deterministic
+# CombatSystem.hit_damage for the enemy's caliber vs the target's armor,
+# and accuracy is the deterministic CombatSystem.accuracy. Only enemies
+# that can actually fire (not stunned / surrendered / reloading / dry) and
+# have a live spotted target are telegraphed; the rest have their intent
+# cleared. Each brain's intent fields are populated as a side effect so
+# enemy_ai itself exposes the intended next action. Displacement >
+# damage is the design note: TacPlan has no shove action yet, so the
+# telegraph covers shoot/throw only (see PR follow-ups). A throw aims at
+# the spotted operative's tile; its damage is the deterministic frag value
+# (0 for a flashbang — the throw still telegraphs, with the kind "throw").
+# Planning-phase callers should call update_threats(world) once before
+# this; step_world already does so every tick, and the blackboard's
+# new-target callout guard keeps that from double-emitting.
+func telegraphed_intents(world: SimWorld) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var ids: Array = enemies.keys()
+	ids.sort()
+	for id in ids:
+		var brain: EnemyAi = enemies[id]
+		var actor: SimOperative = world.enemy_actors.get(id)
+		if actor == null or not actor.is_alive():
+			brain.clear_intent()
+			continue
+		var target_id := blackboard.target_of(id)
+		var target: SimOperative = null
+		for op in world.operatives:
+			if op.id == target_id:
+				target = op
+				break
+		if target == null or not target.is_alive() or target.floor_idx != actor.floor_idx:
+			brain.clear_intent()
+			continue
+		if not world.combat.can_fire(world, actor):
+			brain.clear_intent()
+			continue
+		var tcell := GridUtil.cell_of(target.pos)
+		var kind := &"shoot"
+		var damage := 0
+		var accuracy := 0.0
+		if brain.goap_index < brain.goap_plan.size() and brain.goap_plan[brain.goap_index] == &"ThrowFragOrFlash":
+			kind = &"throw"
+			damage = SimConstants.FRAG_DAMAGE if brain.has_frag else 0
+			accuracy = 1.0
+		else:
+			var dist := actor.pos.distance_to(target.pos)
+			damage = CombatSystem.hit_damage(world.combat.caliber_of(int(id)), target.armor_class)
+			accuracy = CombatSystem.accuracy(actor.stance, dist, world.ballistics.suppressed_ticks(actor.id) > 0)
+		var reaction := world.combat.reaction_for_world(world, int(id))
+		brain.set_intent(kind, target.id, tcell, damage, accuracy, reaction)
+		out.append({
+			"enemy_id": int(id),
+			"archetype": String(brain.archetype),
+			"from_cell": [int(GridUtil.cell_of(actor.pos).x), int(GridUtil.cell_of(actor.pos).y)],
+			"target_op": target.id,
+			"target_cell": [tcell.x, tcell.y],
+			"kind": String(kind),
+			"damage": damage,
+			"accuracy": accuracy,
+			"reaction_ticks": reaction,
+		})
+	return out
+
+
 func _ingest_acoustic_events(world: SimWorld) -> void:
 	var count: int = blackboard.acoustic.size()
 	var ids: Array = enemies.keys()
