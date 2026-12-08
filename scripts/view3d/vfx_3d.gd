@@ -202,6 +202,25 @@ func breach(pos: Vector3) -> void:
 	spawn_glow(pos + Vector3.UP * 0.6, 0, 2.2)
 
 
+# Flood-fill explosion VFX (REA wave 2, item 9 — OpenApoc §D3, IDEAS-ONLY).
+# The sim journals explosion_started / explosion_ended and per-cell
+# explosion_hit events; the view calls explosion() for the detonation
+# flash and explosion_cell() once per frontier cell the journal reports,
+# so the blast reads as a visible tick-by-tick frontier instead of one
+# flash. Both are fire-and-forget pool calls: a frontier larger than the
+# pools simply reuses the oldest slot.
+func explosion(pos: Vector3, radius_cells: float) -> void:
+	impact(0.35)
+	_spawn_light(pos + Vector3.UP * 0.8, Color(1.0, 0.55, 0.15), 18.0)
+	_spawn_ring(pos, maxf(radius_cells, 1.0))
+	spawn_breach_rubble(pos)
+	spawn_glow(pos + Vector3.UP * 0.8, 0, 2.6)
+
+
+func explosion_cell(pos: Vector3, power_frac: float) -> void:
+	spawn_glow(pos + Vector3.UP * 0.4, 0, 0.6 + 1.6 * clampf(power_frac, 0.0, 1.0))
+
+
 func spawn_breach_rubble(pos: Vector3) -> void:
 	var n := 0
 	for i in range(RUBBLE_POOL):

@@ -6,6 +6,10 @@ class_name SimWorld
 extends RefCounted
 
 const DT := 1.0 / 60.0
+# Flood-fill explosion block-graph throttle (REA wave 2, item 9 —
+# OpenApoc battle.cpp:updatePathfinding LIMIT_PER_TICK = 10): at most
+# ten block-graph revalidations per tick after a big explosion.
+const PATH_UPDATE_LIMIT_PER_TICK := 10
 
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
@@ -46,6 +50,20 @@ var _funnel_visited: Dictionary = {}
 var gas_map := PackedByteArray()
 var damage_map := PackedByteArray()
 var fog_map := PackedByteArray()
+# Flood-fill explosion state (REA wave 2, item 9 — OpenApoc §D3,
+# IDEAS-ONLY). destroyed_parts / damaged_parts / destroyed_ground are
+# keyed "floor:x,y". damaged_parts holds remaining HP for a part that
+# took blast damage but survived; destroyed_parts records parts the blast
+# destroyed (walls removed from solid_cells, doors breached); destroyed_
+# ground records floor cells whose ground tile swapped to destroyed-ground
+# (never deleted — the cell stays walkable).
+var destroyed_parts := {}
+var damaged_parts := {}
+var destroyed_ground := {}
+# Block-graph revalidation queue: every destroyed part queues one entry;
+# step() applies at most PATH_UPDATE_LIMIT_PER_TICK per tick.
+var pending_path_updates: Array = []
+var _path_update_keys := {}
 
 
 static func overlay_index(cell: Vector2i, width: int) -> int:
@@ -99,6 +117,150 @@ func tick_overlays() -> void:
 			damage_map[i] = maxi(0, damage_map[i] - 8)
 
 
+func _part_key(floor_idx: int, cell: Vector2i) -> String:
+	return "%d:%d,%d" % [floor_idx, cell.x, cell.y]
+
+
+func mark_ground_destroyed(cell: Vector2i, floor_idx: int) -> void:
+	# Ground swaps to a destroyed-ground tile, never deleted: the cell
+	# stays walkable and stays in the map; only its rendered state
+	# changes (the view reads destroyed_ground for the scorch decal).
+	destroyed_ground[_part_key(floor_idx, cell)] = true
+
+
+func part_hp(cell: Vector2i, floor_idx: int) -> int:
+	var key := _part_key(floor_idx, cell)
+	if damaged_parts.has(key):
+		return int(damaged_parts[key])
+	var fmap := map_on_floor(floor_idx)
+	if fmap.door_cells.has(cell):
+		return 25
+	var mat: StringName = fmap.wall_materials.get(cell, &"drywall")
+	return int(CombatSystem.EXPLOSION_PART_HP.get(mat, CombatSystem.EXPLOSION_PART_HP[&"default"]))
+
+
+func damage_map_part(cell: Vector2i, floor_idx: int, power: int) -> bool:
+	# Applies blast power to one map part (wall or door). A damaged part
+	# swaps type: it keeps its cell and its remaining HP until the HP is
+	# gone, then it is destroyed — the cell leaves solid_cells (or the
+	# door is breached open) and the part is recorded in destroyed_parts.
+	# Returns true when the part was destroyed by this hit.
+	var fmap := map_on_floor(floor_idx)
+	if not fmap.in_bounds(cell) or not fmap.is_solid(cell):
+		return false
+	var key := _part_key(floor_idx, cell)
+	var hp_left := part_hp(cell, floor_idx) - maxi(power, 0)
+	if hp_left > 0:
+		damaged_parts[key] = hp_left
+		journal.append({"t": tick, "ev": &"part_damaged", "cx": cell.x, "cy": cell.y, "floor": floor_idx, "hp": hp_left})
+		return false
+	damaged_parts.erase(key)
+	_destroy_map_part(cell, floor_idx)
+	return true
+
+
+func _destroy_map_part(cell: Vector2i, floor_idx: int) -> void:
+	var fmap := map_on_floor(floor_idx)
+	var was_door := fmap.door_cells.has(cell)
+	if was_door:
+		fmap.door_open[cell] = true
+		fmap.door_states[cell] = &"BREACHED_DESTROYED"
+		door_system.breach(cell, &"frag")
+	else:
+		fmap.solid_cells.erase(cell)
+	destroyed_parts[_part_key(floor_idx, cell)] = true
+	_queue_path_update(floor_idx, cell)
+	journal.append({"t": tick, "ev": &"part_destroyed", "cx": cell.x, "cy": cell.y, "floor": floor_idx, "door": was_door})
+	_check_falling_parts(cell, floor_idx)
+
+
+func _check_falling_parts(destroyed_cell: Vector2i, floor_idx: int) -> void:
+	# OpenApoc support, adapted to TacPlan's 2D floor slices (no Z axis):
+	# a solid part is supported when it has at least one solid orthogonal
+	# neighbour. Destroying a part can leave a neighbour with no support
+	# at all; that part FALLS — it leaves the map and deals damage to
+	# anything standing in its cell. Door cells never fall (the frame
+	# holds them). Candidates are processed in (y, x) order so the fall
+	# chain is deterministic.
+	var fmap := map_on_floor(floor_idx)
+	var queue: Array[Vector2i] = []
+	for d in GridPathfinder.ORTHO:
+		var nb := destroyed_cell + d
+		if fmap.in_bounds(nb) and fmap.is_solid(nb) and not fmap.door_cells.has(nb):
+			queue.append(nb)
+	queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_front()
+		if not fmap.is_solid(cell) or fmap.door_cells.has(cell):
+			continue
+		if _has_solid_neighbour(fmap, cell):
+			continue
+		fmap.solid_cells.erase(cell)
+		destroyed_parts[_part_key(floor_idx, cell)] = true
+		_queue_path_update(floor_idx, cell)
+		journal.append({"t": tick, "ev": &"part_fell", "cx": cell.x, "cy": cell.y, "floor": floor_idx})
+		for op in combat.actors(self):
+			if not op.is_alive() or op.floor_idx != floor_idx:
+				continue
+			if GridUtil.cell_of(op.pos) != cell:
+				continue
+			op.hp = maxi(op.hp - CombatSystem.EXPLOSION_FALL_DAMAGE, 0)
+			journal.append({"t": tick, "ev": &"fall_damage", "op": op.id, "cx": cell.x, "cy": cell.y, "dmg": CombatSystem.EXPLOSION_FALL_DAMAGE, "hp": op.hp})
+			if op.hp == 0:
+				op.health = &"kia"
+				op.active_path = PackedVector2Array()
+				journal.append({"t": tick, "ev": &"kia", "op": op.id, "by": -1})
+			elif op.hp <= CombatSystem.WOUNDED_HP:
+				op.health = &"wounded"
+		for d2 in GridPathfinder.ORTHO:
+			var nb2 := cell + d2
+			if fmap.in_bounds(nb2) and fmap.is_solid(nb2) and not fmap.door_cells.has(nb2) and not queue.has(nb2):
+				queue.append(nb2)
+		queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+
+
+static func _has_solid_neighbour(fmap: GreyboxMap, cell: Vector2i) -> bool:
+	for d in GridPathfinder.ORTHO:
+		var nb := cell + d
+		if fmap.in_bounds(nb) and fmap.is_solid(nb):
+			return true
+	return false
+
+
+func _queue_path_update(floor_idx: int, cell: Vector2i) -> void:
+	var key := _part_key(floor_idx, cell)
+	if _path_update_keys.has(key):
+		return
+	_path_update_keys[key] = true
+	pending_path_updates.append([floor_idx, cell.x, cell.y])
+
+
+func _process_pathfinding_updates() -> void:
+	# OpenApoc battle.cpp:updatePathfinding LIMIT_PER_TICK = 10: at most
+	# ten block-graph revalidations per tick. A revalidation marks the
+	# floor's wall-segment cache dirty and rebuilds it; until its turn
+	# comes, the cache stays stale (LOS briefly treats the destroyed part
+	# as still standing — the bounded cost of not lagging the tick).
+	# Movement never waits: is_solid() reads the live cell set directly.
+	# Note the throttle bounds SimWorld-driven revalidation only: any
+	# other caller of get_wall_segments() still rebuilds the lazy cache on
+	# demand, which is a correctness fallback, not a second throttle.
+	var n := mini(PATH_UPDATE_LIMIT_PER_TICK, pending_path_updates.size())
+	if n <= 0:
+		return
+	var floors: Dictionary = {}
+	for i in range(n):
+		var row: Array = pending_path_updates.pop_front()
+		_path_update_keys.erase(_part_key(int(row[0]), Vector2i(int(row[1]), int(row[2]))))
+		floors[int(row[0])] = true
+	for f in floors.keys():
+		var fmap := map_on_floor(int(f))
+		fmap._wall_segments_dirty = true
+		fmap.get_wall_segments()
+	if pending_path_updates.is_empty():
+		journal.append({"t": tick, "ev": &"path_graph_caught_up", "remaining": 0})
+
+
 func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConstants.Difficulty.VETERAN)) -> void:
 	map = GreyboxMap.from_dict(p_map.to_dict())
 	difficulty = clampi(p_difficulty, 0, 2)
@@ -129,6 +291,11 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 	enemy_actors.clear()
 	fatal_funnel_history.clear()
 	_funnel_visited.clear()
+	destroyed_parts.clear()
+	damaged_parts.clear()
+	destroyed_ground.clear()
+	pending_path_updates.clear()
+	_path_update_keys.clear()
 	ai = AiCoordinator.new()
 	influence_map = ai.influence
 	cpu_commander = ai.commander
@@ -481,6 +648,8 @@ func step() -> void:
 	_process_overrides()
 	_process_pending()
 	_step_entities()
+	combat.tick_explosions(self)
+	_process_pathfinding_updates()
 	ai.step_world(self)
 	for o in operatives:
 		_step_operative(o)
@@ -602,6 +771,10 @@ func snapshot_data() -> Dictionary:
 		"victory": victory.to_dict(),
 		"switch_system": switch_system.to_array(),
 		"switch_visited": _sorted_keys_arr(_switch_visited),
+		"destroyed_parts": _sorted_keys_arr(destroyed_parts),
+		"damaged_parts": _str_int_pairs(damaged_parts),
+		"destroyed_ground": _sorted_keys_arr(destroyed_ground),
+		"pending_path_updates": pending_path_updates.duplicate(true),
 	}
 	if not recon_pings.is_empty():
 		snap_out["recon_pings"] = recon_pings.duplicate(true)
@@ -650,6 +823,15 @@ static func _pairs_to_int_dict(pairs: Array) -> Dictionary:
 	var out := {}
 	for p in pairs:
 		out[int(p[0])] = int(p[1])
+	return out
+
+
+static func _str_int_pairs(d: Dictionary) -> Array:
+	var keys: Array = d.keys()
+	keys.sort()
+	var out: Array = []
+	for k in keys:
+		out.append([String(k), int(d[k])])
 	return out
 
 
@@ -738,6 +920,20 @@ func restore_from_data(d: Dictionary) -> void:
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
+	destroyed_parts.clear()
+	for k in d.get("destroyed_parts", []):
+		destroyed_parts[String(k)] = true
+	damaged_parts.clear()
+	for p in d.get("damaged_parts", []):
+		damaged_parts[String(p[0])] = int(p[1])
+	destroyed_ground.clear()
+	for k in d.get("destroyed_ground", []):
+		destroyed_ground[String(k)] = true
+	pending_path_updates.clear()
+	_path_update_keys.clear()
+	for row in d.get("pending_path_updates", []):
+		pending_path_updates.append([int(row[0]), int(row[1]), int(row[2])])
+		_path_update_keys[_part_key(int(row[0]), Vector2i(int(row[1]), int(row[2])))] = true
 
 
 func state_hash() -> String:
@@ -1049,27 +1245,21 @@ func _apply_entity_effect(e: SimEntity) -> void:
 		return
 	if e.kind != int(AgentCommand.ActionKind.FRAG):
 		return
-	for op in combat.actors(self):
-		if op.id == e.op_id or op.done or not op.is_alive() or op.floor_idx != e.floor_idx:
-			continue
-		if op.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
-			op.hp = maxi(op.hp - SimConstants.FRAG_DAMAGE, 0)
-			if op.hp == 0:
-				op.health = &"kia"
-				journal.append({"t": tick, "ev": &"kia", "op": op.id, "by": e.op_id})
-			elif op.hp <= CombatSystem.WOUNDED_HP:
-				op.health = &"wounded"
+	# Flood-fill explosion (REA wave 2, item 9): the FRAG no longer deals
+	# instant radial damage. Detonating starts a frontier that expands one
+	# step per tick with power depleting per step (depletion IS the
+	# radius); the thrower is excluded from the blast. The tuned
+	# power/depletion (105/40) preserves the two pinned FRAG behaviours:
+	# Manhattan-2 damage is exactly FRAG_DAMAGE (25), and ground-zero
+	# damage (105) kills a 100-HP hostage standing on the blast cell.
+	# Balance change, deliberate: ground zero is now lethal to anyone
+	# standing on it, and ring-1 damage rises 25 -> 65.
+	combat.start_explosion(self, GridUtil.cell_of(e.pos), e.floor_idx, CombatSystem.FRAG_EXPLOSION_POWER, CombatSystem.FRAG_EXPLOSION_DEPLETION, e.op_id)
 	for h in hostages:
 		if not h.is_alive() or h.floor_idx != e.floor_idx:
 			continue
 		if h.pos.distance_to(e.pos) <= float(SimConstants.FRAG_RADIUS_CELLS):
-			h.hp = maxi(h.hp - SimConstants.FRAG_DAMAGE, 0)
-			if h.pos.distance_to(e.pos) <= 0.75:
-				h.hp = 0
 			h.duck_ticks = maxi(h.duck_ticks, 90)
-			if h.hp == 0:
-				h.state = int(SimHostage.State.KIA)
-				journal.append({"t": tick, "ev": &"hostage_kia", "hostage": h.id, "by": e.op_id})
 
 
 func _check_collision(o: SimOperative) -> void:

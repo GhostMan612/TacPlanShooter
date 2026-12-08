@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_tactical_constants_digest()
 	_test_plan_schema_and_lockstep()
 	_test_breach_and_pathfinder_sync()
+	_test_flood_fill_explosion()
 	_test_gas_double_buffer_symmetry()
 	_test_fixed_pools_and_vfx_cap()
 	_test_adaptive_bgm_cue_machine()
@@ -139,6 +140,51 @@ func _test_breach_and_pathfinder_sync() -> void:
 	var rubble_set := grid.rubble_flags[grid.cell_idx(5, 5)] == 1
 	var ok := before_path.is_empty() and breached.has(Vector2i(5, 5)) and not after_path.is_empty() and mask_above_before != mask_above_after and concrete_kept and border_kept and rubble_set
 	_check("breach_and_pathfinder_sync", ok, "breached=%d path_len=%d" % [breached.size(), after_path.size()])
+
+
+func _test_flood_fill_explosion() -> void:
+	# REA wave 2, item 9 (OpenApoc §D3): frontier expands one step per
+	# tick, power depletes per step (depletion IS the radius), a wall
+	# blocks the flood until its HP is gone, destroyed ground is recorded
+	# (never deleted), and an in-flight explosion survives a snapshot
+	# round-trip with an identical state hash.
+	var m := GreyboxMap.new()
+	m.width_cells = 11
+	m.height_cells = 11
+	for x in range(11):
+		m.solid_cells[Vector2i(x, 0)] = true
+		m.solid_cells[Vector2i(x, 10)] = true
+	for y in range(11):
+		m.solid_cells[Vector2i(0, y)] = true
+		m.solid_cells[Vector2i(10, y)] = true
+	for y in range(2, 9):
+		var c := Vector2i(5, y)
+		m.solid_cells[c] = true
+		m.wall_materials[c] = &"drywall"
+	var w := SimWorld.new()
+	w.setup(m, 4242)
+	var idx := w.combat.start_explosion(w, Vector2i(3, 5), 0, 105, 40)
+	var started := idx >= 0 and w.combat.explosions.size() == 1
+	for _t in range(2):
+		w.step()
+	# After step 2 the drywall at (5,5) is gone: it is Manhattan-2 from
+	# the origin, takes 25 power against 20 HP, and the flood pours
+	# through it on the next tick.
+	var wall_gone := not w.map.is_solid(Vector2i(5, 5))
+	var ground_marked := w.destroyed_ground.has("0:3,5")
+	var in_flight := w.combat.explosions.size() == 1 and int(w.combat.explosions[0]["visited_count"]) == 5 and int((w.combat.explosions[0]["frontier"] as Array).size()) == 8
+	var snap := w.snapshot_data()
+	var w2 := SimWorld.new()
+	w2.setup(m, 1)
+	w2.restore_from_data(snap)
+	var parity := w.state_hash() == w2.state_hash()
+	w.step()
+	var ended_visited := -1
+	for e in w.journal:
+		if StringName(e["ev"]) == &"explosion_ended":
+			ended_visited = int(e["visited"])
+	var ended := w.combat.explosions.is_empty() and ended_visited == 13
+	_check("flood_fill_explosion", started and wall_gone and ground_marked and in_flight and parity and ended, "wall_gone=%s visited=%d parity=%s" % [str(wall_gone), ended_visited, str(parity)])
 
 
 func _test_gas_double_buffer_symmetry() -> void:
