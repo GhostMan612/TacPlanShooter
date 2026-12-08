@@ -52,6 +52,37 @@ static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_
 	return empty
 
 
+# REA wave 2 — fire-point / ambush (OpenXcom AIModule.findFirePoint +
+# setupAmbush, IDEAS-ONLY, GPL-3.0; fresh reimplementation, no upstream
+# code). A TU-equivalent reachable set: TacPlan has no TU economy
+# (movement is continuous, cells/sec), so 1 cell of BFS cost = 1
+# TU-equivalent. The fire-point and ambush scorers on EnemyAi read this
+# one flood instead of re-pathing per candidate. Closed doors block the
+# flood (M18: a closed door is a wall unless the caller plans through it).
+static func reachable_set(map: GreyboxMap, start: Vector2i, max_cost: int) -> Dictionary:
+	var out := {}
+	if map == null or max_cost < 0:
+		return out
+	if not map.in_bounds(start) or _is_wall(map, start):
+		return out
+	out[start] = 0
+	var queue: Array[Vector2i] = [start]
+	var head := 0
+	while head < queue.size():
+		var cell: Vector2i = queue[head]
+		head += 1
+		var cost: int = int(out[cell])
+		if cost >= max_cost:
+			continue
+		for d in ORTHO:
+			var nb: Vector2i = cell + d
+			if not map.in_bounds(nb) or _is_wall(map, nb) or out.has(nb):
+				continue
+			out[nb] = cost + 1
+			queue.append(nb)
+	return out
+
+
 static func _is_wall(map: GreyboxMap, cell: Vector2i, through_doors: bool = false) -> bool:
 	# FIXUP (PR #17 CI): the old `(through_doors or not door)` formula was
 	# inverted — it made a closed door passable by default and a wall when

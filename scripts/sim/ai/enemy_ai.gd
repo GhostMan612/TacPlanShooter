@@ -43,6 +43,173 @@ var patrol_index: int = 0
 var patrol_dwell_ticks: int = 0
 
 
+# REA wave 2 — fire-point search + ambush-on-nodes (OpenXcom AIModule
+# setupAttack/findFirePoint + setupAmbush, IDEAS-ONLY, GPL-3.0; fresh
+# reimplementation from the behavioral description, no upstream code).
+# TacPlan mapping notes (the sim has no TU economy and no RMP node graph):
+# - 1 cell of BFS cost = 1 TU-equivalent; FIRE_POINT_SHOT_COST_CELLS is
+#   the TU-equivalent price of one snapshot (4 cells).
+# - "Spotters" are live player operatives with a clear firing line to the
+#   candidate cell within CombatSystem.ENGAGE_RANGE_CELLS.
+# - The target's "view sector" is its facing +/- ENGAGE_HALF_ANGLE_DEG.
+# - "Window / low-wall cover" has no map data in TacPlan, so it maps to a
+#   solid neighbour toward the threat (low wall) or an open neighbour with
+#   a firing line while the node itself is occluded (window peek).
+# - "Reachable by the enemy too" (ambush) maps to GridPathfinder.find_path
+#   from the target's cell with through_doors=true: the target can reach
+#   the node on a planned route (breach allowed), not only by a bare walk.
+# - The candidate shuffle uses the caller's seeded RNG (mission seed), so
+#   the same seed replays the same choice; a null RNG falls back to a
+#   deterministic cell-sorted order. No wall-clock, no unseeded RNG.
+const FIRE_POINT_ACCEPT_SCORE := 70
+const FIRE_POINT_FAST_PASS := 125
+const FIRE_POINT_SHOT_COST_CELLS := 4
+const AMBUSH_MAX_RANGE_CELLS := 10
+const AMBUSH_COVER_BONUS := 25
+const AMBUSH_FAST_PASS := 80
+const FIRE_POINT_NO_CELL := Vector2i(-1, -1)
+
+
+# Score one candidate firing tile: 100 - 10 per spotter that can see it
+# + TU left after the move + 10 if outside the target's view sector.
+static func score_fire_point(cell: Vector2i, move_cost: int, move_budget: int, target_pos: Vector2, target_facing_deg: float, spotters: Array, segs: Array) -> int:
+	var score := 100
+	score -= 10 * _spotters_on(cell, spotters, segs)
+	score += maxi(0, move_budget - move_cost)
+	if _outside_view_sector(cell, target_pos, target_facing_deg):
+		score += 10
+	return score
+
+
+# Shuffled search over the move+shoot reachable set for the best tile
+# with a firing line to the target. Returns {"cell": Vector2i, "score":
+# int}; cell is (-1,-1) when nothing scores above FIRE_POINT_ACCEPT_SCORE.
+# A candidate scoring >= FIRE_POINT_FAST_PASS returns immediately.
+static func find_fire_point(map: GreyboxMap, origin_cell: Vector2i, target_pos: Vector2, target_facing_deg: float, move_budget: int, spotters: Array, segs: Array, rng: RandomNumberGenerator = null) -> Dictionary:
+	var none := {"cell": FIRE_POINT_NO_CELL, "score": 0}
+	var budget_after_shot := move_budget - FIRE_POINT_SHOT_COST_CELLS
+	if map == null or budget_after_shot < 0:
+		return none
+	var reachable := GridPathfinder.reachable_set(map, origin_cell, budget_after_shot)
+	if reachable.is_empty():
+		return none
+	var candidates: Array[Vector2i] = []
+	for raw in reachable.keys():
+		var cell: Vector2i = raw
+		var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
+		if CombatSystem.line_clear(center, target_pos, segs):
+			candidates.append(cell)
+	_shuffle_candidates(candidates, rng)
+	var best_cell := FIRE_POINT_NO_CELL
+	var best_score := 0
+	for cell in candidates:
+		var score := score_fire_point(cell, int(reachable[cell]), move_budget, target_pos, target_facing_deg, spotters, segs)
+		if score >= FIRE_POINT_FAST_PASS:
+			return {"cell": cell, "score": score}
+		if score > best_score:
+			best_score = score
+			best_cell = cell
+	if best_score > FIRE_POINT_ACCEPT_SCORE:
+		return {"cell": best_cell, "score": best_score}
+	return none
+
+
+# Score one ambush node: 100 - move TU + 25 window/low-wall cover bonus.
+static func score_ambush_node(cell: Vector2i, move_cost: int, target_pos: Vector2, map: GreyboxMap, segs: Array) -> int:
+	var score := 100 - move_cost
+	if _has_window_or_wall_cover(map, cell, target_pos, segs):
+		score += AMBUSH_COVER_BONUS
+	return score
+
+
+# Score map nodes within AMBUSH_MAX_RANGE_CELLS of the unit and inside its
+# reachable set. A node qualifies only if it is unseen by the target AND
+# by every spotter, and the target can itself reach the node (so the
+# ambusher sits somewhere the target can walk into). Returns
+# {"cell": Vector2i, "score": int}; cell is (-1,-1) when no node qualifies.
+# A node scoring >= AMBUSH_FAST_PASS returns immediately.
+static func find_ambush_node(map: GreyboxMap, origin_cell: Vector2i, target_pos: Vector2, move_budget: int, spotters: Array, segs: Array, rng: RandomNumberGenerator = null) -> Dictionary:
+	var none := {"cell": FIRE_POINT_NO_CELL, "score": 0}
+	if map == null or move_budget < 0:
+		return none
+	var target_cell := GridUtil.cell_of(target_pos)
+	var reachable := GridPathfinder.reachable_set(map, origin_cell, move_budget)
+	if reachable.is_empty():
+		return none
+	var candidates: Array[Vector2i] = []
+	for raw in reachable.keys():
+		var cell: Vector2i = raw
+		if absi(cell.x - origin_cell.x) + absi(cell.y - origin_cell.y) > AMBUSH_MAX_RANGE_CELLS:
+			continue
+		var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
+		if CombatSystem.line_clear(target_pos, center, segs):
+			continue
+		if _spotters_on(cell, spotters, segs) > 0:
+			continue
+		if GridPathfinder.find_path(map, target_cell, cell, true).is_empty():
+			continue
+		candidates.append(cell)
+	_shuffle_candidates(candidates, rng)
+	var best_cell := FIRE_POINT_NO_CELL
+	var best_score := 0
+	for cell in candidates:
+		var score := score_ambush_node(cell, int(reachable[cell]), target_pos, map, segs)
+		if score >= AMBUSH_FAST_PASS:
+			return {"cell": cell, "score": score}
+		if score > best_score:
+			best_score = score
+			best_cell = cell
+	if best_score > 0:
+		return {"cell": best_cell, "score": best_score}
+	return none
+
+
+static func _spotters_on(cell: Vector2i, spotters: Array, segs: Array) -> int:
+	var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
+	var count := 0
+	for raw in spotters:
+		var spos: Vector2 = raw
+		if spos.distance_to(center) > CombatSystem.ENGAGE_RANGE_CELLS:
+			continue
+		if CombatSystem.line_clear(spos, center, segs):
+			count += 1
+	return count
+
+
+static func _outside_view_sector(cell: Vector2i, target_pos: Vector2, target_facing_deg: float) -> bool:
+	var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
+	var ang := CombatSystem.angle_to(target_pos, center)
+	return absf(CombatSystem.angle_diff(ang, target_facing_deg)) > CombatSystem.ENGAGE_HALF_ANGLE_DEG
+
+
+static func _has_window_or_wall_cover(map: GreyboxMap, cell: Vector2i, threat_pos: Vector2, segs: Array) -> bool:
+	var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
+	var to_threat := threat_pos - center
+	var to_threat_n := to_threat.normalized() if to_threat.length_squared() > 0.0001 else Vector2.RIGHT
+	var occluded := not CombatSystem.line_clear(center, threat_pos, segs)
+	for d in GridPathfinder.ORTHO:
+		var nb: Vector2i = cell + d
+		if map.is_solid(nb):
+			if Vector2(d).dot(to_threat_n) > 0.3:
+				return true
+		elif occluded:
+			var ncenter := Vector2(float(nb.x) + 0.5, float(nb.y) + 0.5)
+			if CombatSystem.line_clear(ncenter, threat_pos, segs):
+				return true
+	return false
+
+
+static func _shuffle_candidates(cells: Array[Vector2i], rng: RandomNumberGenerator) -> void:
+	if rng == null:
+		cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x or (a.x == b.x and a.y < b.y))
+		return
+	for i in range(cells.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector2i = cells[i]
+		cells[i] = cells[j]
+		cells[j] = tmp
+
+
 func configure(p_archetype: StringName, p_doctrine: int = 1) -> void:
 	archetype = p_archetype if not String(p_archetype).is_empty() else &"patrol_sentry"
 	doctrine = p_doctrine

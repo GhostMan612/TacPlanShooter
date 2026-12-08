@@ -8,6 +8,23 @@ extends RefCounted
 const REPLAN_INTERVAL_TICKS := 12
 
 
+# REA wave 2 — fire-point / ambush advisory (OpenXcom AIModule, IDEAS-ONLY).
+# Pure scoring delegates to EnemyAi: each returns {"cell": Vector2i,
+# "score": int} with cell (-1,-1) when no candidate qualifies.
+# NOT wired into select_goal/plan yet — the executor case in
+# AiCoordinator._execute_goap_action and the GoapActions catalog entry
+# ("AdvanceToFirePoint" / "TakeAmbushNode") are a follow-up; selecting
+# the goal before the executor exists would stall the unit on an
+# unhandled action, so the planner exposes the scoring here and the live
+# GOAP loop is untouched by this change.
+static func fire_point_advice(map: GreyboxMap, origin_cell: Vector2i, target_pos: Vector2, target_facing_deg: float, move_budget: int, spotters: Array, segs: Array, rng: RandomNumberGenerator = null) -> Dictionary:
+	return EnemyAi.find_fire_point(map, origin_cell, target_pos, target_facing_deg, move_budget, spotters, segs, rng)
+
+
+static func ambush_node_advice(map: GreyboxMap, origin_cell: Vector2i, target_pos: Vector2, move_budget: int, spotters: Array, segs: Array, rng: RandomNumberGenerator = null) -> Dictionary:
+	return EnemyAi.find_ambush_node(map, origin_cell, target_pos, move_budget, spotters, segs, rng)
+
+
 static func should_replan(tick: int, unit_id: int, cadence: int = REPLAN_INTERVAL_TICKS) -> bool:
 	return (tick + absi(unit_id)) % maxi(1, cadence) == 0
 
