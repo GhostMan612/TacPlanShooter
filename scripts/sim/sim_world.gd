@@ -7,6 +7,17 @@ extends RefCounted
 
 const DT := 1.0 / 60.0
 
+
+# REA wave 2 — turn end by idle time (OpenApoc battle.cpp:updateTB,
+# IDEAS-ONLY, GPL-3.0). Tick mapping (SimWorld runs at 60 ticks/sec,
+# DT = 1/60): 0.5 s idle -> 30 ticks (interrupts begin), 2 s idle ->
+# 120 ticks (turn ends, if allowed), 4 s -> 240 ticks (one OpenApoc
+# turn). No wall-clock anywhere: the clock is the sim tick counter.
+const IDLE_TICKS_PER_SECOND := 60
+const IDLE_INTERRUPT_TICKS := IDLE_TICKS_PER_SECOND / 2
+const IDLE_TURN_END_TICKS := IDLE_TICKS_PER_SECOND * 2
+const IDLE_TURN_TICKS := IDLE_TICKS_PER_SECOND * 4
+
 var map: GreyboxMap = null
 var floor_maps: Array[GreyboxMap] = []
 var rng := RandomNumberGenerator.new()
@@ -28,6 +39,15 @@ var tapin_player_cooldown: int = 0
 var tapin_unit_cooldowns: Dictionary = {}
 var tapin_bursts: Dictionary = {}
 var tapin_points: int = SimConstants.TAPIN_COMMAND_POINTS_MAX
+var ticks_without_action := 0
+var turn_end_allowed := true
+var idle_turn_ended := false
+var interrupt_queue: Array[int] = []
+var interrupt_active_id := -1
+var _idle_pre_journal := 0
+var _idle_pre_pos := {}
+var _idle_pre_sight := {}
+var _interrupt_done := {}
 var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
@@ -416,6 +436,9 @@ func heartbeat_radius_of(o: SimOperative) -> int:
 
 
 func sound_event(cell: Vector2i, kind: StringName) -> void:
+	# A shot / breach / noise event is an action for turn-end purposes:
+	# it resets the idle clock even when nothing journals for it.
+	note_action()
 	ai.blackboard.record_acoustic(cell, kind, tick)
 
 
@@ -472,6 +495,7 @@ func record_funnel_encounter(cell: Vector2i, op_id: int) -> void:
 
 func step() -> void:
 	tick += 1
+	_begin_idle_clock()
 	tick_overlays()
 	_process_go_code_stream()
 	if tapin_player_cooldown > 0:
@@ -489,6 +513,132 @@ func step() -> void:
 	_step_custody()
 	special_objects.step(self)
 	victory.step(self)
+	_finish_idle_clock()
+
+
+# REA wave 2 — turn end by idle time (OpenApoc battle.cpp:updateTB,
+# IDEAS-ONLY). The idle clock counts sim ticks with no action. An action
+# is: any journal entry, any operative/enemy movement, any new sighting
+# (combat.sight gain/change), or any sound event (note_action). Spotting
+# resets the clock the same way OpenApoc's HostileSpotted +
+# notifyAction() does. Low-morale units interrupt first (one per tick
+# once 0.5 s idle has elapsed) and each interrupt resolves that unit's
+# break immediately — the TacPlan mapping of "burn their remaining TU",
+# since TacPlan enemies hold no TU. The turn ends only when idle AND
+# allowed (turn_end_allowed, the OpenApoc flag of the same name); the
+# end is a journaled signal (idle_turn_ended), not a halt — the consumer
+# (planning/execution loop) decides what a turn end means for the side
+# to move, because TacPlan's execution phase is continuous, not
+# turn-structured.
+func note_action() -> void:
+	ticks_without_action = 0
+	idle_turn_ended = false
+	_interrupt_done.clear()
+
+
+func set_turn_end_allowed(v: bool) -> void:
+	turn_end_allowed = v
+	if not v:
+		idle_turn_ended = false
+
+
+func _begin_idle_clock() -> void:
+	_idle_pre_journal = journal.size()
+	_idle_pre_pos.clear()
+	for o in operatives:
+		_idle_pre_pos["op:%d" % o.id] = o.pos
+	for eid in enemy_actors.keys():
+		var e: SimOperative = enemy_actors[eid]
+		_idle_pre_pos["en:%d" % int(eid)] = e.pos
+	_idle_pre_sight.clear()
+	for sid in combat.sight.keys():
+		_idle_pre_sight[sid] = int((combat.sight[sid] as Dictionary).get("target", -1))
+
+
+func _finish_idle_clock() -> void:
+	var acted := false
+	if journal.size() > _idle_pre_journal:
+		acted = true
+	if not acted:
+		for o in operatives:
+			var prev: Vector2 = _idle_pre_pos.get("op:%d" % o.id, o.pos)
+			if prev != o.pos:
+				acted = true
+				break
+	if not acted:
+		for eid in enemy_actors.keys():
+			var e: SimOperative = enemy_actors[eid]
+			var eprev: Vector2 = _idle_pre_pos.get("en:%d" % int(eid), e.pos)
+			if eprev != e.pos:
+				acted = true
+				break
+	if not acted:
+		if combat.sight.size() != _idle_pre_sight.size():
+			acted = true
+		else:
+			for sid in combat.sight.keys():
+				if int((combat.sight[sid] as Dictionary).get("target", -1)) != int(_idle_pre_sight.get(sid, -2)):
+					acted = true
+					break
+	if acted:
+		note_action()
+	else:
+		ticks_without_action += 1
+	_process_idle_interrupts()
+	_process_idle_turn_end()
+
+
+func _process_idle_interrupts() -> void:
+	if ticks_without_action < IDLE_INTERRUPT_TICKS:
+		return
+	if interrupt_queue.is_empty() and interrupt_active_id < 0:
+		var units: Array = []
+		for eid in ai.enemies.keys():
+			if _interrupt_done.has(int(eid)):
+				continue
+			var brain: EnemyAi = ai.enemies[eid]
+			var actor: SimOperative = enemy_actors.get(eid)
+			if actor == null or not actor.is_alive():
+				continue
+			if MoraleEngine.is_low_morale(brain.morale):
+				units.append({"id": int(eid), "morale": brain.morale, "stress": brain.stress})
+		if units.is_empty():
+			return
+		interrupt_queue = MoraleEngine.order_interrupt_queue(units)
+		journal.append({"t": tick, "ev": &"interrupt_begin", "queue": interrupt_queue.duplicate()})
+	if interrupt_queue.is_empty():
+		return
+	var eid := interrupt_queue.pop_front()
+	interrupt_active_id = eid
+	_interrupt_done[eid] = true
+	var brain2: EnemyAi = ai.enemies.get(eid)
+	var actor2: SimOperative = enemy_actors.get(eid)
+	if brain2 == null or actor2 == null or not actor2.is_alive():
+		journal.append({"t": tick, "ev": &"interrupt_skip", "op": eid})
+	else:
+		var outcome := MoraleEngine.resolve_enemy_break(brain2.stress, brain2.morale, brain2.suppression)
+		if outcome == int(MoraleEngine.BreakOutcome.SURRENDER):
+			brain2.transition(int(EnemyAi.State.SURRENDER))
+			journal.append({"t": tick, "ev": &"interrupt_surrender", "op": eid})
+		elif outcome == int(MoraleEngine.BreakOutcome.RETREAT):
+			brain2.transition(int(EnemyAi.State.FALLBACK_RALLY))
+			journal.append({"t": tick, "ev": &"interrupt_retreat", "op": eid})
+		else:
+			journal.append({"t": tick, "ev": &"interrupt_hold", "op": eid})
+	if interrupt_queue.is_empty():
+		interrupt_active_id = -1
+
+
+func _process_idle_turn_end() -> void:
+	if ticks_without_action < IDLE_TURN_END_TICKS:
+		return
+	if not turn_end_allowed:
+		return
+	if not interrupt_queue.is_empty() or interrupt_active_id >= 0:
+		return
+	journal.append({"t": tick, "ev": &"turn_end_idle", "ticks_idle": ticks_without_action, "turn_ticks": IDLE_TURN_TICKS})
+	idle_turn_ended = true
+	ticks_without_action = 0
 
 
 func _tick_drones() -> void:
@@ -600,6 +750,10 @@ func snapshot_data() -> Dictionary:
 		"fatal_funnels": fatal_funnel_history.duplicate(true),
 		"funnel_visited": _funnel_visited_arr(),
 		"victory": victory.to_dict(),
+		"idle_ticks": ticks_without_action,
+		"turn_end_allowed": turn_end_allowed,
+		"idle_turn_ended": idle_turn_ended,
+		"interrupt_queue": interrupt_queue.duplicate(),
 		"switch_system": switch_system.to_array(),
 		"switch_visited": _sorted_keys_arr(_switch_visited),
 	}
@@ -735,6 +889,14 @@ func restore_from_data(d: Dictionary) -> void:
 	switch_system = SwitchSystem.from_array(d.get("switch_system", []))
 	difficulty = clampi(int(d.get("difficulty", int(SimConstants.Difficulty.VETERAN))), 0, 2)
 	special_objects = SpecialObjectSystem.from_dict(d.get("special_objects", {}))
+	ticks_without_action = int(d.get("idle_ticks", 0))
+	turn_end_allowed = bool(d.get("turn_end_allowed", true))
+	idle_turn_ended = bool(d.get("idle_turn_ended", false))
+	interrupt_queue.clear()
+	for q in d.get("interrupt_queue", []):
+		interrupt_queue.append(int(q))
+	interrupt_active_id = interrupt_queue[0] if not interrupt_queue.is_empty() else -1
+	_interrupt_done.clear()
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
