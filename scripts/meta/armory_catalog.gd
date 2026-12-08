@@ -29,6 +29,54 @@ const VEHICLES: Array[StringName] = [&"vehicle_raid_van", &"vehicle_apc", &"vehi
 
 var unlocked: Dictionary = {}
 
+# REA wave 2 item 17 (OpenXcom §A5, IDEAS-ONLY): rule tables built from
+# the const lists above. Each table is id -> entry; an entry starts as
+# {"id": id} and mods add fields through RuleTableLoader (see
+# apply_overrides). Allowed keys per table live in
+# SimConstants.RULE_TABLE_ALLOWED_KEYS. tables caches the working copy
+# per category; table_for returns a duplicate, never the live table.
+var tables := {}
+
+
+func table_for(category: StringName) -> Dictionary:
+	if tables.has(category):
+		return (tables[category] as Dictionary).duplicate(true)
+	var table := {}
+	for id in _ids_for(category):
+		table[id] = {"id": String(id)}
+	tables[category] = table
+	return table.duplicate(true)
+
+
+# Apply mod overrides entry-by-entry (upsert; {"id": ..., "delete": true}
+# removes an entry) via RuleTableLoader. Returns the loader result
+# {"ok", "table", "errors"}; on ok the working table is replaced, on
+# failure the previous table stands and errors name the bad entries.
+func apply_overrides(category: StringName, overrides: Array, allow_new: bool = false) -> Dictionary:
+	var base := table_for(category)
+	var allowed: Array = SimConstants.RULE_TABLE_ALLOWED_KEYS.get(category, [])
+	var result := RuleTableLoader.apply_overrides(base, allowed, overrides, allow_new)
+	if bool(result["ok"]):
+		tables[category] = result["table"]
+	return result
+
+
+static func _ids_for(category: StringName) -> Array[StringName]:
+	match category:
+		&"weapons":
+			return WEAPONS
+		&"attachments":
+			return ATTACHMENTS
+		&"armor":
+			return ARMOR_TIERS
+		&"tools":
+			return TACTICAL_TOOLS
+		&"drones":
+			return DRONES
+		&"vehicles":
+			return VEHICLES
+	return []
+
 
 func is_unlocked(item: StringName) -> bool:
 	return unlocked.has(item)
