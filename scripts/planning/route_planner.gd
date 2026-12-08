@@ -8,6 +8,9 @@ extends RefCounted
 
 const NO_CELL := Vector2i(-1, -1)
 const ACTION_LOOKAHEAD_CELLS := 3
+# REA wave 2 — peek (Invisible, Inc., IDEAS-ONLY): one peek costs 1
+# AP-equivalent planning-budget unit (one PERFORM_ACTION command slot).
+const PEEK_PLANNING_COST := 1
 
 
 # M18: door-state-aware. A closed, locked or barricaded door is not
@@ -58,6 +61,45 @@ static func plan(m: GreyboxMap, start: Vector2i, waypoints: Array[Vector2i]) -> 
 			cells.append(sc)
 		prev = c
 	return {"cells": cells, "commands": compile_commands(m, start, cells), "blocked_at": blocked}
+
+
+# REA wave 2 — peek (Invisible, Inc., IDEAS-ONLY): plan a peek through
+# a closed door. Returns {"peek_cell": Vector2i, "door": Vector2i,
+# "commands": Array[AgentCommand], "planning_cost": int}. The operative
+# walks to the best adjacent stand cell and peeks; the route never
+# enters the doorway (no move into the door cell is emitted, and no
+# breach is injected for it). The stand cell is the first walkable
+# orthogonal neighbour of the door in fixed ORTHO order — deterministic,
+# and the caller may pick a different neighbour if it prefers a side.
+# planning_cost is PEEK_PLANNING_COST (1 AP-equivalent). Returns an
+# empty command list with peek_cell NO_CELL when the door has no
+# walkable neighbour or is not a closed door on the map.
+static func plan_peek(m: GreyboxMap, start: Vector2i, door_cell: Vector2i) -> Dictionary:
+	var none := {"peek_cell": NO_CELL, "door": door_cell, "commands": [], "planning_cost": PEEK_PLANNING_COST}
+	if m == null or not m.door_cells.has(door_cell) or bool(m.door_open.get(door_cell, false)):
+		return none
+	var peek_cell := NO_CELL
+	for d in GridPathfinder.ORTHO:
+		var nb: Vector2i = door_cell + d
+		if walkable(m, nb):
+			peek_cell = nb
+			break
+	if peek_cell == NO_CELL:
+		return none
+	var cells: Array[Vector2i] = []
+	if peek_cell != start:
+		var path := GridPathfinder.find_path(m, start, peek_cell, false)
+		if path.size() < 2:
+			return none
+		for i in range(1, path.size()):
+			cells.append(path[i])
+	var commands := compile_commands(m, start, cells)
+	var peek := AgentCommand.new()
+	peek.command_type = AgentCommand.CommandType.PERFORM_ACTION
+	peek.action_kind = AgentCommand.ActionKind.PEEK
+	peek.target_cell = door_cell
+	commands.append(peek)
+	return {"peek_cell": peek_cell, "door": door_cell, "commands": commands, "planning_cost": PEEK_PLANNING_COST}
 
 
 static func compile_commands(m: GreyboxMap, start: Vector2i, cells: Array[Vector2i], waits: Dictionary = {}, orders: Dictionary = {}, floor_idx: int = 0) -> Array[AgentCommand]:
@@ -160,7 +202,9 @@ static func _append_node(m: GreyboxMap, commands: Array[AgentCommand], waits: Di
 
 
 static func action_target_for(m: GreyboxMap, cell: Vector2i, cells: Array[Vector2i], index: int, kind: int) -> Vector2i:
-	if kind == int(AgentCommand.ActionKind.LOCKPICK) or kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM) or kind == int(AgentCommand.ActionKind.BREACH_CHARGE):
+	# REA wave 2 — peek (Invisible, Inc.): like the other door tools, a
+	# peek targets the door cell itself, not the open cell ahead of it.
+	if kind == int(AgentCommand.ActionKind.LOCKPICK) or kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM) or kind == int(AgentCommand.ActionKind.BREACH_CHARGE) or kind == int(AgentCommand.ActionKind.PEEK):
 		var last_d := mini(index + ACTION_LOOKAHEAD_CELLS, cells.size() - 1)
 		for j in range(index + 1, last_d + 1):
 			var c := cells[j]

@@ -17,6 +17,7 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 	var result := {
 		"samples": [],
 		"collisions": [],
+		"peek_reveals": [],
 		"total_ticks": 0,
 		"all_done": false,
 	}
@@ -63,6 +64,15 @@ static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dicti
 				break
 		if finished or halted_all:
 			break
+	# REA wave 2 — peek (Invisible, Inc., IDEAS-ONLY): the preview runs
+	# the real SimWorld, so a PEEK command executes there and journals a
+	# "peek" event with the revealed cells. Collect those events here so
+	# the planner UI can show what each peek revealed without entering.
+	var peek_reveals: Array = []
+	for ev in w.journal:
+		if String((ev as Dictionary).get("ev", "")) == "peek":
+			peek_reveals.append(ev)
+	result["peek_reveals"] = peek_reveals
 	result["samples"] = samples
 	result["collisions"] = collisions
 	result["total_ticks"] = w.tick
