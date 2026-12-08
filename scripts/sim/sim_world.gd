@@ -29,6 +29,10 @@ var tapin_unit_cooldowns: Dictionary = {}
 var tapin_bursts: Dictionary = {}
 var tapin_points: int = SimConstants.TAPIN_COMMAND_POINTS_MAX
 var door_system := DoorSystem.new()
+# REA wave 2 item 15 (OpenApoc §D2, IDEAS-ONLY): LOS block graph — the
+# sight+path graph for the ground-floor map. Derived state, rebuilt from
+# the map on setup/restore; never snapshotted (see setup/restore).
+var los_graph: LosBlockGraph = null
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
 var switch_system := SwitchSystem.new()
@@ -143,6 +147,10 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 	for fl in range(floor_maps.size()):
 		switch_system.load_from_map(floor_maps[fl], fl)
 		special_objects.load_from_map(floor_maps[fl], fl, difficulty)
+	# REA wave 2 item 15: build the LOS block graph from the ground-floor
+	# map. Derived state — rebuilt here and in restore_from_data.
+	los_graph = LosBlockGraph.new()
+	los_graph.build(map)
 
 
 func map_on_floor(f: int) -> GreyboxMap:
@@ -472,6 +480,10 @@ func record_funnel_encounter(cell: Vector2i, op_id: int) -> void:
 
 func step() -> void:
 	tick += 1
+	# REA wave 2 item 15: rebuild only dirty LOS blocks (destruction / door
+	# change marks them via mark_los_dirty); a no-op when nothing is dirty.
+	if los_graph != null:
+		los_graph.rebuild_dirty(map)
 	tick_overlays()
 	_process_go_code_stream()
 	if tapin_player_cooldown > 0:
@@ -526,6 +538,23 @@ func all_done() -> bool:
 		if not o.done:
 			return false
 	return true
+
+
+# REA wave 2 item 15: mark the LOS block (and vision dirty tile) containing
+# cell as changed — call after destruction or a door state change. Floor 0
+# only: the graph is built on the ground-floor map. Destruction mutators
+# outside _process_pending should call this too (see PR follow-ups).
+func mark_los_dirty(cell: Vector2i, floor_idx: int = 0) -> void:
+	if los_graph != null and floor_idx == 0:
+		los_graph.mark_dirty(cell)
+
+
+# REA wave 2 item 15: coarse block-graph route, refined leg-by-leg; falls
+# back to the plain tile A* when the block graph has no route.
+func los_block_path(start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
+	if los_graph == null:
+		return GridPathfinder.find_path(map, start, goal, through_doors)
+	return GridPathfinder.find_path_via_blocks(map, los_graph, start, goal, through_doors)
 
 
 func _overrides_arr() -> Array:
@@ -738,6 +767,10 @@ func restore_from_data(d: Dictionary) -> void:
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
+	# REA wave 2 item 15: the LOS block graph is derived state — rebuild it
+	# from the restored map rather than snapshotting it.
+	los_graph = LosBlockGraph.new()
+	los_graph.build(map)
 
 
 func state_hash() -> String:
@@ -751,6 +784,9 @@ func _process_pending() -> void:
 			var cell := Vector2i(int(e["cx"]), int(e["cy"]))
 			var fl := int(e.get("floor", 0))
 			map_on_floor(fl).open_door(cell)
+			# REA wave 2 item 15: a door opening changes the sight graph —
+			# mark the block (and vision dirty tile) for rebuild.
+			mark_los_dirty(cell, fl)
 			if bool(e.get("quiet", false)):
 				door_system.unlock_quietly(cell)
 				journal.append({"t": tick, "ev": &"door_lockpicked", "cx": cell.x, "cy": cell.y, "floor": fl})

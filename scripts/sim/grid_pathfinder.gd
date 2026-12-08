@@ -52,6 +52,38 @@ static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_
 	return empty
 
 
+# REA wave 2 item 15 (OpenApoc §D2, IDEAS-ONLY): pathfinding on the block
+# graph — coarse route over LOS blocks, refined leg-by-leg with the tile
+# A*, falling back to plain find_path when the block graph has no route
+# (e.g. start/goal inside a solid block) or any leg fails. The block route
+# is the sight+path graph; the tile A* only ever refines inside it. Leg
+# goals are the nearest walkable cell of each block to the leg start, so a
+# partially-solid block still routes instead of failing on its centre.
+static func find_path_via_blocks(map: GreyboxMap, graph: LosBlockGraph, start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
+	if graph == null:
+		return find_path(map, start, goal, through_doors)
+	var blocks := graph.find_block_path(start, goal)
+	if blocks.is_empty():
+		return find_path(map, start, goal, through_doors)
+	var full: Array[Vector2i] = []
+	var leg_start := start
+	for bi in range(blocks.size()):
+		var b: Vector2i = blocks[bi]
+		var leg_goal := goal
+		if bi < blocks.size() - 1:
+			leg_goal = graph.nearest_walkable_in_block(map, b, leg_start)
+			if leg_goal == Vector2i(-1, -1):
+				return find_path(map, start, goal, through_doors)
+		var leg := find_path(map, leg_start, leg_goal, through_doors)
+		if leg.is_empty():
+			return find_path(map, start, goal, through_doors)
+		for c in leg:
+			if full.is_empty() or full[full.size() - 1] != c:
+				full.append(c)
+		leg_start = leg_goal
+	return full
+
+
 static func _is_wall(map: GreyboxMap, cell: Vector2i, through_doors: bool = false) -> bool:
 	# FIXUP (PR #17 CI): the old `(through_doors or not door)` formula was
 	# inverted — it made a closed door passable by default and a wall when
