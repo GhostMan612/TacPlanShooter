@@ -33,6 +33,12 @@ var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
 var switch_system := SwitchSystem.new()
 var special_objects := SpecialObjectSystem.new()
+# Tile as 4 parts (OpenXcom, ideas-only): derived per-floor tile parts —
+# floor -> {cell: {part: TilePart}}. Built from the parsed maps + door
+# states + special objects at setup and rebuilt on restore; never
+# serialized, because the derivation inputs (map, door_system,
+# special_objects) already round-trip.
+var tile_parts_by_floor: Array[Dictionary] = []
 var difficulty: int = int(SimConstants.Difficulty.VETERAN)
 var _switch_visited: Dictionary = {}
 var drones: Array[SimDrone] = []
@@ -143,12 +149,109 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 	for fl in range(floor_maps.size()):
 		switch_system.load_from_map(floor_maps[fl], fl)
 		special_objects.load_from_map(floor_maps[fl], fl, difficulty)
+	_build_tile_parts()
 
 
 func map_on_floor(f: int) -> GreyboxMap:
 	if f >= 0 and f < floor_maps.size():
 		return floor_maps[f]
 	return map
+
+
+# Tile as 4 parts (OpenXcom, ideas-only): derive every cell's parts from
+# the parsed floor maps + live door states + registered special objects.
+# Doors contribute their OBJECT part (closed / open / rubble from the door
+# state); special objects contribute theirs (base / alt / die from their
+# completion state). Solid cells get both wall parts.
+func _build_tile_parts() -> void:
+	tile_parts_by_floor.clear()
+	for fl in range(floor_maps.size()):
+		var fmap := floor_maps[fl]
+		var floor_parts := {}
+		for y in range(fmap.height_cells):
+			for x in range(fmap.width_cells):
+				var cell := Vector2i(x, y)
+				var special_part: TilePart = null
+				if special_objects != null and special_objects.has_object(fl, cell):
+					special_part = special_objects.tile_part_for(fl, cell)
+				floor_parts[cell] = TilePart.build_tile(fmap, cell, fmap.door_state(cell), special_part)
+		tile_parts_by_floor.append(floor_parts)
+
+
+func tile_part_at(floor_idx: int, cell: Vector2i, part: int) -> TilePart:
+	if floor_idx < 0 or floor_idx >= tile_parts_by_floor.size():
+		return null
+	var floor_parts: Dictionary = tile_parts_by_floor[floor_idx]
+	if not floor_parts.has(cell):
+		return null
+	var parts: Dictionary = floor_parts[cell]
+	return parts.get(part, null) as TilePart
+
+
+# Swap one part of one tile to a new part id — the data-swap that replaces
+# a per-tile state machine (door open = OBJECT -> alt, breach = OBJECT ->
+# die, scorched floor = FLOOR -> die). False when the floor/cell/part does
+# not exist or is already at that id. Journalled: part swaps are
+# user-visible changes.
+func swap_tile_part(floor_idx: int, cell: Vector2i, part: int, to_part_id: StringName) -> bool:
+	if to_part_id == &"":
+		return false
+	if floor_idx < 0 or floor_idx >= tile_parts_by_floor.size():
+		return false
+	var floor_parts: Dictionary = tile_parts_by_floor[floor_idx]
+	if not floor_parts.has(cell):
+		return false
+	var parts: Dictionary = floor_parts[cell]
+	if not parts.has(part):
+		return false
+	var current: TilePart = parts[part]
+	if current.part_id == to_part_id:
+		return false
+	parts[part] = TilePart.new(to_part_id, part, current.properties, current.alt_id, current.die_id)
+	journal.append({"t": tick, "ev": &"tile_part_swap", "cx": cell.x, "cy": cell.y, "floor": floor_idx, "part": part, "to": String(to_part_id)})
+	return true
+
+
+# Spawn/patrol waypoints as a separate node list, never baked into tiles
+# (OpenXcom RMP nodes). Derived from the map lists at call time; no
+# serialization — the map lists already round-trip. Each node is
+# {"kind", "id", "cell", "floor", ...}.
+func tile_nodes(floor_idx: int) -> Array:
+	var nodes: Array = []
+	if floor_idx < 0 or floor_idx >= floor_maps.size():
+		return nodes
+	var fmap := floor_maps[floor_idx]
+	for raw in fmap.ai_spawns:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw
+		var cell := CpuCommander._cell_from_entry(entry)
+		if not fmap.in_bounds(cell):
+			continue
+		nodes.append({"kind": "spawn", "id": String(entry.get("id", "")), "cell": cell, "floor": floor_idx, "archetype": String(entry.get("archetype", ""))})
+		for raw_patrol in entry.get("patrol", []):
+			var pcell := CpuCommander._cell_from_entry(raw_patrol)
+			if fmap.in_bounds(pcell):
+				nodes.append({"kind": "patrol", "id": String(entry.get("id", "")), "cell": pcell, "floor": floor_idx})
+	for raw in fmap.hostage_spawns:
+		var hcell := CpuCommander._cell_from_entry(raw)
+		if fmap.in_bounds(hcell):
+			nodes.append({"kind": "hostage_spawn", "id": "", "cell": hcell, "floor": floor_idx})
+	for z in fmap.insertion_zones:
+		if typeof(z) != TYPE_DICTIONARY:
+			continue
+		for raw_cell in (z as Dictionary).get("cells", []):
+			var icell := CpuCommander._cell_from_entry(raw_cell)
+			if fmap.in_bounds(icell):
+				nodes.append({"kind": "insertion", "id": "", "cell": icell, "floor": floor_idx})
+	for z in fmap.extraction_zones:
+		if typeof(z) != TYPE_DICTIONARY:
+			continue
+		for raw_cell in (z as Dictionary).get("cells", []):
+			var ecell := CpuCommander._cell_from_entry(raw_cell)
+			if fmap.in_bounds(ecell):
+				nodes.append({"kind": "extraction", "id": "", "cell": ecell, "floor": floor_idx})
+	return nodes
 
 
 func add_operative(id: int, spawn_cell: Vector2i, commands: Array[AgentCommand], p_floor: int = 0) -> SimOperative:
@@ -738,6 +841,9 @@ func restore_from_data(d: Dictionary) -> void:
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
+	# Tile parts are derived, not serialized: rebuild them from the
+	# restored map + door states + special objects.
+	_build_tile_parts()
 
 
 func state_hash() -> String:
@@ -753,9 +859,11 @@ func _process_pending() -> void:
 			map_on_floor(fl).open_door(cell)
 			if bool(e.get("quiet", false)):
 				door_system.unlock_quietly(cell)
+				swap_tile_part(fl, cell, TilePart.Part.OBJECT, door_system.alt_part_id(cell))
 				journal.append({"t": tick, "ev": &"door_lockpicked", "cx": cell.x, "cy": cell.y, "floor": fl})
 			else:
 				door_system.breach(cell, &"c4")
+				swap_tile_part(fl, cell, TilePart.Part.OBJECT, door_system.die_part_id(cell))
 				sound_event(cell, &"door_breach")
 				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
 				for h in hostages:
