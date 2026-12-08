@@ -9,7 +9,30 @@ extends RefCounted
 enum State { OPEN, CLOSED_UNLOCKED, LOCKED, BARRICADED, BREACHED_DESTROYED }
 
 
+# Tile as 4 parts with alt / die (OpenXcom, GPL-3.0, IDEAS-ONLY). A door is
+# data, not an object: its OBJECT tile part swaps to `alt_part` when opened
+# and to `die_part` when destroyed (see TilePart). The cross-references live
+# in a separate dict so open()/breach()/unlock_quietly() — which rebuild the
+# door record — cannot drop them. Defaults are the TilePart ids; callers
+# may override per door with set_part_ids().
 var doors: Dictionary = {}
+var door_parts: Dictionary = {}
+
+
+func set_part_ids(cell: Vector2i, alt_part: StringName, die_part: StringName) -> void:
+	door_parts[cell] = {"alt": alt_part, "die": die_part}
+
+
+func alt_part_id(cell: Vector2i) -> StringName:
+	if door_parts.has(cell):
+		return StringName(String((door_parts[cell] as Dictionary).get("alt", "door_open")))
+	return &"door_open"
+
+
+func die_part_id(cell: Vector2i) -> StringName:
+	if door_parts.has(cell):
+		return StringName(String((door_parts[cell] as Dictionary).get("die", "door_rubble")))
+	return &"door_rubble"
 
 
 func add_door(cell: Vector2i) -> void:
@@ -67,7 +90,7 @@ func to_array() -> Array:
 	var rows: Array = []
 	for cell in GreyboxMap.sorted_cells(doors):
 		var door: Dictionary = doors[cell]
-		rows.append([cell.x, cell.y, int(door["state"]), int(door["lock_level"])])
+		rows.append([cell.x, cell.y, int(door["state"]), int(door["lock_level"]), String(alt_part_id(cell)), String(die_part_id(cell))])
 	return rows
 
 
@@ -76,4 +99,6 @@ static func from_array(rows: Array) -> DoorSystem:
 	for row in rows:
 		var cell := Vector2i(int(row[0]), int(row[1]))
 		system.doors[cell] = {"state": int(row[2]), "lock_level": int(row[3])}
+		if (row as Array).size() >= 6:
+			system.set_part_ids(cell, StringName(String(row[4])), StringName(String(row[5])))
 	return system

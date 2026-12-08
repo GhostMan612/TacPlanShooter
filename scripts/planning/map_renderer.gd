@@ -115,6 +115,15 @@ func _is_wall(cell: Vector2i) -> bool:
 	return map != null and map.solid_cells.has(cell) and not map.door_cells.has(cell)
 
 
+# Tile as 4 parts (OpenXcom, ideas-only): the tile's parts, derived from
+# the parsed map + the live door state. The door/object drawing below reads
+# the OBJECT part instead of bespoke state checks.
+func _tile_parts(cell: Vector2i) -> Dictionary:
+	if map == null:
+		return {}
+	return TilePart.build_tile(map, cell, map.door_state(cell))
+
+
 func _solid(cell: Vector2i) -> bool:
 	return map != null and map.is_solid(cell)
 
@@ -215,14 +224,20 @@ func _draw_door(c: Vector2i, s: float) -> void:
 	draw_rect(r, DOOR_FRAME, false, 2.0)
 	if hd_atlas != null:
 		draw_texture_rect_region(hd_atlas, r, Rect2(32, 0, 16, 16), hd_modulate)
+	# The door is the tile's OBJECT part: its current id is the closed id,
+	# its alt id (open), or its die id (rubble). The lock LED still reads
+	# the door state string — the part model carries no lock level.
+	var parts := _tile_parts(c)
+	var obj: TilePart = parts.get(TilePart.Part.OBJECT, null)
+	var is_open := obj != null and obj.part_id == obj.alt_id
+	var is_destroyed := obj != null and obj.part_id == obj.die_id
 	var state := map.door_state(c)
-	var open := state == &"OPEN" or state == &"BREACHED_DESTROYED"
 	var leaf := r.grow(-4.0)
-	if not open:
+	if not is_open and not is_destroyed:
 		draw_rect(leaf, DOOR_LEAF, true)
 		draw_line(leaf.position, leaf.end, Color(0.55, 0.62, 0.7, 0.5), 1.0)
-	draw_rect(Rect2(r.position.x + 3.0, r.position.y - 3.0, s - 6.0, 3.0), LED_GREEN if open else (LED_RED if state == &"LOCKED" or state == &"BARRICADED" else Color(0.95, 0.65, 0.12)), true)
-	if state == &"BREACHED_DESTROYED":
+	draw_rect(Rect2(r.position.x + 3.0, r.position.y - 3.0, s - 6.0, 3.0), LED_GREEN if is_open or is_destroyed else (LED_RED if state == &"LOCKED" or state == &"BARRICADED" else Color(0.95, 0.65, 0.12)), true)
+	if is_destroyed:
 		for i in range(4):
 			var a := float(i) * TAU / 4.0
 			draw_line(r.get_center(), r.get_center() + Vector2(cos(a), sin(a)) * s * 0.45, Color(1.0, 0.7, 0.2, 0.8), 1.2)

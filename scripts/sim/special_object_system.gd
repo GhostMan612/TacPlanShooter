@@ -34,7 +34,9 @@ func register_object(
 	required_ticks: int = DEFAULT_REQUIRED_TICKS,
 	fuse_ticks: int = 0,
 	min_difficulty: int = 0,
-	linked_doors: Array[Vector2i] = []
+	linked_doors: Array[Vector2i] = [],
+	alt_part: StringName = &"",
+	die_part: StringName = &""
 ) -> void:
 	var k := key_of(floor_idx, cell)
 	var req := maxi(1, required_ticks)
@@ -42,11 +44,23 @@ func register_object(
 	var links: Array[Vector2i] = []
 	for lc in linked_doors:
 		links.append(lc)
+	# Tile as 4 parts (OpenXcom, ideas-only): the object lives in the
+	# tile's OBJECT slot. Completing it swaps the part to its alt state;
+	# detonating it swaps to its die state (rubble). Defaults are derived
+	# from the kind; callers may override per object.
+	var kind_name := kind if kind != &"" else KIND_COMPUTER
+	var alt := alt_part
+	if alt == &"":
+		if kind_name == KIND_BOMB:
+			alt = &"bomb_defused"
+		else:
+			alt = StringName(String(kind_name) + "_off")
+	var die := die_part if die_part != &"" else TilePart.ID_RUBBLE
 	objects[k] = {
 		"id": id if id != &"" else StringName("so_%d_%d_%d" % [floor_idx, cell.x, cell.y]),
 		"floor": floor_idx,
 		"cell": cell,
-		"kind": kind if kind != &"" else KIND_COMPUTER,
+		"kind": kind_name,
 		"required_ticks": req,
 		"required_units": req * 100,
 		"progress_units": 0,
@@ -57,6 +71,8 @@ func register_object(
 		"completed": false,
 		"detonated": false,
 		"linked_doors": links,
+		"alt_part": alt,
+		"die_part": die,
 	}
 
 
@@ -86,7 +102,9 @@ func load_from_map(map: GreyboxMap, floor_idx: int = 0, difficulty: int = 1) -> 
 			int(entry.get("required_ticks", DEFAULT_REQUIRED_TICKS)),
 			int(entry.get("fuse_ticks", 0)),
 			min_diff,
-			links
+			links,
+			StringName(String(entry.get("alt_part", ""))),
+			StringName(String(entry.get("die_part", "")))
 		)
 
 
@@ -154,6 +172,9 @@ func step(world: SimWorld) -> void:
 					"cy": cell.y,
 					"floor": fl,
 				})
+				# Tile as 4 parts: completing the object swaps its OBJECT
+				# part to the alt state (e.g. computer -> computer_off).
+				world.swap_tile_part(fl, cell, TilePart.Part.OBJECT, StringName(String(entry.get("alt_part", ""))))
 				if kind == KIND_SECURITY:
 					_apply_security_disable(world, entry, fl)
 		if not bool(entry["completed"]) and int(entry["fuse_ticks"]) > 0:
@@ -169,6 +190,9 @@ func step(world: SimWorld) -> void:
 					"cy": cell.y,
 					"floor": fl,
 				})
+				# Tile as 4 parts: detonation swaps the OBJECT part to its
+				# die state (rubble).
+				world.swap_tile_part(fl, cell, TilePart.Part.OBJECT, StringName(String(entry.get("die_part", "rubble"))))
 		objects[k] = entry
 
 
@@ -190,6 +214,35 @@ func _apply_security_disable(world: SimWorld, entry: Dictionary, floor_idx: int)
 
 func has_object(floor_idx: int, cell: Vector2i) -> bool:
 	return objects.has(key_of(floor_idx, cell))
+
+
+# Current OBJECT-part id of the object at (floor, cell): its base id,
+# its alt id once completed, its die id once detonated.
+func object_part_id(floor_idx: int, cell: Vector2i) -> StringName:
+	var entry := get_object(floor_idx, cell)
+	if entry.is_empty():
+		return &""
+	if bool(entry.get("detonated", false)):
+		return StringName(String(entry.get("die_part", "rubble")))
+	if bool(entry.get("completed", false)):
+		return StringName(String(entry.get("alt_part", "")))
+	return StringName(String(entry.get("id", "")))
+
+
+# The OBJECT TilePart for the object at (floor, cell), with alt/die
+# cross-references. Null when no object is registered there. SimWorld
+# overlays this onto the tile's parts at load time.
+func tile_part_for(floor_idx: int, cell: Vector2i) -> TilePart:
+	var entry := get_object(floor_idx, cell)
+	if entry.is_empty():
+		return null
+	return TilePart.new(
+		object_part_id(floor_idx, cell),
+		TilePart.Part.OBJECT,
+		{"is_special_object": true, "kind": String(entry.get("kind", "")), "blocks_move": false, "blocks_los": false},
+		StringName(String(entry.get("alt_part", ""))),
+		StringName(String(entry.get("die_part", "rubble")))
+	)
 
 
 func get_object(floor_idx: int, cell: Vector2i) -> Dictionary:
@@ -252,6 +305,8 @@ func to_dict() -> Dictionary:
 			"completed": bool(e["completed"]),
 			"detonated": bool(e["detonated"]),
 			"linked_doors": links_arr,
+			"alt_part": String(e.get("alt_part", "")),
+			"die_part": String(e.get("die_part", "rubble")),
 		})
 	return {
 		"security_disabled": security_disabled,
@@ -280,7 +335,9 @@ static func from_dict(d: Dictionary) -> SpecialObjectSystem:
 			int(e.get("required_ticks", DEFAULT_REQUIRED_TICKS)),
 			int(e.get("fuse_ticks", 0)),
 			int(e.get("min_difficulty", 0)),
-			links
+			links,
+			StringName(String(e.get("alt_part", ""))),
+			StringName(String(e.get("die_part", "")))
 		)
 		var k := key_of(fl, cell)
 		var stored: Dictionary = sys.objects[k]
