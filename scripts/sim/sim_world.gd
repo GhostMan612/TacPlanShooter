@@ -924,12 +924,20 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 		cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE
 		or cmd.action_kind == AgentCommand.ActionKind.LOCKPICK
 		or cmd.action_kind == AgentCommand.ActionKind.UNDERDOOR_CAM
+		or cmd.action_kind == AgentCommand.ActionKind.PEEK
 	)
 	var valid := fmap.in_bounds(target) and in_range
 	if is_door_tool:
 		valid = valid and is_door
 	else:
 		valid = valid and not fmap.is_solid(target)
+	# REA wave 2 — peek (Invisible, Inc.): a peek is only valid through
+	# a door that is still closed, from the cell adjacent to it. Rejecting
+	# here (before the cooldown and the "action" journal below) keeps a
+	# failed peek free, like the other door-tool rejections.
+	if cmd.action_kind == AgentCommand.ActionKind.PEEK:
+		var peek_cell := GridUtil.cell_of(o.pos)
+		valid = valid and not bool(fmap.door_open.get(target, false)) and absi(peek_cell.x - target.x) + absi(peek_cell.y - target.y) == 1
 	if not valid:
 		journal.append({
 			"t": tick,
@@ -982,6 +990,21 @@ func _step_action(o: SimOperative, cmd: AgentCommand) -> void:
 		entities.append(cam_e)
 		entity_seq += 1
 		journal.append({"t": tick, "ev": &"entity_spawned", "id": cam_e.id, "op": o.id, "kind": cam_e.kind, "tx": int(target.x), "ty": int(target.y), "floor": o.floor_idx})
+	elif cmd.action_kind == AgentCommand.ActionKind.PEEK:
+		# REA wave 2 — peek (Invisible, Inc., IDEAS-ONLY): look through a
+		# closed door from the threshold without entering. The operative
+		# never moves; the reveal is computed from the threshold cell just
+		# inside the door (see Visibility.peek_cells). The map is the
+		# authority for open/closed here (door_cells + door_open);
+		# DoorSystem.can_peek mirrors the same rule for its own table.
+		# Costs the standard action cooldown (60 ticks) plus one
+		# planning-budget command slot (RoutePlanner.PEEK_PLANNING_COST).
+		var peek_from := GridUtil.cell_of(o.pos)
+		var revealed := Visibility.peek_cells(fmap, peek_from, target, fmap.get_wall_segments())
+		var revealed_arr: Array = []
+		for rc in revealed:
+			revealed_arr.append([int(rc.x), int(rc.y)])
+		journal.append({"t": tick, "ev": &"peek", "op": o.id, "door": [int(target.x), int(target.y)], "from": [int(peek_from.x), int(peek_from.y)], "revealed": revealed_arr, "count": revealed_arr.size()})
 	elif cmd.action_kind != AgentCommand.ActionKind.NONE:
 		var e := SimEntity.new()
 		e.id = entity_seq

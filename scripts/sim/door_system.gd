@@ -63,6 +63,16 @@ func unlock_quietly(cell: Vector2i) -> bool:
 	return true
 
 
+# REA wave 2 — peek (Invisible, Inc., IDEAS-ONLY): a peek is possible
+# through a door that is closed but not barricaded and not already open
+# or breached. Unknown doors read as OPEN (state() default), so they are
+# not peekable through this table — the sim checks the map instead (see
+# SimWorld._step_action), where door_cells + door_open is the authority.
+func can_peek(cell: Vector2i) -> bool:
+	var st := state(cell)
+	return st == int(State.CLOSED_UNLOCKED) or st == int(State.LOCKED)
+
+
 func to_array() -> Array:
 	var rows: Array = []
 	for cell in GreyboxMap.sorted_cells(doors):
