@@ -12,6 +12,15 @@ const RP_HOSTAGE_EXTRACTED := 20
 const RP_ENEMY_SECURED := 15
 const RP_SPECIAL_OBJECT := 20
 const RP_HOSTAGE_KIA_PENALTY := 50
+# REA wave 2 — graduated ROE (SWAT 4, IDEAS-ONLY): arrests outscore
+# kills (RP_ENEMY_SECURED 15 vs RP_ENEMY_KIA 5); uncuffed surrendered
+# suspects and unsecured objective items cost points (the "secure the
+# dropped weapon / objective item" rule, mapped to the objective items
+# TacPlan actually tracks — see MissionRules.evaluate; a dropped-weapon
+# entity does not exist yet).
+const RP_ENEMY_KIA := 5
+const RP_UNCUFFED_PENALTY := 10
+const RP_UNSECURED_OBJECT_PENALTY := 10
 const DIFFICULTY_RP_MULTIPLIERS: Array[float] = [0.85, 1.0, 1.35]
 
 
@@ -42,6 +51,9 @@ func grade(world: SimWorld, completed: bool) -> Dictionary:
 	var rules := MissionRules.evaluate(world)
 	rp += int(rules.get("hostages_extracted", 0)) * RP_HOSTAGE_EXTRACTED
 	rp += int(rules.get("enemies_secured", 0)) * RP_ENEMY_SECURED
+	rp += int(rules.get("enemies_kia", 0)) * RP_ENEMY_KIA
+	rp -= int(rules.get("uncuffed_surrendered", 0)) * RP_UNCUFFED_PENALTY
+	rp -= int(rules.get("unsecured_object_items", 0)) * RP_UNSECURED_OBJECT_PENALTY
 	if world.special_objects != null:
 		rp += world.special_objects.completed_count() * RP_SPECIAL_OBJECT
 	rp -= int(rules.get("hostages_kia", 0)) * RP_HOSTAGE_KIA_PENALTY
@@ -57,9 +69,19 @@ static func grade_detailed(
 	hostages_kia: int,
 	unspotted: bool,
 	elapsed_ticks: int,
-	par_ticks: int
+	par_ticks: int,
+	enemies_arrested: int = 0,
+	enemies_kia: int = 0,
+	surrender_kills: int = 0,
+	uncuffed: int = 0,
+	unsecured_objects: int = 0
 ) -> Dictionary:
 	if not objectives_done:
+		return {"grade": "F", "score": 0, "rp_bonus": 0}
+	# REA wave 2 — graduated ROE (SWAT 4, IDEAS-ONLY): killing a
+	# surrendering suspect fails the mission outright, whatever the
+	# rest of the score says.
+	if surrender_kills > 0:
 		return {"grade": "F", "score": 0, "rp_bonus": 0}
 	var score := 60
 	if ops_kia == 0:
@@ -74,6 +96,10 @@ static func grade_detailed(
 		score += 5
 	if par_ticks > 0 and elapsed_ticks <= par_ticks:
 		score += 5
+	score += mini(15, enemies_arrested * 5)
+	score -= mini(20, enemies_kia * 5)
+	score -= mini(20, uncuffed * 5)
+	score -= mini(20, unsecured_objects * 5)
 	score = clampi(score, 0, 100)
 	var letter := "C"
 	if score >= 95 and ops_kia == 0 and hostages_kia == 0:

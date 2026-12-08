@@ -58,6 +58,14 @@ func evaluate(world: SimWorld) -> Dictionary:
 		return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
 	if world.special_objects != null and world.special_objects.any_detonated():
 		return {"status": &"defeat", "reason": &"bomb_detonated", "hold_ticks": 0, "grace_ticks": 0}
+	# REA wave 2 — graduated ROE (SWAT 4, IDEAS-ONLY): the mission-rules
+	# fail states (hostage casualty, surrendering suspect killed) are
+	# instant defeat, with zero grace. MissionRules.evaluate was
+	# previously only read by the grader, so a hostage death never ended
+	# the mission — now it does, here.
+	var rules := MissionRules.evaluate(world)
+	if bool(rules.get("failed", false)):
+		return {"status": &"defeat", "reason": String(rules.get("reason", "roe_violation")), "hold_ticks": 0, "grace_ticks": 0}
 	var ops_alive := 0
 	var ops_kia := 0
 	var all_finished := not world.operatives.is_empty()

@@ -22,6 +22,17 @@ func is_alive() -> bool:
 	return hp > 0 and state != int(State.KIA)
 
 
+# REA wave 2 — graduated ROE (SWAT 4, IDEAS-ONLY): a secured hostage is
+# one extracted to safety; a dead hostage is KIA by state or by hp.
+# is_dead() is the exact negation of is_alive().
+func is_secured() -> bool:
+	return state == int(State.EXTRACTED)
+
+
+func is_dead() -> bool:
+	return state == int(State.KIA) or hp <= 0
+
+
 func to_dict() -> Dictionary:
 	return {
 		"id": id,
