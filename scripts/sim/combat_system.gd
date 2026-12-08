@@ -132,8 +132,15 @@ func actors(world: SimWorld) -> Array[SimOperative]:
 func can_fire(world: SimWorld, o: SimOperative) -> bool:
 	if not o.is_alive():
 		return false
+	# Fleeing (REA wave 2, item 11): no actions — a fleeing unit does not
+	# shoot. Friendlies carry the state on the operative; enemies carry
+	# it on their brain.
+	if not MoraleEngine.can_act(o.morale_state):
+		return false
 	if world.ai.enemies.has(o.id):
 		var brain: EnemyAi = world.ai.enemies[o.id]
+		if not MoraleEngine.can_act(brain.morale_state):
+			return false
 		if brain.is_stunned() or brain.state == int(EnemyAi.State.SURRENDER) or brain.reload_ticks_left > 0 or brain.ammo <= 0:
 			return false
 	if mode_of(o) == MODE_ESCORT and world.ballistics.suppressed_ticks(o.id) <= 0:
@@ -204,7 +211,7 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 	var dist := shooter.pos.distance_to(target.pos)
 	if world.ai.enemies.has(shooter.id) or mode_of(shooter) == MODE_CLEAR:
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
-	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
+	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus() + MoraleEngine.hit_accuracy_delta(_morale_state_of(world, shooter)), MIN_ACCURACY, MAX_ACCURACY)
 	var hit := world.rng.randf() < acc
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
 	world.ballistics.apply_suppression(target.id, maxi(world.ballistics.suppressed_ticks(target.id), SUPPRESS_TICKS))
@@ -213,6 +220,8 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		brain.suppress_near_miss(SUPPRESS_TICKS)
 		target.facing_deg = angle_to(target.pos, shooter.pos)
 	var dmg := hit_damage(caliber_of(shooter.id), target.armor_class) if hit else 0
+	if hit:
+		dmg = maxi(1, int(round(float(dmg) * MoraleEngine.combat_stat_multiplier(_morale_state_of(world, shooter)))))
 	world.journal.append({"t": world.tick, "ev": &"shot", "op": shooter.id, "target": target.id, "hit": hit, "dmg": dmg})
 	if not hit:
 		return
@@ -220,12 +229,85 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 	if world.ai.enemies.has(target.id):
 		var hurt: EnemyAi = world.ai.enemies[target.id]
 		hurt.morale = maxi(hurt.morale - ENEMY_MORALE_HIT, 0)
+	# Deterministic morale events (REA wave 2, item 11). A hit of 15+
+	# damage is a heavy hit; being hit while engaged by multiple
+	# opponents is the outnumbered check. Both are evaluated here, at the
+	# moment of the hit — never per tick, never by a dice roll.
+	if dmg >= MoraleEngine.HEAVY_HIT_DAMAGE:
+		_apply_morale_event(world, target, &"heavy_hit")
+	if _is_outnumbered(world, target):
+		_apply_morale_event(world, target, &"outnumbered")
 	if target.hp == 0:
 		target.health = &"kia"
 		target.active_path = PackedVector2Array()
 		world.journal.append({"t": world.tick, "ev": &"kia", "op": target.id, "by": shooter.id})
+		# A kill lifts the killer and drops the victim's faction-mates
+		# (same floor, still alive).
+		_apply_morale_event(world, shooter, &"enemy_killed")
+		for mate in actors(world):
+			if mate.faction_id == target.faction_id and mate.id != target.id and mate.is_alive() and mate.floor_idx == target.floor_idx:
+				_apply_morale_event(world, mate, &"ally_killed")
 	elif target.hp <= WOUNDED_HP:
 		target.health = &"wounded"
+
+
+# Five-state morale plumbing (REA wave 2, item 11). Friendlies carry the
+# state on the operative; enemies carry it on their brain. All event
+# application goes through _apply_morale_event so a shift is journaled
+# exactly once, only when the state actually changes.
+func _morale_state_of(world: SimWorld, op: SimOperative) -> int:
+	if world.ai.enemies.has(op.id):
+		return (world.ai.enemies[op.id] as EnemyAi).morale_state
+	return op.morale_state
+
+
+func _set_morale_state(world: SimWorld, op: SimOperative, new_state: int) -> void:
+	if world.ai.enemies.has(op.id):
+		(world.ai.enemies[op.id] as EnemyAi).morale_state = clampi(new_state, 0, 4)
+	else:
+		op.morale_state = clampi(new_state, 0, 4)
+
+
+func _bravery_of(world: SimWorld, op: SimOperative) -> int:
+	if world.ai.enemies.has(op.id):
+		return MoraleEngine.bravery_of_enemy(world.ai.enemies[op.id] as EnemyAi)
+	return MoraleEngine.bravery_of_operative(op)
+
+
+func _apply_morale_event(world: SimWorld, op: SimOperative, event: StringName) -> void:
+	var before := _morale_state_of(world, op)
+	var modifier := MoraleEngine.adjacency_modifier(actors(world), op)
+	var after := MoraleEngine.apply_morale_event(before, event, _bravery_of(world, op), modifier)
+	if after == before:
+		return
+	_set_morale_state(world, op, after)
+	world.journal.append({"t": world.tick, "ev": &"morale_shift", "op": op.id, "event": String(event), "from": MoraleEngine.morale_state_name(before), "to": MoraleEngine.morale_state_name(after)})
+
+
+func _is_outnumbered(world: SimWorld, op: SimOperative) -> bool:
+	# Engaged by multiple opponents: two or more living enemies within
+	# 2 cells of the unit at the moment it is hit.
+	var foes := 0
+	for other in actors(world):
+		if other.faction_id == op.faction_id or not other.is_alive() or other.floor_idx != op.floor_idx:
+			continue
+		if other.pos.distance_to(op.pos) <= 2.0:
+			foes += 1
+			if foes >= 2:
+				return true
+	return false
+
+
+func rally_unit(world: SimWorld, op_id: int) -> bool:
+	# The Rally call site (REA wave 2, item 11): applies the rally event
+	# to one unit — a Fleeing unit rallies straight back to Wavering.
+	# No in-sim trigger calls this yet; it is the hook a Rally order (or
+	# a squad-leader proximity rule) will call.
+	for op in actors(world):
+		if op.id == op_id:
+			_apply_morale_event(world, op, &"rally")
+			return true
+	return false
 
 
 func to_dict() -> Dictionary:

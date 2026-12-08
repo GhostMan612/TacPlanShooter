@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_adaptive_bgm_cue_machine()
 	_test_r6_alert_sensory_and_daze()
 	_test_r6_acoustics_leadership_and_training()
+	_test_five_state_morale()
 	_test_r6_auto_planner()
 	_test_space_grunts_procedural_compound_and_decals()
 	_test_custom_map_share_codec_and_ui_helpers()
@@ -311,6 +312,60 @@ func _test_r6_acoustics_leadership_and_training() -> void:
 	var roundtrip := ProgressionSave.load_from_string(save.save_json())
 	var rt_ok := roundtrip != null and not roundtrip.profiles.is_empty() and (roundtrip.profiles[0] as UnitProfile).stat_tier(&"firearms") == 3
 	_check("r6_acoustics_leadership_and_training", acoustic_ok and default_lead and trained_lead and train_ok and rt_ok)
+
+
+func _test_five_state_morale() -> void:
+	# REA wave 2, item 11 (Battle Brothers): the exact five-state list,
+	# deterministic event transitions (no dice — a bravery + adjacency
+	# threshold check), the rally-back rule, and the fleeing behaviour
+	# (no actions, no firing, enemy AI falls back) wired into
+	# CombatSystem / SimWorld.
+	var S := int(MoraleEngine.MoraleState.STEADY)
+	var W := int(MoraleEngine.MoraleState.WAVERING)
+	var B := int(MoraleEngine.MoraleState.BREAKING)
+	var F := int(MoraleEngine.MoraleState.FLEEING)
+	var C := int(MoraleEngine.MoraleState.CONFIDENT)
+	var hold := MoraleEngine.apply_morale_event(S, &"ally_killed", 50, 0) == S
+	var drop := MoraleEngine.apply_morale_event(S, &"ally_killed", 50, -3) == W
+	var rise := MoraleEngine.apply_morale_event(W, &"enemy_killed", 50, 0) == S
+	var heavy := MoraleEngine.apply_morale_event(S, &"heavy_hit", 30, 0) == W
+	var rally_back := MoraleEngine.apply_morale_event(F, &"rally", 50, 0) == W
+	var rally_step := MoraleEngine.apply_morale_event(B, &"rally", 50, 0) == W
+	var kill_step := MoraleEngine.apply_morale_event(F, &"enemy_killed", 50, 0) == B
+	var brave_hold := MoraleEngine.apply_morale_event(C, &"ally_killed", 100, 0) == C
+	var mult_ok := is_equal_approx(MoraleEngine.combat_stat_multiplier(C), 1.1) and is_equal_approx(MoraleEngine.combat_stat_multiplier(S), 1.0) and is_equal_approx(MoraleEngine.combat_stat_multiplier(W), 0.9) and is_equal_approx(MoraleEngine.combat_stat_multiplier(B), 0.8) and is_equal_approx(MoraleEngine.combat_stat_multiplier(F), 0.7)
+	var hit_ok := MoraleEngine.hit_modifier(C) == 1 and MoraleEngine.hit_modifier(S) == 0 and MoraleEngine.hit_modifier(W) == -1 and MoraleEngine.hit_modifier(B) == -2 and MoraleEngine.hit_modifier(F) == -3
+	var act_ok := MoraleEngine.can_act(S) and MoraleEngine.can_act(B) and not MoraleEngine.can_act(F)
+	var w := SimWorld.new()
+	w.setup(GreyboxMap.build_default(), 4242)
+	var none: Array[AgentCommand] = []
+	var op0 := w.add_operative(0, Vector2i(2, 2), none)
+	w.add_enemy(10, Vector2i(3, 2), &"patrol_sentry", 0.0)
+	op0.morale_state = F
+	var no_fire := not w.combat.can_fire(w, op0)
+	var rallied := w.combat.rally_unit(w, 0) and op0.morale_state == W
+	var fire_back := w.combat.can_fire(w, op0)
+	var brain: EnemyAi = w.ai.enemies[10]
+	brain.morale_state = F
+	brain.ai_tick()
+	var enemy_fallback := brain.state == int(EnemyAi.State.FALLBACK_RALLY) and not w.combat.can_fire(w, w.enemy_actors[10])
+	var w2 := SimWorld.new()
+	w2.setup(GreyboxMap.build_default(), 4243)
+	var mv := AgentCommand.new()
+	mv.command_type = AgentCommand.CommandType.MOVE_TO_CELL
+	mv.target_cell = Vector2i(4, 2)
+	var cmds: Array[AgentCommand] = [mv]
+	var mop := w2.add_operative(0, Vector2i(2, 2), cmds)
+	mop.morale_state = F
+	var start_pos := mop.pos
+	for _t in range(5):
+		w2.step()
+	var held := mop.pos == start_pos and not mop.done
+	w2.combat.rally_unit(w2, 0)
+	for _t2 in range(120):
+		w2.step()
+	var moved := mop.pos.distance_to(start_pos) > 1.0
+	_check("five_state_morale", hold and drop and rise and heavy and rally_back and rally_step and kill_step and brave_hold and mult_ok and hit_ok and act_ok and no_fire and rallied and fire_back and enemy_fallback and held and moved, "rally=%s held=%s moved=%s" % [str(rallied), str(held), str(moved)])
 
 
 func _test_r6_auto_planner() -> void:

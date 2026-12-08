@@ -770,6 +770,14 @@ func _process_pending() -> void:
 func _step_operative(o: SimOperative) -> void:
 	if o.done or o.halted or not o.is_alive():
 		return
+	# Fleeing (REA wave 2, item 11): no actions — the unit runs from
+	# enemies and the player loses control of it. The run-away movement
+	# itself is a follow-up; for now a fleeing operative holds in place
+	# and executes nothing. The transition into/out of Fleeing is
+	# journaled as morale_shift by CombatSystem, so nothing is logged
+	# here per tick.
+	if not MoraleEngine.can_act(o.morale_state):
+		return
 	if o.cooldown_ticks > 0:
 		o.cooldown_ticks -= 1
 		return
