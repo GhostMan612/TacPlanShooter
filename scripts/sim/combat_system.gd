@@ -118,6 +118,31 @@ func reaction_for_world(world: SimWorld, id: int) -> int:
 	return base
 
 
+# Reserve-mode helpers (OpenXcom, GPL-3.0, IDEAS-ONLY). TacPlan's sim is
+# real-time (ticks), not turn-based TU, so these serve the PLANNING ledger:
+# RoutePlanner asks them before compiling a route. Live reflex fire
+# (resolve / can_fire) is deliberately NOT gated on TU — TU never
+# regenerates in the live sim, so gating auto-fire on it would strand every
+# operative after one plan's worth of movement. A live per-turn TU economy
+# is a follow-up decision, not smuggled in here.
+static func reserved_fire_cost(op: SimOperative) -> int:
+	if op == null:
+		return 0
+	return op.reserved_tu_cost()
+
+
+static func would_break_reserve(op: SimOperative, tu_cost: int) -> bool:
+	if op == null:
+		return false
+	return not op.can_afford_tu(tu_cost)
+
+
+# What an alien reserves for `mode`: a percentage of its max TU, not a
+# picked mode — snapshot 33%, autoshot 40%, aimed 50%.
+static func alien_reserve_cost(mode: int, tu_max: int) -> int:
+	return SimConstants.alien_reserve_cost_tu(mode, tu_max)
+
+
 func actors(world: SimWorld) -> Array[SimOperative]:
 	var out: Array[SimOperative] = []
 	for o in world.operatives:

@@ -48,6 +48,16 @@ var faction_id: int = 0
 var owner_peer_id: int = -1
 var stress: int = 0
 var stress_calm_cd: int = 0
+# Reserve-mode ledger (OpenXcom, GPL-3.0, IDEAS-ONLY). TacPlan's sim is
+# real-time (ticks), not turn-based TU, so there is no per-turn TU pool to
+# spend from in the live sim: this ledger is the PLANNING ledger. The route
+# planner resets it per plan (tu_now = tu_max) and spends it as it compiles
+# legs; a leg that would dip below the reserved cost is refused/flagged.
+# `tu_now` is NOT consumed by live movement or auto-fire.
+var tu_max: int = SimConstants.TU_MAX_DEFAULT
+var tu_now: int = SimConstants.TU_MAX_DEFAULT
+var reserve_mode: int = SimConstants.ReserveMode.NONE
+var reserve_kneel: bool = false
 
 
 func set_pending_go_code(code: StringName) -> void:
@@ -93,6 +103,57 @@ func demolitions_fuse_ticks(base_fuse: int) -> int:
 	return maxi(6, int(round(float(base_fuse) * mult)))
 
 
+# TU cost of reserving `mode` (fire-mode cost + kneel cost when the kneel
+# toggle is on). The kneel toggle reserves the kneel cost on top of the
+# fire-mode cost, as in OpenXcom's _kneelReserved.
+func reserved_tu_cost_for(mode: int) -> int:
+	var cost := SimConstants.reserve_fire_cost_tu(mode, tu_max)
+	if reserve_kneel:
+		cost += SimConstants.TU_COST_KNEEL
+	return cost
+
+
+# Reserved cost of the operative's EFFECTIVE mode: the chosen mode, walked
+# down the autoshot -> snapshot -> aimed -> none fallback chain until the
+# reserved cost fits in the TU the operative still has. Terminates at NONE
+# (cost 0), so an operative with almost no TU left reserves nothing rather
+# than reserving a shot they cannot afford.
+func effective_reserve_mode() -> int:
+	var mode := reserve_mode
+	while mode != SimConstants.ReserveMode.NONE:
+		if reserved_tu_cost_for(mode) <= tu_now:
+			return mode
+		mode = SimConstants.fallback_reserve_mode(mode)
+	return SimConstants.ReserveMode.NONE
+
+
+func reserved_tu_cost() -> int:
+	return reserved_tu_cost_for(effective_reserve_mode())
+
+
+func reserve_available_tu() -> int:
+	return tu_now - reserved_tu_cost()
+
+
+# True when spending `cost` TU would leave the reserved cost intact.
+func can_afford_tu(cost: int) -> bool:
+	return int(cost) >= 0 and tu_now - int(cost) >= reserved_tu_cost()
+
+
+# Planning-ledger spend: deduct `cost` TU when it does not eat into the
+# reserve; false (no deduction) otherwise. The single atomic guard for
+# every TU spend, as in OpenXcom's checkReservedTU.
+func spend_tu(cost: int) -> bool:
+	if not can_afford_tu(cost):
+		return false
+	tu_now -= int(cost)
+	return true
+
+
+func reset_tu_ledger() -> void:
+	tu_now = tu_max
+
+
 func to_dict() -> Dictionary:
 	var path_arr: Array = []
 	for p in active_path:
@@ -124,6 +185,10 @@ func to_dict() -> Dictionary:
 		"owner_peer_id": owner_peer_id,
 		"stress": stress,
 		"stress_calm_cd": stress_calm_cd,
+		"tu_max": tu_max,
+		"tu_now": tu_now,
+		"reserve_mode": reserve_mode,
+		"reserve_kneel": reserve_kneel,
 		"ammo": ammo,
 		"mag_size": mag_size,
 		"reload": reload_ticks_left,
@@ -163,6 +228,10 @@ static func from_dict(d: Dictionary) -> SimOperative:
 	o.owner_peer_id = int(d.get("owner_peer_id", -1))
 	o.stress = int(d.get("stress", 0))
 	o.stress_calm_cd = int(d.get("stress_calm_cd", 0))
+	o.tu_max = int(d.get("tu_max", SimConstants.TU_MAX_DEFAULT))
+	o.tu_now = int(d.get("tu_now", o.tu_max))
+	o.reserve_mode = int(d.get("reserve_mode", SimConstants.ReserveMode.NONE))
+	o.reserve_kneel = bool(d.get("reserve_kneel", false))
 	o.ammo = int(d.get("ammo", 30))
 	o.mag_size = int(d.get("mag_size", 30))
 	o.reload_ticks_left = int(d.get("reload", 0))
