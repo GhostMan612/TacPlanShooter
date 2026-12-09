@@ -37,15 +37,6 @@ static func inspect_cell(
 				if brain != null:
 					lines.append("MORALE %d · STRESS %d · SUPP %d" % [brain.morale, brain.stress, brain.suppression])
 				return {"valid": true, "title": "HOSTILE: " + arch, "category": &"hostile", "lines": lines, "threat_level": 2}
-		if world.special_objects != null and world.special_objects.has_object(floor_idx, cell):
-			var so := world.special_objects.get_object(floor_idx, cell)
-			var so_kind := String(so.get("kind", "computer")).to_upper()
-			var status_str := "COMPLETE" if bool(so.get("completed", false)) else ("DETONATED" if bool(so.get("detonated", false)) else "PROGRESS %d/%d" % [int(so.get("progress_ticks", 0)), int(so.get("required_ticks", 90))])
-			var fuse_str := ""
-			if int(so.get("fuse_ticks", 0)) > 0 and not bool(so.get("completed", false)):
-				fuse_str = " · FUSE %.1fs" % (float(int(so.get("fuse_left", 0))) * SimWorld.DT)
-			lines.append("%s · %s%s" % [coord_tag, status_str, fuse_str])
-			return {"valid": true, "title": "SPECIAL OBJECT: " + so_kind, "category": &"special_object", "lines": lines, "threat_level": 1}
 		if world.switch_system.has_switch(floor_idx, cell):
 			var sw := world.switch_system.get_switch(floor_idx, cell)
 			lines.append("%s · KIND %s · STATE %s" % [coord_tag, String(sw.get("kind", "mag_lock")).to_upper(), "ACTIVE" if bool(sw.get("active", false)) else "LOCKED"])

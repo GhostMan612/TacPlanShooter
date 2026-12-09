@@ -478,8 +478,7 @@
         18
       ],
       "facing_deg": 0,
-      "patrol": [],
-      "rand_patrol": true
+      "patrol": []
     },
     {
       "id": "ai_u03",
@@ -512,8 +511,7 @@
         13
       ],
       "facing_deg": 180,
-      "patrol": [],
-      "rand_patrol": true
+      "patrol": []
     },
     {
       "id": "ai_u06",
