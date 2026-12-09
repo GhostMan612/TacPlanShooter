@@ -2,23 +2,10 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cg85yowxex2pf"
-path="res://.godot/imported/sfx_door_locked.wav-e1f02fca038e03df0e89e76640a82abe.sample"
+uid="uid://audiosfx_door_locked.wav"
+path="res://.godot/imported/sfx_door_locked.wav.vorb"
+metadata={
+}
 
 [deps]
 
-source_file="res://assets/audio/sfx_door_locked.wav"
-dest_files=["res://.godot/imported/sfx_door_locked.wav-e1f02fca038e03df0e89e76640a82abe.sample"]
-
-[params]
-
-force/8_bit=false
-force/mono=false
-force/max_rate=false
-force/max_rate_hz=44100
-edit/trim=false
-edit/normalize=false
-edit/loop_mode=0
-edit/loop_begin=0
-edit/loop_end=-1
-compress/mode=2

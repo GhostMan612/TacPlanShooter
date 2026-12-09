@@ -2,23 +2,10 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://js7tgl3atmj"
-path="res://.godot/imported/sfx_dirt_debris.wav-92cf87679f414760323bab28295a4330.sample"
+uid="uid://audiosfx_dirt_debris.wav"
+path="res://.godot/imported/sfx_dirt_debris.wav.vorb"
+metadata={
+}
 
 [deps]
 
-source_file="res://assets/audio/sfx_dirt_debris.wav"
-dest_files=["res://.godot/imported/sfx_dirt_debris.wav-92cf87679f414760323bab28295a4330.sample"]
-
-[params]
-
-force/8_bit=false
-force/mono=false
-force/max_rate=false
-force/max_rate_hz=44100
-edit/trim=false
-edit/normalize=false
-edit/loop_mode=0
-edit/loop_begin=0
-edit/loop_end=-1
-compress/mode=2
