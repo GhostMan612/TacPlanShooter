@@ -8,8 +8,8 @@ extends RefCounted
 const REPLAN_INTERVAL_TICKS := 12
 
 
-static func should_replan(tick: int, unit_id: int, cadence: int = REPLAN_INTERVAL_TICKS) -> bool:
-	return (tick + absi(unit_id)) % maxi(1, cadence) == 0
+static func should_replan(tick: int, unit_id: int) -> bool:
+	return (tick + absi(unit_id)) % REPLAN_INTERVAL_TICKS == 0
 
 
 static func select_goal(state_mask: int, role: int, max_depth: int = 4) -> Dictionary:

@@ -30,8 +30,6 @@ var _wall_segments_dirty: bool = true
 var victory_rules := []
 var defeat_rules := []
 var switches := []
-var special_objects := []
-var lighting: StringName = &"DAY"
 
 
 static func build_default() -> GreyboxMap:
@@ -72,6 +70,17 @@ func open_door(cell: Vector2i) -> void:
 		door_open[cell] = true
 		if door_states.has(cell) and door_states[cell] != &"BREACHED_DESTROYED":
 			door_states[cell] = &"OPEN"
+
+
+# Mirror of open_door for the close/re-lock path (M16): closing a door must
+# invalidate the wall-segment cache exactly like opening one does, or LOS,
+# combat and fog keep seeing through a door that movement treats as solid.
+# A BREACHED_DESTROYED door cannot be re-locked.
+func close_door(cell: Vector2i, state: StringName = &"LOCKED") -> void:
+	if door_cells.has(cell) and door_states.get(cell, &"") != &"BREACHED_DESTROYED":
+		_wall_segments_dirty = true
+		door_open[cell] = false
+		door_states[cell] = state
 
 
 func door_state(cell: Vector2i) -> StringName:
@@ -209,8 +218,6 @@ func to_slice_dict() -> Dictionary:
 		"victory_rules": victory_rules.duplicate(true),
 		"defeat_rules": defeat_rules.duplicate(true),
 		"switches": switches.duplicate(true),
-		"special_objects": special_objects.duplicate(true),
-		"lighting": String(lighting),
 	}
 
 
@@ -250,6 +257,4 @@ static func from_dict(d: Dictionary) -> GreyboxMap:
 	m.victory_rules = (d.get("victory_rules", []) as Array).duplicate(true)
 	m.defeat_rules = (d.get("defeat_rules", []) as Array).duplicate(true)
 	m.switches = (d.get("switches", []) as Array).duplicate(true)
-	m.special_objects = (d.get("special_objects", []) as Array).duplicate(true)
-	m.lighting = StringName(String(d.get("lighting", "DAY")))
 	return m
