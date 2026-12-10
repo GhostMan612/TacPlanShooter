@@ -262,7 +262,9 @@ func best_cover_cell(map: GreyboxMap, origin_cell: Vector2i, threat_pos: Vector2
 			var cov: int = cover_score_at(map, c, threat_pos, segs)
 			if cov <= 0:
 				continue
-			if GridPathfinder.find_path(map, origin_cell, c).is_empty():
+			# FIXUP (PR #17 CI): cover/throw reachability plans through doors —
+			# see AiCoordinator._follow_tactical_path (AI has no door interaction).
+			if GridPathfinder.find_path(map, origin_cell, c, true).is_empty():
 				continue
 			var manhattan: int = absi(c.x - origin_cell.x) + absi(c.y - origin_cell.y)
 			var total: int = cov - effective_danger(c) - 4 * manhattan
@@ -294,7 +296,7 @@ func best_peek_cell(map: GreyboxMap, cover_cell: Vector2i, threat_pos: Vector2, 
 func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cell: Vector2i, max_range: float, segs: Array) -> Vector2i:
 	if map.in_bounds(target_cell) and not map.is_solid(target_cell):
 		var tc := Vector2(float(target_cell.x) + 0.5, float(target_cell.y) + 0.5)
-		if thrower_pos.distance_to(tc) <= max_range and _line_clear(thrower_pos, tc, segs):
+		if thrower_pos.distance_squared_to(tc) <= max_range * max_range and _line_clear(thrower_pos, tc, segs):
 			return target_cell
 	var best_cell := NO_CELL
 	var best_dist: float = 999999.0
@@ -306,9 +308,9 @@ func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cel
 			if not map.in_bounds(c) or map.is_solid(c):
 				continue
 			var cc := Vector2(float(c.x) + 0.5, float(c.y) + 0.5)
-			if cc.distance_to(target_center) > float(blast_r):
+			if cc.distance_squared_to(target_center) > float(blast_r) * float(blast_r):
 				continue
-			if thrower_pos.distance_to(cc) > max_range:
+			if thrower_pos.distance_squared_to(cc) > max_range * max_range:
 				continue
 			if not _line_clear(thrower_pos, cc, segs):
 				continue
@@ -339,11 +341,12 @@ func best_throw_cell(map: GreyboxMap, origin_cell: Vector2i, target_cell: Vector
 			if map.is_solid(c) or map.door_cells.has(c):
 				continue
 			var center := Vector2(float(c.x) + 0.5, float(c.y) + 0.5)
-			if center.distance_to(target_center) > reach_limit:
+			if center.distance_squared_to(target_center) > reach_limit * reach_limit:
 				continue
 			if pick_grenade_landing_cell(map, center, target_cell, max_throw_range, segs) == NO_CELL:
 				continue
-			var path: Array[Vector2i] = GridPathfinder.find_path(map, origin_cell, c)
+			# FIXUP (PR #17 CI): same door-permissive reachability as cover cells.
+			var path: Array[Vector2i] = GridPathfinder.find_path(map, origin_cell, c, true)
 			if path.is_empty():
 				continue
 			var cost: int = effective_danger(c) + 4 * path.size()
@@ -353,9 +356,9 @@ func best_throw_cell(map: GreyboxMap, origin_cell: Vector2i, target_cell: Vector
 	return best_cell
 
 
-func find_tactical_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, danger_weight: int = 1, blocked_cells: Dictionary = {}) -> Array[Vector2i]:
+func find_tactical_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, danger_weight: int = 1, blocked_cells: Dictionary = {}, through_doors: bool = false) -> Array[Vector2i]:
 	ensure_size(map)
-	if not map.in_bounds(start) or not map.in_bounds(goal) or _is_wall(map, start) or _is_wall(map, goal):
+	if not map.in_bounds(start) or not map.in_bounds(goal) or _is_wall(map, start, through_doors) or _is_wall(map, goal, through_doors):
 		var empty: Array[Vector2i] = []
 		return empty
 	if start == goal:
@@ -381,7 +384,7 @@ func find_tactical_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, danger
 		closed[cell] = true
 		for d in ORTHO:
 			var nb: Vector2i = cell + d
-			if not map.in_bounds(nb) or _is_wall(map, nb) or closed.has(nb):
+			if not map.in_bounds(nb) or _is_wall(map, nb, through_doors) or closed.has(nb):
 				continue
 			if blocked_cells.has(nb) and nb != start:
 				continue
@@ -446,8 +449,15 @@ static func from_dict(d: Dictionary) -> InfluenceMap:
 	return m
 
 
-static func _is_wall(map: GreyboxMap, cell: Vector2i) -> bool:
-	return map.is_solid(cell) and not map.door_cells.has(cell)
+# M18, same rule as GridPathfinder: a closed door is a wall unless the
+# caller explicitly plans through it (through_doors=true). AI tactical
+# movement uses the default, so enemies can no longer path through a
+# closed, locked or barricaded door.
+static func _is_wall(map: GreyboxMap, cell: Vector2i, through_doors: bool = false) -> bool:
+	# FIXUP (PR #17 CI): the old `(through_doors or not door)` formula was
+	# inverted — it made a closed door passable by default and a wall when
+	# planning through it. A door is a wall unless the caller plans through it.
+	return map.is_solid(cell) and not (through_doors and map.door_cells.has(cell))
 
 
 static func _h(a: Vector2i, b: Vector2i) -> int:

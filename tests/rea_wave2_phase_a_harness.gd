@@ -60,8 +60,13 @@ func _test_morale_and_roe() -> void:
 	var calm_lo := MoraleEngine.calm_down_interval_ticks(0)
 	var calm_hi := MoraleEngine.calm_down_interval_ticks(100)
 	_check(calm_lo == 1800 and calm_hi == 300, "self-control scales calm-down 30s to 5s")
-	_check(not MoraleEngine.should_operative_engage(int(MoraleEngine.RoeMode.RECON), int(ThreatBlackboard.Alert.ALERTED), false), "recon holds fire when not shot at")
-	_check(MoraleEngine.should_operative_engage(int(MoraleEngine.RoeMode.INFILTRATE), int(ThreatBlackboard.Alert.ALERTED), false), "infiltrate engages alerted threat")
+	# m54: the MoraleEngine RoeMode system is deleted (test-only, never
+	# called by the sim). The live ROE is the CombatSystem string mode; the
+	# escort behaviour itself is covered by determinism_harness
+	# _test_roe_modes.
+	_check(CombatSystem.MODES.has(&"engage") and CombatSystem.MODES.has(&"advance") and CombatSystem.MODES.has(&"escort"), "live ROE modes are engage/advance/escort")
+	var _roe_default := SimOperative.new()
+	_check(CombatSystem.mode_of(_roe_default) == &"engage", "empty ROE mode defaults to engage")
 	_check(MoraleEngine.resolve_enemy_break(70, 50, 0) == int(MoraleEngine.BreakOutcome.RETREAT), "enemy break delta <= 25 retreats")
 	_check(MoraleEngine.resolve_enemy_break(80, 50, 0) == int(MoraleEngine.BreakOutcome.SURRENDER), "enemy break delta > 25 surrenders")
 	var hs := MoraleEngine.compute_hostage_stress(MoraleEngine.GUNSHOT_STRESS_TICKS, false, 1, 0, false)
@@ -94,7 +99,6 @@ func _test_grading_and_snapshot_determinism() -> void:
 	var cmds: Array[AgentCommand] = []
 	var op1 := w1.add_operative(0, Vector2i(2, 6), cmds, 0)
 	op1.stress = 12
-	op1.move_roe = int(MoraleEngine.RoeMode.INFILTRATE)
 	for _k in range(10):
 		w1.step()
 	var snap := w1.snapshot_data()

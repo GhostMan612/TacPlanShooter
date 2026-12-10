@@ -68,6 +68,14 @@ func _run() -> void:
 			_check(false, "load " + path)
 			continue
 		var inst := packed.instantiate()
+		# PR-C (M9): pin the planning mission to the seed CI has always
+		# run (the old DEV_SEED). The planning checks below assert
+		# route/completion outcomes that combat dice must not decide:
+		# the long checkpoint walk has to survive, and the held squad
+		# has to die to the gunner. Dice randomness itself is pinned by
+		# determinism_harness, not here.
+		if path == "res://scenes/planning.tscn":
+			ScreenRouter.set_param("mission_seed", 1337)
 		get_tree().root.add_child(inst)
 		for i in range(4):
 			await get_tree().process_frame
@@ -77,12 +85,37 @@ func _run() -> void:
 		inst.queue_free()
 		await get_tree().process_frame
 	_check_vault_pack()
+	await _check_aar_and_loading()
 	_check_door_route()
 	_check_wall_graze_and_multifloor()
 	await _check_prep_tapin_and_pvp()
 	await _mission_prep_flow_smoke()
 	print("[SMOKE] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+# m63: the two scenes the SCREENS loop never instantiated — aar.tscn and
+# loading.tscn — are instantiated here instead of joining SCREENS: the loop
+# requires every scene to build children, and loading.tscn is a bare Control
+# whose script has no _ready, so it would fail that check by construction.
+# Instantiation alone is the check here (LoadingScreen.advance() is never
+# called in prod either; driving the loading screen is PR-J, not this PR).
+# AarScreen._ready builds its UI from an empty result, so it instantiates
+# cleanly with no params set.
+func _check_aar_and_loading() -> void:
+	for path in ["res://scenes/aar.tscn", "res://scenes/loading.tscn"]:
+		var packed := load(path) as PackedScene
+		_check(packed != null, "load " + path)
+		if packed == null:
+			continue
+		var inst := packed.instantiate()
+		get_tree().root.add_child(inst)
+		for i in range(4):
+			await get_tree().process_frame
+		_check(inst != null and is_instance_valid(inst), "instantiates " + path)
+		get_tree().root.remove_child(inst)
+		inst.queue_free()
+		await get_tree().process_frame
 
 
 func _check_vault_pack() -> void:
@@ -172,6 +205,74 @@ func _mission_prep_flow_smoke() -> void:
 	var packed := load("res://scenes/prep.tscn") as PackedScene
 	_check(packed != null, "prep scene loads for handoff")
 	if packed != null:
+		var save_path := ProgressionSave.SAVE_PATH
+		var had_save := FileAccess.file_exists(save_path)
+		var backup := ""
+		if had_save:
+			backup = FileAccess.get_file_as_string(save_path)
+		var seed_ps := ProgressionSave.new()
+		seed_ps.campaign_state["total_rp"] = 500
+		var kia_prof := UnitProfile.new()
+		kia_prof.operative_id = 0
+		kia_prof.codename = &"vanguard"
+		kia_prof.assign_role(UnitProfile.Role.POINTMAN)
+		kia_prof.status = &"kia"
+		seed_ps.profiles.append(kia_prof)
+		seed_ps.save_to_disk()
+		var prep2 := packed.instantiate() as MissionPrepScreen
+		get_tree().root.add_child(prep2)
+		for i in range(3):
+			await get_tree().process_frame
+		_check(prep2.roster.size() == 6 and String(prep2.roster[0].status) == "kia", "roster loads the persisted KIA status")
+		_check(prep2.intel.has("hostages") and prep2.intel.has("jammers"), "intel summary carries hostage and jammer counts")
+		prep2._select_tab(2)
+		await get_tree().process_frame
+		var bars := prep2.find_children("RosterBar_*", "ProgressBar", true, false)
+		_check(bars.size() == prep2.roster.size() * UnitProfile.TRAINABLE_STATS.size(), "roster shows one skill bar per trainable stat per operative")
+		var health_labels := prep2.find_children("RosterHealth_*", "Label", true, false)
+		var kia_shown := false
+		for hl in health_labels:
+			if String((hl as Label).text) == "KIA":
+				kia_shown = true
+		_check(kia_shown, "roster shows the KIA health status")
+		_check(not prep2.toggle_operative(0), "KIA operative cannot be selected")
+		_check(not prep2.reinstate_operative(1), "reinstate refuses a healthy operative")
+		_check(prep2.reinstate_operative(0), "KIA operative reinstates for 25 RP")
+		var after_reinstate := ProgressionSave.load_from_disk()
+		_check(int(after_reinstate.campaign_state.get("total_rp", 0)) == 475 and String(prep2.roster[0].status) == "healthy", "reinstate spends 25 RP and restores HEALTHY")
+		prep2._select_tab(3)
+		await get_tree().process_frame
+		var unlock_btns := prep2.find_children("KitUnlock_*", "Button", true, false)
+		var has_rifle := false
+		for ub in unlock_btns:
+			if String((ub as Button).name) == "KitUnlock_weapon_rifle_ap":
+				has_rifle = true
+		_check(has_rifle, "kit tab offers an RP unlock for the locked AP rifle")
+		_check(prep2.kit_unlock_cost("weapon_rifle_ap") == 40, "kit unlock prices from the shared Armory cost table")
+		_check(prep2.unlock_kit_item("weapon_rifle_ap"), "kit unlock spends the shared Armory RP balance")
+		var after_unlock := ProgressionSave.load_from_disk()
+		_check(int(after_unlock.campaign_state.get("total_rp", 0)) == 435 and after_unlock.unlocked_items().has("weapon_rifle_ap"), "kit unlock persists 435 RP and the unlocked rifle")
+		_check(prep2.unlock_kit_item("weapon_rifle_ap"), "re-unlocking an owned item is a no-op success")
+		var after_reunlock := ProgressionSave.load_from_disk()
+		_check(int(after_reunlock.campaign_state.get("total_rp", 0)) == 435, "re-unlock spends no RP")
+		prep2._select_tab(4)
+		await get_tree().process_frame
+		var loadout2: Array[Dictionary] = prep2.build_loadout()
+		var leaders := 0
+		for e in loadout2:
+			if bool(e.get("leader", false)):
+				leaders += 1
+		_check(leaders == 2, "every represented squad carries exactly one leader flag")
+		get_tree().root.remove_child(prep2)
+		prep2.queue_free()
+		await get_tree().process_frame
+		if had_save:
+			var restore := FileAccess.open(save_path, FileAccess.WRITE)
+			if restore != null:
+				restore.store_string(backup)
+				restore.close()
+		else:
+			DirAccess.remove_absolute(save_path)
 		var prep := packed.instantiate() as MissionPrepScreen
 		get_tree().root.add_child(prep)
 		for i in range(3):
@@ -218,7 +319,8 @@ func _inspect(path: String, inst: Node) -> void:
 	elif inst is SettingsScreen:
 		var st := inst as SettingsScreen
 		_check(st.theme_buttons.size() == ThemeManager.style_count(), "settings theme choices")
-		_check(st.sliders.size() == 4, "settings volume sliders")
+		# PR-K (m1): 5 sliders now — the new UI bus gets its own volume slider.
+		_check(st.sliders.size() == 5 and st.sliders.has("ui"), "settings volume sliders")
 	elif inst is ArmoryScreen:
 		var hq := inst as ArmoryScreen
 		_check(hq.roster.size() == 6, "hq roster populated")
@@ -514,6 +616,9 @@ func _check_prep_tapin_and_pvp() -> void:
 		{"roster_id": 2, "codename": "SLEDGE", "squad": "green", "caliber": "9mm", "armor_class": "light", "heartbeat_radius": 0},
 	])
 	var packed := load("res://scenes/planning.tscn") as PackedScene
+	# PR-C (M9): same fixed seed as the SCREENS-loop planning instance —
+	# the Tap-In walk assertions must not depend on combat dice.
+	ScreenRouter.set_param("mission_seed", 1337)
 	var pr := packed.instantiate() as PlanningRoot
 	get_tree().root.add_child(pr)
 	for i in range(4):
@@ -550,7 +655,7 @@ func _check_prep_tapin_and_pvp() -> void:
 	_check(host_err == OK and net.session_active, "LockstepSession ENet create_server opens UDP port")
 	net.close_session()
 	get_tree().root.remove_child(net)
-	net.free()
+	net.queue_free()
 
 	ScreenRouter.set_param("map_path", "res://data/maps/op01_glass_house.json")
 	ScreenRouter.set_param("two_player_config", {"transport": "pass_play", "mode": "pvp", "seed": 2026})

@@ -10,10 +10,16 @@ const NO_CELL := Vector2i(-1, -1)
 const ACTION_LOOKAHEAD_CELLS := 3
 
 
+# M18: door-state-aware. A closed, locked or barricaded door is not
+# walkable — only an open (or breached) door is. Planned routes still cross
+# closed doors via _connect (below), which routes through them deliberately
+# so compile_commands can inject the breach action; walkable() itself is for
+# freehand repair, auto-planner targets and UI step checks, where standing
+# in a closed door is never a valid destination.
 static func walkable(m: GreyboxMap, c: Vector2i) -> bool:
 	if not m.in_bounds(c):
 		return false
-	return m.door_cells.has(c) or not m.solid_cells.has(c)
+	return not m.is_solid(c)
 
 
 static func repair_freehand_waypoints(m: GreyboxMap, waypoints: Array[Vector2i]) -> Array[Vector2i]:
@@ -126,10 +132,17 @@ static func _append_node(m: GreyboxMap, commands: Array[AgentCommand], waits: Di
 		stance.stance_name = StringName(order["stance"])
 		commands.append(stance)
 	if order.has("mode"):
-		var mode := AgentCommand.new()
-		mode.command_type = AgentCommand.CommandType.SET_MODE
-		mode.mode_name = StringName(order["mode"])
-		commands.append(mode)
+		var mode_name: StringName = StringName(order["mode"])
+		# m53: an unknown ROE string is rejected loudly at compile time
+		# instead of being baked into a plan that would silently behave
+		# like advance.
+		if mode_name != &"" and not CombatSystem.MODES.has(mode_name):
+			push_error("TacPlanShooter: rejecting unknown ROE mode '%s' in route order (valid: engage/advance/escort)" % String(mode_name))
+		else:
+			var mode := AgentCommand.new()
+			mode.command_type = AgentCommand.CommandType.SET_MODE
+			mode.mode_name = mode_name
+			commands.append(mode)
 	if order.has("fof"):
 		var fof := AgentCommand.new()
 		fof.command_type = AgentCommand.CommandType.SET_FIELD_OF_FIRE
@@ -180,7 +193,12 @@ static func _append_wait(commands: Array[AgentCommand], waits: Dictionary, cell:
 
 static func _connect(m: GreyboxMap, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	if not walkable(m, b):
+	# Planned routes may cross a closed door: compile_commands injects a
+	# BREACH_CHARGE / LOCKPICK PERFORM_ACTION before the move into each
+	# solid door cell, and the breach opens the door before the operative
+	# steps in. Anything that is not walkable and not a door is a real
+	# block, reported via blocked_at.
+	if not walkable(m, b) and not m.door_cells.has(b):
 		return out
 	var d := b - a
 	if absi(d.x) + absi(d.y) == 1:
@@ -189,15 +207,15 @@ static func _connect(m: GreyboxMap, a: Vector2i, b: Vector2i) -> Array[Vector2i]
 	if absi(d.x) == 1 and absi(d.y) == 1:
 		var horizontal := Vector2i(b.x, a.y)
 		var vertical := Vector2i(a.x, b.y)
-		if walkable(m, horizontal):
+		if walkable(m, horizontal) or m.door_cells.has(horizontal):
 			out.append(horizontal)
-		elif walkable(m, vertical):
+		elif walkable(m, vertical) or m.door_cells.has(vertical):
 			out.append(vertical)
 		else:
 			return out
 		out.append(b)
 		return out
-	var path := GridPathfinder.find_path(m, a, b)
+	var path := GridPathfinder.find_path(m, a, b, true)
 	if path.size() < 2:
 		return out
 	for i in range(1, path.size()):

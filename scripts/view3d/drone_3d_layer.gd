@@ -9,11 +9,24 @@ extends Node3D
 const CELL_UNITS: float = 1.5
 const FLOOR_RISE: float = 3.2
 var _nodes: Dictionary = {}
+var _parts: Dictionary = {}
 var _box: BoxMesh = null
+# PF-D: 2 shared body materials, one per drone kind variant (was a new
+# StandardMaterial3D per spawned drone). SimDrone.Class has three kinds
+# (GROUND_RECON, MICRO_UAV, UTILITY); the old code rendered two looks —
+# MICRO_UAV vs everything else — preserved exactly.
+var _mat_micro: StandardMaterial3D = null
+var _mat_ground: StandardMaterial3D = null
 
 
 func _ready() -> void:
 	_box = BoxMesh.new()
+	_mat_micro = StandardMaterial3D.new()
+	_mat_micro.albedo_color = Color(0.25, 0.35, 0.45)
+	_mat_micro.metallic = 0.4
+	_mat_ground = StandardMaterial3D.new()
+	_mat_ground.albedo_color = Color(0.18, 0.24, 0.30)
+	_mat_ground.metallic = 0.4
 
 
 func sync(w: SimWorld, floor: int) -> void:
@@ -34,10 +47,11 @@ func sync(w: SimWorld, floor: int) -> void:
 			n.position = base + Vector3(0.0, 2.0 + bob, 0.0)
 		else:
 			n.position = base + Vector3(0.0, 0.25, 0.0)
-		var body := n.get_node_or_null("Body") as MeshInstance3D
+		var parts: Dictionary = _parts.get(d.id, {})
+		var body := parts.get("body") as MeshInstance3D
 		if body != null:
 			body.visible = not d.destroyed
-		var light := n.get_node_or_null("Optic") as OmniLight3D
+		var light := parts.get("optic") as OmniLight3D
 		if light != null:
 			light.visible = not d.destroyed and d.battery > 0
 			light.light_energy = clampf(float(d.signal_strength) / 100.0, 0.1, 1.0) * 2.0
@@ -52,10 +66,7 @@ func _spawn(d: SimDrone) -> void:
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = _box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.25, 0.35, 0.45) if d.kind == int(SimDrone.Class.MICRO_UAV) else Color(0.18, 0.24, 0.30)
-	mat.metallic = 0.4
-	body.material_override = mat
+	body.material_override = _mat_micro if d.kind == int(SimDrone.Class.MICRO_UAV) else _mat_ground
 	body.scale = Vector3(0.9, 0.22, 0.9) if d.kind == int(SimDrone.Class.MICRO_UAV) else Vector3(1.0, 0.4, 1.2)
 	root.add_child(body)
 	var optic := OmniLight3D.new()
@@ -66,3 +77,4 @@ func _spawn(d: SimDrone) -> void:
 	root.add_child(optic)
 	add_child(root)
 	_nodes[d.id] = root
+	_parts[d.id] = {"body": body, "optic": optic}

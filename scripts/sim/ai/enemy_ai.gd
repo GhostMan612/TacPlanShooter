@@ -10,6 +10,9 @@ enum State { IDLE_GUARD, PATROL, INVESTIGATE_LKP, HOLD_AMBUSH, SUPPRESS_LKP, FLA
 const RELOAD_DURATION_TICKS := 36
 const LOW_AMMO_THRESHOLD := 3
 const PATROL_DWELL_TICKS := 24
+# M14: the near-miss accumulator is bounded — sustained fire still pins an
+# enemy at high suppression, but the value cannot grow without limit.
+const MAX_SUPPRESSION := 100
 
 var state := int(State.IDLE_GUARD)
 var suppression := 0
@@ -64,7 +67,7 @@ func transition(s: int) -> void:
 
 
 func suppress_near_miss(ticks: int) -> void:
-	suppression += ticks
+	suppression = mini(suppression + ticks, MAX_SUPPRESSION)
 
 
 func suppress_tick_down() -> void:

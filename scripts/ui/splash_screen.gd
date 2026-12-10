@@ -35,7 +35,7 @@ func _ready() -> void:
 	print("[TacPlan] screen=splash theme=%d" % tm.current)
 
 
-func _input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		_advance()
 	elif event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:

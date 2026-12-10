@@ -27,6 +27,12 @@ var _labels: Node3D = null
 var _line_material: StandardMaterial3D = null
 var _sphere: SphereMesh = null
 var _box: BoxMesh = null
+# PF-D: palette materials, one per colour (was a new StandardMaterial3D
+# per waypoint and per beacon on every _rebuild()). Node colours come from
+# SQUAD_COLORS (4) plus the Color.WHITE fallback; beacon colours from
+# GO_COLORS (4) — so both palettes are bounded at 5 / 4 entries.
+var _node_materials: Dictionary = {}
+var _beacon_materials: Dictionary = {}
 
 
 func _ready() -> void:
@@ -52,6 +58,37 @@ func _ready() -> void:
 	_sphere.radius = 0.16
 	_sphere.height = 0.32
 	_box = BoxMesh.new()
+	_ensure_palettes()
+
+
+# PF-D: build the node/beacon palettes once. Called from _ready() and
+# defensively from _rebuild() in case set_routes() runs before _ready().
+func _ensure_palettes() -> void:
+	if not _node_materials.is_empty():
+		return
+	for key in SQUAD_COLORS.keys():
+		var col: Color = SQUAD_COLORS[key]
+		_node_materials[col] = _make_palette_material(col)
+	_node_materials[Color.WHITE] = _make_palette_material(Color.WHITE)
+	for col in GO_COLORS:
+		_beacon_materials[col] = _make_palette_material(col)
+
+
+func _make_palette_material(col: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return mat
+
+
+func _palette_material(col: Color, palette: Dictionary) -> StandardMaterial3D:
+	if palette.has(col):
+		return palette[col]
+	var mat := _make_palette_material(col)
+	palette[col] = mat
+	return mat
 
 
 func set_routes(src: Dictionary, floor: int) -> void:
@@ -68,13 +105,14 @@ func set_node_modes(modes: Dictionary) -> void:
 func _rebuild() -> void:
 	if _ribbon == null:
 		return
+	_ensure_palettes()
 	for child in _nodes.get_children():
-		child.free()
+		child.queue_free()
 	for child in _beacons.get_children():
-		child.free()
+		child.queue_free()
 	if _labels != null:
 		for child in _labels.get_children():
-			child.free()
+			child.queue_free()
 	var lines := ImmediateMesh.new()
 	var added := false
 	lines.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -125,12 +163,7 @@ func _add_mode_label(cell: Vector2i, text: String) -> void:
 func _add_node(cell: Vector2i, col: Color, number: int) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.material_override = mat
+	m.material_override = _palette_material(col, _node_materials)
 	m.position = Vector3(float(cell.x) * CELL_UNITS + 0.75, float(active_floor) * FLOOR_RISE + 0.18, float(cell.y) * CELL_UNITS + 0.75)
 	m.name = "WP%d" % number
 	_nodes.add_child(m)
@@ -139,12 +172,7 @@ func _add_node(cell: Vector2i, col: Color, number: int) -> void:
 func _add_beacon(pos: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.material_override = mat
+	m.material_override = _palette_material(col, _beacon_materials)
 	m.position = pos
 	m.scale = Vector3(0.5, 0.9, 0.5)
 	_beacons.add_child(m)

@@ -1,9 +1,10 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-12-05 (Session 42 — N64 R6 behavioral parity)
+**Snapshot date:** 2026-12-06 (Session 44 — CP-104D Moto G replay re-verification; FogLayer replay-watch fix)
 
 ## Reconciliation status (2026-11-30)
 - All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF, 2789 µs p50) and **CP-104D** (USER on-device replay save/import/watch/scrub). Engine baseline is Godot **4.7.2-stable** (local binary + CI pin); Gold Master build is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`.
 - Session 42 (N64 R6 parity): `CLEAR` point mode, per-actor `pending_go_code` with 4-squad same-tick dispatcher + `go_code_released` journal/EventBus/audio/3D-callout path, and live `WAIT A` → mode `SquadHud` pills. Local 4.7.2 gates green (parity/determinism harnesses, parse-all, scene smoke, view3d combat, ui polish, release readiness, verify_assets); app version stays `"1.0.0"` per the release-readiness assertion. Device badge QA remains a USER gate.
+- Session 44 (CP-104D re-verification): full replay loop re-run on Moto G (`ZT4222BMWN`) with the parity build — OP-01 quick operation → AarScreen `SAVE REPLAY` (`op01_glass_house_t182_24d691`, on-screen `SAVED:` confirmation) → Replay Vault `WATCH` (hash-exact playback) → `ReplayScrubber` dragged 182→91→182 clean; `logcat -s godot:E AndroidRuntime:E` = 0. One defect found and fixed en route: `FogLayer.setup()` double-connected `RenderingServer.frame_post_draw` on replay watch (`godot:E`); `setup()` now guards with `is_connected`. BLU visual re-check pending a physical unlock (biometric prompt); its Session 41 USER confirmation stands.
 - All blueprints, plans, work orders and implementation blueprints are tracked in git; 8 PRs MERGED, none open; `main` is the only branch and tracks `origin/main`.
 - Wiring audit: 157 scripts / 16 scenes parse clean, every `class_name` is in the class cache, every harness has a CI step, no missing `res://` file references (three directory-prefix strings are intentional), no TODO/FIXME stubs.
 - Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
@@ -42,7 +43,7 @@
 │   ├── determinism_harness.gd        ← `-s` SceneTree harness: 14/14 PASS (CP-040 stances, CP-042 tactical actions, CP-043 FoF override added)
 │   └── simclock_probe.tscn/.gd       ← CP-020 cap-flip evidence
 ├── builds\                           ← APK output (gitignored)
-├── blueprints\                       ← governance + BP canon (gitignored by design)
+├── blueprints\                       ← governance + BP canon (tracked in the repo)
 └── docs\                             ← BUILD-IN-ANDROID-STUDIO.md (Route A guide + Route B blocker)
 ```
 
@@ -75,7 +76,7 @@
 
 ## Known unknowns / open decisions
 
-- Headless CI and the verified Route A setup use Godot 4.0.4 with matching templates.
+- Headless CI and the verified Route A setup use Godot 4.7.2 with matching templates.
 - Package id: `com.tacplan.game` set in `export_presets.cfg` — DECISION D-010 formally open.
 - Art style: blueprint-schematic aesthetic assumed; no assets yet.
 - Facing is included in snapshot-based hashes. Cross-platform float behavior remains a verification concern.

@@ -17,7 +17,7 @@ Follow these workflow rules strictly:
 ## 3. Architecture Discipline (non-negotiable — see RULES.md §4)
 *   **Determinism first:** every sim mutation lives in `_physics_process()` (60 Hz fixed tick). UI/render layers are read-only over game state (Command Query Separation).
 *   **Commands, not actions:** planning-phase input constructs serialized command objects queued per operative; nothing executes until the Execution Phase starts.
-*   **AStarGrid2D only. NavigationAgent2D banned. RVO avoidance banned.** Strict path adherence; intersecting paths halt.
+*   **Deterministic integer-grid A* (`GridPathfinder`) only in the sim (Decision D-023). NavigationAgent2D banned. RVO avoidance banned.** Strict path adherence; intersecting paths halt.
 *   **Seeded RNG only** in simulation; seeds live in mission snapshots (replay requirement).
 *   **Compatibility renderer locked** in `project.godot` for desktop AND mobile targets.
 *   **MSAA off everywhere** (SubViewports included); Line2D `antialiased=false` with alpha-gradient UV smoothing.
@@ -29,5 +29,5 @@ Follow these workflow rules strictly:
 
 ## 5. Git Workflow
 *   **Explicit Commits:** Only stage by explicit path. Never `git add .` or `-A`.
-*   `blueprints\` and `_archive\` stay unversioned by design.
-*   **Approval:** ~~Wait for explicit approval~~ **AUTO-COMMIT LAW (user-granted, standing):** commit finished work automatically after each verified phase/gate batch — no confirmation needed. Stage by explicit path; never `blueprints\`; never claim build success.
+*   `blueprints\` is tracked in the repo; `_archive\` stays unversioned by design.
+*   **Approval:** Glenn is the only merge authority — work lands as ready PRs; nothing commits, pushes, or merges without his explicit word. Stage by explicit path (including `blueprints\` docs when the change is a doc change); never claim build success.

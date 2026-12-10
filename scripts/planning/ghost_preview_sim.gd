@@ -10,7 +10,10 @@ const SAMPLE_INTERVAL_TICKS: int = 12
 const MAX_PREVIEW_TICKS: int = 600
 
 
-static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dictionary, seed_val: int = 1337) -> Dictionary:
+# PR-C (M9): seed_val is required — no default. The preview must simulate
+# with the mission seed (PlanningRoot passes _mission_seed); a default
+# would silently predict a different mission than the one that runs.
+static func simulate(map: GreyboxMap, spawn_cells: Array[Vector2i], plans: Dictionary, seed_val: int) -> Dictionary:
 	var result := {
 		"samples": [],
 		"collisions": [],

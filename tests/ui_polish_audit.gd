@@ -77,7 +77,7 @@ func _test_squad_hud_control() -> int:
 	h.touch_operative(2)
 	ok = ok and h.selected_op == 2
 	root.remove_child(h)
-	h.free()
+	h.queue_free()
 	print("[HARNESS] ui_squad_hud_control %s" % ("PASS" if ok else "FAIL"))
 	return 0 if ok else 1
 

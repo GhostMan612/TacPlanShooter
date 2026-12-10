@@ -9,7 +9,6 @@ const DEFAULT_ID: StringName = &"tactical_compound"
 const REGISTRY_PATH := "res://addons/tacplanshooter_themes/registry.json"
 
 
-const FILTER_BUILTIN_DIR := "res://addons/tacplanshooter_themes/filter/"
 const FILTER_USER_DIR := "user://theme_overrides/"
 
 
@@ -23,10 +22,13 @@ static func for_id(id: StringName) -> Resource:
 		selected = _entry(entries, target)
 	var merged_textures := (data.get("textures", {}) as Dictionary).duplicate(true)
 	var merged_entry := selected.duplicate(true)
-	for base_dir in [FILTER_BUILTIN_DIR, FILTER_USER_DIR]:
-		var ov := _load_json_dict(base_dir + ReplayManifest.safe_id(target) + ".json")
-		if not ov.is_empty():
-			_merge_override_dict(merged_entry, merged_textures, ov)
+	# m46: the builtin filter-override directory (filter/ under the
+	# vendored themes addon) never existed, so only the user override
+	# directory is consulted. _load_json_dict() returns {} for a missing
+	# file, so a missing user override is a clean no-op.
+	var ov := _load_json_dict(FILTER_USER_DIR + ReplayManifest.safe_id(target) + ".json")
+	if not ov.is_empty():
+		_merge_override_dict(merged_entry, merged_textures, ov)
 	return _build(target, merged_entry, merged_textures)
 
 
@@ -116,7 +118,6 @@ static func _build(id: String, entry: Dictionary, textures: Dictionary) -> Tiles
 	for key in door_map.keys():
 		resolved_doors[StringName(String(key))] = _tex(String(door_map[key]))
 	t.doors = resolved_doors
-	t.props_atlas = _tex(String(textures.get("props_atlas", "")))
 	var palette: Dictionary = entry.get("palette", {})
 	var ambient := {}
 	for key in palette.keys():

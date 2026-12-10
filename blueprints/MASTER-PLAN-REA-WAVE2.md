@@ -55,12 +55,12 @@ Execute **strictly in order (`A -> B -> C -> D -> E`)**, one phase at a time. Ne
 
 ## 4. The 10 Ironclad Laws for Autonomous Execution (`Hy4 Flash Free`)
 
-Violating ANY of these laws will fail Godot `4.0.4` headless parsing, `tools/ci_gate.sh`, or `tests/release_readiness_harness.gd`:
+Violating ANY of these laws will fail `tools/ci_gate.sh` or `tests/release_readiness_harness.gd`:
 
-1. **Target Godot `4.0.4` Syntax Strictly:**
-   - **FORBIDDEN:** `Dictionary[String, int]` (Godot 4.4+), `arr.assign(...)`, `sort_custom(MyClass._static_fn)` inside a `static func`.
+1. **Target Godot `4.7.2` Syntax Strictly:**
+   - **FORBIDDEN (house style — the shipped scripts stay on 4.0-era syntax):** `Dictionary[String, int]` (Godot 4.4+), `arr.assign(...)`, `sort_custom(MyClass._static_fn)` inside a `static func`.
    - **USE:** Untyped `Dictionary`, typed `Array[int]` / `Array[String]` / `Array[StringName]` / `Array[Vector2i]` / `Array[Dictionary]`, `PackedByteArray`, and inline lambdas `arr.sort_custom(func(a, b): return ...)`.
-2. **4-Line Genesis Header + ZERO Comments Anywhere Else (`HYGIENE_COMMENTS=0`):**
+2. **4-Line Genesis Header + Concise Comments Only:**
    - Every `.gd` file MUST start with:
      ```gdscript
      # ============================================================
@@ -68,7 +68,7 @@ Violating ANY of these laws will fail Godot `4.0.4` headless parsing, `tools/ci_
      # The Future Dictates the Past and the Past is Always Present.
      # ============================================================
      ```
-   - Below line 4, include **ZERO `#` comments** (neither `# full line` nor `code # inline`). Put all notes in commit messages or blueprints, never in `.gd` files.
+   - Below line 4, concise explanatory comments are allowed where the code cannot carry the reason (invariants, cross-references, non-obvious behavior). No `TODO`/`FIXME`/`XXX` stubs, no commented-out code, no long-form notes in code (RULES.md §3.2, Decision D-COMMENTS-01).
 3. **Full Code Only:** Never leave `TODO`, `FIXME`, or `...` placeholders in any `.gd` or `.py` file.
 4. **Pure Simulation Isolation (`D-018`):** Scripts under `scripts/sim/` MUST `extends RefCounted` (or `Resource`) with a `class_name` and **zero references** to `SimClock`, `EventBus`, `TacticalAudio`, `Engine`, `DisplayServer`, `FileAccess`, `DirAccess`, `OS`, or any `Node` subclass.
 5. **Never Feed Malformed JSON to `JSON.parse_string()`:**
@@ -87,21 +87,21 @@ Violating ANY of these laws will fail Godot `4.0.4` headless parsing, `tools/ci_
 8. **2-Pass Headless Class-Cache Refresh (`G16`):**
    - After creating any new script with `class_name`, run:
      ```powershell
-     & "C:\Godot\Godot_v4.0-stable_win64_console.exe" --headless --path "C:\TacPlan Shooter" --editor --quit
-     & "C:\Godot\Godot_v4.0-stable_win64_console.exe" --headless --path "C:\TacPlan Shooter" --editor --quit
+     & "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe" --headless --path "C:\TacPlan Shooter" --editor --quit
+     & "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe" --headless --path "C:\TacPlan Shooter" --editor --quit
      ```
      before running `--script res://tests/...`.
-9. **Godot `4.0` `--quit` Exit Code (`G15`) & UTF-8 Without BOM (`G14`):**
-   - Godot `4.0` often exits with code `1` on `--quit` even when completely clean. Judge pass/fail by inspecting stdout/stderr logs for `RESULT PASS` and ZERO `ERROR:` / `SCRIPT ERROR:` / `Parse Error:` lines (matching `tools/ci_gate.sh` logic).
+9. **Godot `4.7.2` `--quit` Exit Code (`G15`) & UTF-8 Without BOM (`G14`):**
+   - Godot `--quit` exit codes are NOT a pass/fail signal — CI gates on log markers, never the exit code. Judge pass/fail by inspecting stdout/stderr logs for `RESULT PASS` and ZERO `ERROR:` / `SCRIPT ERROR:` / `Parse Error:` lines (matching `tools/ci_gate.sh` logic).
    - Write all `.gd`, `.json`, `.py`, and `.md` files as **UTF-8 without BOM** (`[System.IO.File]::WriteAllText($p, $c, [System.Text.UTF8Encoding]::new($false))`).
 10. **Strict Git Hygiene:**
-    - Never run `git add -A` (avoid staging `builds/`, `*.apk`, `*.keystore`, dirty `.wav.import` files, or `addons/godot4-asset-vault` unless modified intentionally for a phase). Stage touched files explicitly by path.
+    - Never run `git add -A` (avoid staging `builds/`, `*.apk`, `*.keystore`, or dirty `.wav.import` files). Stage touched files explicitly by path.
 
 ---
 
 ## 5. Mandatory Verification Battery (Run After EVERY Phase)
 
-On Windows PowerShell (`$env:GODOT = "C:\Godot\Godot_v4.0-stable_win64_console.exe"`), run after each phase completes:
+On Windows PowerShell (`$env:GODOT = "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"`), run after each phase completes:
 
 1. Two-pass headless import:
    - `& $env:GODOT --headless --path "C:\TacPlan Shooter" --editor --quit` (x2)

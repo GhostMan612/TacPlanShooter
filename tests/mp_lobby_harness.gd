@@ -20,6 +20,7 @@ func _check(ok: bool, label: String) -> void:
 
 func _run() -> void:
 	await _check_commit_reveal()
+	await _check_lan_handshake()
 	await _check_lockstep_sync()
 	await _check_fog_factions()
 	await _check_lobby_scene()
@@ -36,6 +37,25 @@ func _check_commit_reveal() -> void:
 	_check(cr.verify(plan, salt, commitment), "CommitReveal verifies the matching plan and salt")
 	_check(not cr.verify(plan, "tampered_salt", commitment), "CommitReveal rejects a tampered salt")
 	_check(not cr.verify("{\"routes\":[[9,9]]}", salt, commitment), "CommitReveal rejects a changed plan")
+
+
+func _check_lan_handshake() -> void:
+	var mission := "op01_glass_house".sha256_text()
+	var constants := "tactical_constants".sha256_text()
+	var seed := DeterministicRng.from_seed(777).to_state()
+	var s0 := LockstepSession.new()
+	var s1 := LockstepSession.new()
+	var hs0 := s0.send_handshake(mission, constants, seed)
+	var hs1 := s1.send_handshake(mission, constants, seed)
+	_check(String(hs0.get("kind", "")) == "lockstep_handshake", "send_handshake builds a lockstep_handshake packet")
+	_check(s0.verify_remote_handshake(hs1) and s0.handshake_verified, "LAN handshake verifies matching mission, constants and seed")
+	_check(s1.verify_remote_handshake(hs0) and s1.handshake_verified, "peer handshake verifies in the other direction")
+	var bad := s1.build_handshake(mission, "other_constants".sha256_text(), seed)
+	_check(not s0.verify_remote_handshake(bad) and String(s0.handshake_error).contains("constants_sha256_mismatch"), "handshake rejects a constants mismatch")
+	var s2 := LockstepSession.new()
+	_check(not s2.verify_remote_handshake(hs0) and s2.handshake_error == "local_handshake_missing", "handshake arriving before the local commitment reports local_handshake_missing")
+	s2.send_handshake(mission, constants, seed)
+	_check(s2.handshake_verified, "late local commitment re-verifies the stashed remote handshake")
 
 
 func _make_world() -> SimWorld:
@@ -91,8 +111,8 @@ func _check_fog_factions() -> void:
 	_check(o0.distance_to(o1) > 1.0, "per-faction fog isolates enemy positions")
 	root.remove_child(fog0)
 	root.remove_child(fog1)
-	fog0.free()
-	fog1.free()
+	fog0.queue_free()
+	fog1.queue_free()
 	await process_frame
 
 
@@ -113,6 +133,11 @@ func _check_lobby_scene() -> void:
 	if screen != null:
 		var cfg: Dictionary = screen._match_config()
 		_check(cfg.has("plan_timer") and cfg.has("equal_rp") and cfg.has("submode"), "match config carries timer, fair-play and submode")
+		_check(screen._match_mission_sha256().length() == 64, "lobby computes a 64-char mission SHA-256 for the selected map")
+		_check(screen._match_constants_sha256().length() == 64, "lobby computes a 64-char constants SHA-256")
+		var rng_state: Dictionary = screen._match_rng_state()
+		_check(rng_state.has("x") and rng_state.has("cursor"), "lobby match RNG state carries the DeterministicRng state keys")
+		_check(screen.commit_label != null and String(screen.commit_label.text).begins_with("COMMIT-REVEAL:"), "lobby mounts the CommitReveal status line")
 	root.remove_child(lobby)
-	lobby.free()
+	lobby.queue_free()
 	await process_frame

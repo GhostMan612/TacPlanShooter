@@ -69,8 +69,10 @@ static func create(world: SimWorld, initial: MissionSnapshot, go_codes: Array, o
 	m.initial_tick = initial.captured_tick
 	m.terminal_tick = world.tick
 	var snap := initial.data.duplicate(true)
-	if snap.has("rng_state"):
-		snap["rng_state"] = str(int(snap["rng_state"]))
+	# PR-C (M10): rng_state is a DeterministicRng state dict now, not a
+	# RandomNumberGenerator int — keep the dict as-is (canonical() sorts
+	# dict keys, so the integrity hash stays stable). rng_seed stays an
+	# int and is still stringified for the manifest, as before.
 	if snap.has("rng_seed"):
 		snap["rng_seed"] = str(int(snap["rng_seed"]))
 	m.initial_snapshot = snap

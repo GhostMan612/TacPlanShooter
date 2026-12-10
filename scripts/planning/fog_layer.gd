@@ -25,7 +25,8 @@ func setup(m: GreyboxMap) -> void:
 	live_vp = _make_viewport(extent)
 	memory_vp = _make_viewport(extent)
 	memory_vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
-	RenderingServer.frame_post_draw.connect(_retire_memory_shapes)
+	if not RenderingServer.frame_post_draw.is_connected(_retire_memory_shapes):
+		RenderingServer.frame_post_draw.connect(_retire_memory_shapes)
 
 	_material = ShaderMaterial.new()
 	_material.shader = load("res://scripts/planning/fog_mask.gdshader")
@@ -36,6 +37,12 @@ func setup(m: GreyboxMap) -> void:
 	comp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	comp.material = _material
 	add_child(comp)
+
+
+# PF-F: exposes the FogLayer-owned fog_mask ShaderMaterial to the warmup
+# without letting the warmup script reach into privates.
+func warmup_material() -> ShaderMaterial:
+	return _material
 
 
 func apply_palette(pal: Dictionary) -> void:

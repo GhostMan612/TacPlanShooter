@@ -13,12 +13,62 @@ enum Archetype { OFFICE, SERVER_ROOM, CORRIDOR, STORAGE, SECURITY, COURTYARD }
 var rooms: Dictionary = {}
 var prop_count: int = 0
 var _box: BoxMesh = null
+# PF-D: props per floor, so build() can free exactly the floor it is about
+# to repopulate. build() runs once per floor inside WorldView3D.rebuild();
+# without this, a door-signature rebuild added a fresh full set of props
+# on top of the old set (ecosystem is a child of WorldView3D, not of
+# _floor_root, so rebuild()'s _floor_root free never reached it).
+var _props_by_floor: Dictionary = {}
+
+# PF-D: 5 static archetype materials (one per Archetype; COURTYARD shares
+# the SECURITY/default material — the old code had only 5 material
+# branches for 6 archetypes). Built once per class, shared across all
+# props — previously one StandardMaterial3D per prop, ~400 per op09 build.
+static var _archetype_materials: Dictionary = {}
+
+
+static func archetype_material(archetype: int) -> StandardMaterial3D:
+	if _archetype_materials.is_empty():
+		_archetype_materials = _build_archetype_materials()
+	var mat: StandardMaterial3D = _archetype_materials.get(archetype)
+	if mat == null:
+		mat = _archetype_materials[int(Archetype.SECURITY)]
+	return mat
+
+
+static func _plain_material(albedo: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = albedo
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	return mat
+
+
+static func _build_archetype_materials() -> Dictionary:
+	var out := {}
+	out[int(Archetype.SERVER_ROOM)] = make_brightmap_material(Color(0.08, 0.14, 0.20), Color(0.1, 0.9, 0.85), 0.5)
+	out[int(Archetype.OFFICE)] = _plain_material(Color(0.32, 0.26, 0.18))
+	out[int(Archetype.STORAGE)] = _plain_material(Color(0.36, 0.28, 0.20))
+	out[int(Archetype.CORRIDOR)] = _plain_material(Color(0.18, 0.22, 0.26))
+	var fallback := _plain_material(Color(0.25, 0.30, 0.36))
+	out[int(Archetype.SECURITY)] = fallback
+	out[int(Archetype.COURTYARD)] = fallback
+	return out
 
 
 func build(m: GreyboxMap, floor: int) -> void:
-	rooms.clear()
-	prop_count = 0
-	_box = BoxMesh.new()
+	# PF-D: free this floor's previous props before repopulating. rooms /
+	# prop_count are per-floor-replaced, not cleared wholesale: build()
+	# runs once per floor inside one rebuild(), so a global clear here
+	# would wipe the floors already built in the same pass. Note the rooms
+	# key is still the room-center Vector2 (pre-existing scheme): two rooms
+	# with the same center on different floors share one entry and only
+	# the later floor's is culled — the earlier floor's props stay visible
+	# (safe default) and are still tracked per floor for freeing.
+	_free_floor_props(floor)
+	if _box == null:
+		_box = BoxMesh.new()
+	var floor_props: Array[MeshInstance3D] = []
+	_props_by_floor[floor] = floor_props
 	var visited := {}
 	for y in range(1, m.height_cells - 1):
 		for x in range(1, m.width_cells - 1):
@@ -32,7 +82,25 @@ func build(m: GreyboxMap, floor: int) -> void:
 				center += Vector2(cell)
 			center /= float(maxi(1, cells.size()))
 			var spawned_props := _populate(m, floor, cells, archetype)
+			floor_props.append_array(spawned_props)
 			rooms[center] = {"archetype": archetype, "cells": cells, "props": spawned_props, "floor": floor}
+
+
+# Frees the previous props of one floor (deferred queue_free, same as
+# WorldView3D.rebuild()'s _floor_root free) and drops that floor's room
+# entries and prop count, so a rebuild never accumulates.
+func _free_floor_props(floor: int) -> void:
+	var old: Array = _props_by_floor.get(floor, [])
+	for p in old:
+		var mi := p as MeshInstance3D
+		if mi != null and is_instance_valid(mi):
+			mi.queue_free()
+	prop_count = maxi(0, prop_count - old.size())
+	_props_by_floor[floor] = []
+	for key in rooms.keys():
+		var entry: Dictionary = rooms[key]
+		if int(entry.get("floor", -1)) == floor:
+			rooms.erase(key)
 
 
 func _flood(m: GreyboxMap, start: Vector2i, visited: Dictionary) -> Array:
@@ -73,28 +141,20 @@ func _populate(_m: GreyboxMap, floor: int, cells: Array, archetype: int) -> Arra
 			continue
 		var inst := MeshInstance3D.new()
 		inst.mesh = _box
-		var mat := StandardMaterial3D.new()
+		# PF-D: one shared material per archetype (was a new
+		# StandardMaterial3D per prop). Scale stays per-instance.
 		match archetype:
 			int(Archetype.SERVER_ROOM):
-				mat.albedo_color = Color(0.08, 0.14, 0.20)
-				mat.emission_enabled = true
-				mat.emission = Color(0.1, 0.9, 0.85)
-				mat.emission_energy_multiplier = 0.5
 				inst.scale = Vector3(0.6, 1.5, 0.6)
 			int(Archetype.OFFICE):
-				mat.albedo_color = Color(0.32, 0.26, 0.18)
 				inst.scale = Vector3(1.1, 0.5, 0.6)
 			int(Archetype.STORAGE):
-				mat.albedo_color = Color(0.36, 0.28, 0.20)
 				inst.scale = Vector3(0.7, 0.7, 0.7)
 			int(Archetype.CORRIDOR):
-				mat.albedo_color = Color(0.18, 0.22, 0.26)
 				inst.scale = Vector3(1.2, 0.08, 0.3)
 			_:
-				mat.albedo_color = Color(0.25, 0.30, 0.36)
 				inst.scale = Vector3(0.8, 0.9, 0.5)
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		inst.material_override = mat
+		inst.material_override = archetype_material(archetype)
 		inst.position = cell_to_world(c, floor) + Vector3(0.0, inst.scale.y * 0.5, 0.0)
 		add_child(inst)
 		spawned.append(inst)

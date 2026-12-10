@@ -14,7 +14,6 @@ extends Resource
 @export var wall_normal: Texture2D = null
 @export var wall_ao: Texture2D = null
 @export var doors: Dictionary = {}
-@export var props_atlas: Texture2D = null
 @export var ambient_palette: Dictionary = {
 	"floor_tint": Color(1, 1, 1, 1),
 	"fog_color": Color(0, 0, 0, 0),
@@ -55,8 +54,6 @@ func is_valid() -> bool:
 	if floor_tiles.size() != 4 or floor_normal == null:
 		return false
 	if wall_top_cap == null or wall_face_variants.size() != 4 or wall_normal == null or wall_ao == null:
-		return false
-	if props_atlas == null:
 		return false
 	for key in [&"CLOSED_UNLOCKED", &"LOCKED", &"BARRICADED", &"OPEN", &"BREACHED"]:
 		if doors.get(key, null) == null:

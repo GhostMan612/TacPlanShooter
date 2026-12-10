@@ -11,10 +11,10 @@ const LINES: Array[String] = [
 	"A top-down tactical planning game.",
 	"Plan routes, stances and go-codes, then watch a deterministic 60 Hz simulation execute the plan.",
 	"Built with Godot Engine 4 (Compatibility renderer).",
-	"Tactical icon set generated in-repo by tools/generate_svg_assets.py.",
+	"Tactical icon set (SVG, authored in-repo).",
 	"All operatives, units and operations are fictional.",
 	"v1.0.0 — Godot 4 Compatibility renderer.",
-	"Assets: godot4-asset-vault@v0.2.0 (CC0 / ORIGINAL_PROCEDURAL).",
+	"Assets: tacplanshooter_hd pack, vendored in-repo (CC0 / ORIGINAL_PROCEDURAL).",
 	"Provenance: PROVENANCE.md — zero telemetry, offline-first.",
 ]
 

@@ -7,8 +7,9 @@ extends Node2D
 
 
 # The palette shader lives in this pack; resolve it relative to this
-# script so the pack loads both at the vault project root and as a
-# submodule under addons/godot4-asset-vault/.
+# script so the pack loads from any parent directory (vendored under
+# addons/tacplanshooter_hd/ since PR #11; the old vault-submodule
+# path is gone — see blueprints/WO-VAULT-SHOWCASE-KITBASH-AND-INTEGRATION.md).
 func _palette_swap_path() -> String:
 	return get_script().resource_path.get_base_dir().get_base_dir().path_join("shaders/palette_swap.gdshader")
 
@@ -41,9 +42,9 @@ func _apply_to_all(squad: Color, trim: Color, armor: Color, optic: Color) -> voi
 		var s := get_node_or_null(layer)
 		if s is CanvasItem:
 			_apply_shader(s, squad, trim, armor, optic)
-	if get_node_or_null("SquadRingLayer") is Sprite2D:
-		var ring = get_node_or_null("SquadRingLayer")
-		(ring as Sprite2D).modulate = squad
+	var ring := get_node_or_null("%SquadRingLayer") as Sprite2D
+	if ring != null:
+		ring.modulate = squad
 
 
 func _apply_shader(s, squad: Color, trim: Color, armor: Color, optic: Color) -> void:

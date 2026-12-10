@@ -196,19 +196,24 @@ func _test_fixed_pools_and_vfx_cap() -> void:
 
 
 func _test_adaptive_bgm_cue_machine() -> void:
+	# PR-J (m44/m47): on_stealth/on_caution/on_alert/set_state deleted; the
+	# dead MISSION_PERFECT/MISSION_FAIL cues are gone with their tracks.
+	# Mission end returns to PLANNING for every grade until PR-K ships
+	# real victory/defeat audio.
 	var bgm := AdaptiveBgm.new()
-	bgm.on_stealth()
+	bgm.set_cue(int(AdaptiveBgm.CueState.PLANNING), false)
 	var s0 := bgm.cue == int(AdaptiveBgm.CueState.PLANNING) and bgm.track == 0
-	bgm.on_caution()
+	bgm.set_cue(int(AdaptiveBgm.CueState.STEALTH_INGRESS), false)
 	var s1 := bgm.cue == int(AdaptiveBgm.CueState.STEALTH_INGRESS) and bgm.track == 1
-	bgm.on_alert()
+	bgm.set_cue(int(AdaptiveBgm.CueState.CONTACT_ACTION), false)
 	var s2 := bgm.cue == int(AdaptiveBgm.CueState.CONTACT_ACTION) and bgm.track == 2
-	bgm.set_cue(int(AdaptiveBgm.CueState.MISSION_PERFECT), false)
-	var s3 := bgm.cue == int(AdaptiveBgm.CueState.MISSION_PERFECT) and bgm.track == 3
-	bgm.set_cue(int(AdaptiveBgm.CueState.MISSION_FAIL), false)
-	var s4 := bgm.cue == int(AdaptiveBgm.CueState.MISSION_FAIL) and bgm.track == 4
+	bgm._on_mission_completed(&"S")
+	var s3 := bgm.cue == int(AdaptiveBgm.CueState.PLANNING) and bgm.track == 0
+	bgm.set_cue(int(AdaptiveBgm.CueState.CONTACT_ACTION), false)
+	bgm._on_mission_completed(&"F")
+	var s4 := bgm.cue == int(AdaptiveBgm.CueState.PLANNING) and bgm.track == 0
 	bgm._process(AdaptiveBgm.FADE_DURATION_SEC)
-	var weight_ok := is_equal_approx(bgm.current_weight(int(AdaptiveBgm.CueState.MISSION_FAIL)), 1.0)
+	var weight_ok := is_equal_approx(bgm.current_weight(int(AdaptiveBgm.CueState.PLANNING)), 1.0)
 	bgm.free()
 	_check("adaptive_bgm_cue_machine", s0 and s1 and s2 and s3 and s4 and weight_ok)
 

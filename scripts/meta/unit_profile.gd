@@ -20,6 +20,16 @@ var role := int(Role.POINTMAN)
 var mission_ribbons: Array[StringName] = []
 var equipped: Array[StringName] = []
 var training_tiers: Dictionary = {}
+var status: StringName = &"healthy"
+
+
+func status_label() -> String:
+	match status:
+		&"wounded":
+			return "WOUNDED"
+		&"kia":
+			return "KIA"
+	return "HEALTHY"
 
 
 func assign_role(role: int) -> void:
@@ -28,6 +38,17 @@ func assign_role(role: int) -> void:
 
 func earn_xp(amount: int) -> void:
 	xp += max(int(amount), 0)
+
+
+# PR-G (M22): UnitProfile extends RefCounted, which has no duplicate()
+# (that is a Resource method) — PlanningRoot._show_result called
+# (profile as UnitProfile).duplicate(true) to seed a fresh profile from
+# the default roster, which crashed with "Nonexistent function
+# 'duplicate'" the first time a campaign mission ended with a fresh
+# save, aborting the AAR entirely. Copy via the dict round-trip, which
+# preserves every persisted field.
+func duplicate() -> UnitProfile:
+	return UnitProfile.from_dict(to_dict())
 
 
 func add_ribbon(name: StringName) -> void:
@@ -69,6 +90,7 @@ func to_dict() -> Dictionary:
 	var out := {
 		"operative_id": operative_id,
 		"codename": String(codename),
+		"status": String(status),
 		"xp": xp,
 		"role": role,
 		"mission_ribbons": ribs,
@@ -90,6 +112,7 @@ static func from_dict(d: Dictionary) -> UnitProfile:
 	p.codename = StringName(String(d.get("codename", "")))
 	p.xp = int(d.get("xp", 0))
 	p.role = int(d.get("role", int(Role.POINTMAN)))
+	p.status = StringName(String(d.get("status", "healthy")))
 	for r in d.get("mission_ribbons", []):
 		p.mission_ribbons.append(StringName(String(r)))
 	for e in d.get("equipped", []):

@@ -29,7 +29,6 @@ const INK := Color(0.86, 0.92, 0.98, 0.92)
 
 var map: GreyboxMap = null
 var palette: Dictionary = {}
-var hd_tilemap: TileMap = null
 var hd_atlas: Texture2D = null
 var hd_normal: Texture2D = null
 var hd_modulate := Color(1, 1, 1, 1)
@@ -38,6 +37,14 @@ var theme: TilesetTheme = null
 var grid_color: Color = GRID_COLOR
 var floor_tint: Color = Color(1, 1, 1, 1)
 var theme_light: Color = Color(1, 1, 1, 1)
+# PF-K (P-m15): SimClock lookup cached once in _ready() instead of on
+# every _draw() via _is_planning_phase(). A null cache keeps the existing
+# behaviour (_is_planning_phase returns true when the lookup fails).
+var _sim_clock: Node = null
+
+
+func _ready() -> void:
+	_sim_clock = get_tree().root.get_node_or_null("SimClock")
 
 
 func setup(m: GreyboxMap) -> void:
@@ -115,7 +122,7 @@ func _solid(cell: Vector2i) -> bool:
 func _is_planning_phase() -> bool:
 	if not is_inside_tree():
 		return true
-	var sc: Node = get_tree().root.get_node_or_null("SimClock")
+	var sc: Node = _sim_clock
 	if sc == null:
 		return true
 	return int(sc.get("phase")) == 0

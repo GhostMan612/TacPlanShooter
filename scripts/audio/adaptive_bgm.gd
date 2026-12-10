@@ -6,24 +6,19 @@ class_name AdaptiveBgm
 extends Node
 
 
-signal track_changed(name: StringName)
-signal cue_changed(cue_state: int, track_name: StringName)
-
-
 enum CueState {
 	PLANNING = 0,
 	STEALTH_INGRESS = 1,
 	CONTACT_ACTION = 2,
-	MISSION_PERFECT = 3,
-	MISSION_FAIL = 4,
+	# PR-J (m44): MISSION_PERFECT / MISSION_FAIL removed with their tracks
+	# (bgm_mission_perfect / bgm_mission_fail do not exist). Mission end
+	# returns to PLANNING; real victory/defeat stingers need real audio (PR-K).
 }
 
 const TRACKS: Array[StringName] = [
 	&"bgm_stealth_pad",
 	&"bgm_caution_pulse",
 	&"bgm_combat_alert",
-	&"bgm_mission_perfect",
-	&"bgm_mission_fail",
 ]
 
 const SILENT_DB: float = -80.0
@@ -33,7 +28,10 @@ var track: int = 0
 var cue: int = int(CueState.PLANNING)
 var _players: Array[AudioStreamPlayer] = []
 var _weights: PackedFloat32Array = PackedFloat32Array()
-var _bus := "BGM"
+# PR-K (m1): BGM players route to the named Music bus (BusGraph/layout).
+# The old runtime-only "BGM" bus is gone; the "bgm" settings slider now
+# drives Music (BusGraph.apply_volumes).
+var _bus := "Music"
 var _built := false
 
 
@@ -102,8 +100,6 @@ func _play(idx: int, instant: bool = false) -> void:
 			_players[i].volume_db = 0.0 if i == track else SILENT_DB
 		if i == track and is_inside_tree() and _players[i].stream != null and not _players[i].playing:
 			_players[i].play()
-	track_changed.emit(TRACKS[track])
-	cue_changed.emit(cue, TRACKS[track])
 
 
 func set_cue(cue_state: int, instant: bool = false) -> void:
@@ -117,22 +113,6 @@ func current_weight(cue_state: int) -> float:
 	return _weights[cue_state]
 
 
-func set_state(state: int) -> void:
-	set_cue(state, true)
-
-
-func on_alert() -> void:
-	set_cue(int(CueState.CONTACT_ACTION), true)
-
-
-func on_caution() -> void:
-	set_cue(int(CueState.STEALTH_INGRESS), true)
-
-
-func on_stealth() -> void:
-	set_cue(int(CueState.PLANNING), true)
-
-
 func _on_plan_committed() -> void:
 	set_cue(int(CueState.STEALTH_INGRESS), false)
 
@@ -141,10 +121,7 @@ func _on_breach_detonated(_world_pos: Vector2) -> void:
 	set_cue(int(CueState.CONTACT_ACTION), false)
 
 
-func _on_mission_completed(grade: StringName) -> void:
-	if grade == &"S" or grade == &"A":
-		set_cue(int(CueState.MISSION_PERFECT), false)
-	elif grade == &"F":
-		set_cue(int(CueState.MISSION_FAIL), false)
-	else:
-		set_cue(int(CueState.PLANNING), false)
+func _on_mission_completed(_grade: StringName) -> void:
+	# PR-J (M7/m44): no victory/defeat tracks exist, so every grade returns
+	# to the planning loop. The grade stays on the signal for PR-K stingers.
+	set_cue(int(CueState.PLANNING), false)

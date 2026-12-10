@@ -5,8 +5,6 @@
 class_name PlanningRoot
 extends Node2D
 
-const DEV_SEED := 1337
-
 var map: GreyboxMap = null
 var renderer: MapRenderer = null
 var props: PropsPlacement = null
@@ -24,12 +22,29 @@ var world: SimWorld = null
 var fog: FogLayer = null
 var overlay: TacticalOverlay = null
 var vfx: TacticalVfx = null
+# PF-K (P-m15): autoload lookups cached once in _ready() instead of on
+# every granted tick in _emit_audio_events (EventBus + TacticalAudio).
+# Autoloads are in the tree before the main scene loads, so the cache is
+# valid from _ready on; a null cache keeps the existing null-guarded
+# behaviour in _emit_audio_events.
+var _event_bus: Node = null
+var _tactical_audio: Node = null
 var prep_flow: MissionPrepFlow = null
 var tap_in: TapInController = null
 var lockstep: LockstepSession = null
 var local_faction_id: int = 0
 var mission_loadout: Array = []
 var two_player_config: Dictionary = {}
+# PR-C (M9): the mission seed. Resolved once per PlanningRoot instance in
+# _resolve_mission_seed() — a 2P config seed (host/client agreement), an
+# explicit "mission_seed" router param (replay/verification hook), or a
+# fresh random seed otherwise — and then frozen: _rebuild_world() never
+# re-rolls it, so rebuilds, retries, ghost previews, and replays all run
+# the same dice. Shown in the HUD seed label and the AAR.
+var _mission_seed: int = 0
+var _seed_label: Label = null
+var _handshake_announced := false
+var _tactical_constants := TacticalConstants.new()
 var _pass_play_stage: int = 0
 var _p1_plan_json: String = ""
 var _p1_salt: String = "tacplan_p1"
@@ -97,6 +112,10 @@ var _scan_mode: bool = false
 
 
 func _ready() -> void:
+	# PF-K (P-m15): cache the autoload lookups once; _emit_audio_events
+	# runs on every granted tick and did two get_node_or_null calls per tick.
+	_event_bus = get_node_or_null("/root/EventBus")
+	_tactical_audio = get_node_or_null("/root/TacticalAudio")
 	var phase_name := "PLANNING" if SimClock.phase == SimClock.Phase.PLANNING else "EXECUTION"
 	var method: String = ProjectSettings.get_setting("rendering/renderer/rendering_method")
 	print("[TacPlan] boot OK phase=%s fps_cap=%d renderer=%s ticks_per_sec=%d" % [
@@ -193,12 +212,47 @@ func _ready() -> void:
 		_status_label.visible = false
 	for i in range(spawn_cells.size()):
 		squads.add_member(_assigned_squad_for(i), i)
+	for i in range(spawn_cells.size()):
+		if i >= mission_loadout.size():
+			break
+		var entry: Dictionary = mission_loadout[i] as Dictionary
+		if bool(entry.get("leader", false)):
+			var sq := _assigned_squad_for(i)
+			squads.promote(sq, i)
+			var skills: Dictionary = entry.get("skills", {}) as Dictionary
+			squads.set_leader_leadership(sq, int(skills.get("leadership", 50)))
 	world.squad_config = squads
 	_setup_hud()
 	if tutorial != null and tutorial.active and _status_label != null:
 		_status_label.visible = false
 	if view3d != null and not view3d.is_active() and DisplayServer.get_name() != "headless":
 		_toggle_view3d()
+	# PF-F (P-M7; D8 + D11): corrected PSO warmup in the live 3D scene.
+	# Runs after view3d.setup() and after the 3D view is force-activated
+	# above, so TacticalCamera3D is current and the warmup meshes sit
+	# inside its frustum (tiny, below the floor plates — see
+	# shader_warmup.gd). Skipped headless (no GL context) and when the
+	# 3D view is not active.
+	if view3d != null:
+		var warmup := ShaderWarmup.new()
+		warmup.name = "ShaderWarmup"
+		add_child(warmup)
+		await warmup.run(view3d, fog)
+	# PF-A (P-M1/P-M2; D1): frame-budget telemetry + HUD. Mounted from
+	# code, not planning.tscn (the scene is a bare root node; code-mount
+	# follows the view3d / warmup pattern above). Debug builds only;
+	# dormant unless enabled — no sampler running, no file writes when
+	# off. Release builds mount nothing, so the HUD can never appear
+	# there. Enable with `--frame-hud` or the `frame_hud` debug setting.
+	if OS.is_debug_build():
+		var frame_telemetry := FrameTelemetry.new()
+		frame_telemetry.name = "FrameTelemetry"
+		add_child(frame_telemetry)
+		var frame_hud := FrameBudgetHud.new()
+		frame_hud.name = "FrameBudgetHud"
+		add_child(frame_hud)
+		frame_hud.setup(frame_telemetry)
+		frame_hud.set_enabled(FrameTelemetry.should_enable())
 	_apply_turn_controllability()
 	_set_phase_controls(false)
 	var incoming_replay: Variant = ScreenRouter.get_param("replay_manifest", null)
@@ -268,50 +322,65 @@ func _physics_process(_delta: float) -> void:
 	if lockstep != null and lockstep.session_active:
 		lockstep.poll()
 		_consume_lan_packets()
+		_announce_lan_handshake()
 	if radial_menu != null and Input.is_action_just_pressed(&"ui_right"):
 		radial_menu.open_at(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y / 2.0))
 	if world != null and SimClock.phase == SimClock.Phase.EXECUTION:
 		_follow_execution_camera()
-		if _active_replay_manifest != null:
-			for re in _replay_events:
-				if int(re.get("tick", 0)) == world.tick + 1:
-					if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
-						world.schedule_go_code(StringName(String(re.get("code", ""))))
-					else:
-						world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
-		else:
-			if lockstep != null and lockstep.session_active:
-				lockstep.process_tick(world)
-			for code in _pending_go_codes:
-				world.schedule_go_code(code)
-			_pending_go_codes.clear()
-		var journal_start := world.journal.size()
-		world.step()
-		_emit_audio_events(journal_start)
-		for i in range(journal_start, world.journal.size()):
-			var ev_name := String(world.journal[i].get("ev", ""))
-			if ev_name == "breach_opened":
-				renderer.refresh()
-			elif ev_name == "kia" and view3d != null and view3d.vfx != null:
-				view3d.vfx.impact(0.3)
-		_sync_tokens()
-		_update_fog()
-		if squad_hud != null:
-			squad_hud.refresh(world)
-		if _active_replay_manifest == null:
-			_maybe_aar()
-		elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
-			var alive_count := 0
-			for op in world.operatives:
-				if op.is_alive():
-					alive_count += 1
-			_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
+		# PR-C (M11): SimClock is the single tick source. The world
+		# advances only when SimClock grants a tick (phase EXECUTION, not
+		# hitstopped), so world.tick and SimClock.tick advance in
+		# lockstep and hitstop actually freezes the sim. Everything
+		# sim-mutating in this block runs only on a granted tick; the
+		# camera follow above and the view sync below are per-frame view
+		# work and run regardless. Manual _physics_process calls (the
+		# scene-smoke driver) pump exactly one tick each, as before.
+		if SimClock.try_advance_tick():
+			if _active_replay_manifest != null:
+				for re in _replay_events:
+					if int(re.get("tick", 0)) == world.tick + 1:
+						if String(re.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+							world.schedule_go_code(StringName(String(re.get("code", ""))))
+						else:
+							world.apply_override(OverrideCommand.from_dict(re.get("data", {})))
+			else:
+				if lockstep != null and lockstep.session_active:
+					lockstep.process_tick(world)
+				for code in _pending_go_codes:
+					world.schedule_go_code(code)
+				_pending_go_codes.clear()
+			var journal_start := world.journal.size()
+			world.step()
+			_emit_audio_events(journal_start)
+			for i in range(journal_start, world.journal.size()):
+				var ev_name := String(world.journal[i].get("ev", ""))
+				if ev_name == "breach_opened":
+					renderer.refresh()
+					# PR-C (M11): hitstop finally has a production
+					# trigger — freeze the sim for the breach beat.
+					SimClock.trigger_hitstop(_tactical_constants.breach_hitstop_ticks)
+				elif ev_name == "flash_stun":
+					SimClock.trigger_hitstop(_tactical_constants.flashbang_hitstop_ticks)
+				elif ev_name == "kia" and view3d != null and view3d.vfx != null:
+					view3d.vfx.impact(0.3)
+			_sync_tokens()
+			_update_fog()
+			if squad_hud != null:
+				squad_hud.refresh(world)
+			if _active_replay_manifest == null:
+				_maybe_aar()
+			elif world.tick >= _active_replay_manifest.terminal_tick and _result_view == null:
+				var alive_count := 0
+				for op in world.operatives:
+					if op.is_alive():
+						alive_count += 1
+				_show_result(true, "Replay verified: hash-exact playback complete.", alive_count, false)
 	if view3d != null and view3d.is_active():
 		view3d.sync_from_world(world, _active_floor, local_faction_id)
 
 
 func _emit_audio_events(from_idx: int) -> void:
-	var eb := get_node_or_null("/root/EventBus")
+	var eb: Node = _event_bus
 	if world == null:
 		return
 	for i in range(from_idx, world.journal.size()):
@@ -344,6 +413,13 @@ func _emit_audio_events(from_idx: int) -> void:
 			if s_floor != _active_floor:
 				_set_active_floor(s_floor)
 		elif ev == &"shot":
+			# PR-J (m47): wire gunfire audio. The sim logs every shot as
+			# gunshot_unsuppressed (combat_system / ai_coordinator), with no
+			# suppressed distinction, so loud=true matches the sim's own
+			# acoustic model. Sound is not floor-gated, unlike the VFX below.
+			var ta: Node = _tactical_audio
+			if ta != null:
+				ta.play_gun(true)
 			var shooter := _find_actor(int(e.get("op", -1)))
 			var target := _find_actor(int(e.get("target", -1)))
 			if vfx != null and shooter != null and target != null and shooter.floor_idx == _active_floor:
@@ -408,6 +484,12 @@ func _update_fog() -> void:
 func _apply_theme() -> void:
 	_tm = ThemeManager.apply_saved()
 	_tm.theme_changed.connect(_on_theme_changed)
+	# PR-J (m43): apply_saved() already emitted theme_changed during
+	# construction, before this connect existed. Re-apply under the live
+	# connection so the handler actually runs; _on_theme_changed null-guards
+	# the not-yet-built layers, so this is a no-op at startup and live
+	# afterwards for any later apply() on this instance.
+	_tm.apply()
 
 
 func _on_theme_changed(pal: Dictionary) -> void:
@@ -509,6 +591,14 @@ func _setup_hud() -> void:
 	_status_label.add_theme_font_size_override("font_size", 20)
 	_status_label.text = _planning_hint()
 	_hud_canvas.add_child(_status_label)
+	# PR-C (M9): the mission seed, shown so a run can be reproduced.
+	_seed_label = Label.new()
+	_seed_label.name = "Seed"
+	_seed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_seed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_seed_label.add_theme_font_size_override("font_size", 16)
+	_hud_canvas.add_child(_seed_label)
+	_refresh_seed_label()
 	_build_node_menu(settings)
 	_set_phase_controls(false)
 	squad_hud = SquadHud.new()
@@ -519,7 +609,7 @@ func _setup_hud() -> void:
 	squad_hud.refresh(world)
 	if squad_hud._cp_label != null:
 		squad_hud._cp_label.visible = false
-	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button, _landmark_button, _hud, squad_hud, _status_label, _node_menu]:
+	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button, _landmark_button, _hud, squad_hud, _status_label, _seed_label, _node_menu]:
 		if c != null:
 			(c as Control).theme = _tm.applied_theme
 	_configure_tokens(_tm.palette())
@@ -583,6 +673,10 @@ func _place_hud() -> void:
 		_status_label.position = Vector2(margin, 132.0 + top_inset)
 		_status_label.size = Vector2(row_w, 32.0)
 		_status_label.visible = tutorial == null or not tutorial.active
+	if _seed_label != null:
+		_seed_label.position = Vector2(margin, 164.0 + top_inset)
+		_seed_label.size = Vector2(row_w, 24.0)
+		_seed_label.visible = tutorial == null or not tutorial.active
 	if squad_hud != null:
 		squad_hud.place(Rect2(Vector2(margin, vp.y - dock_h - SquadHud.HEIGHT_PX - 4.0), Vector2(row_w, SquadHud.HEIGHT_PX)))
 	if _node_menu != null:
@@ -859,6 +953,12 @@ func _on_execute_pressed() -> void:
 		lockstep.send_packet({"kind": "plan_sync", "plans": _serialize_ops_plans(my_ops)})
 	_initial_snapshot = MissionSnapshot.capture(world)
 	_pending_go_codes.clear()
+	# PR-J (M7): plan committed — execution starts here for solo, pass-play
+	# (after commit-reveal verify) and LAN plan_sync alike. Drives the
+	# AdaptiveBgm plan-commit -> stealth-ingress transition.
+	var eb := get_node_or_null("/root/EventBus")
+	if eb != null:
+		eb.plan_committed.emit()
 	SimClock.start_execution()
 	_set_phase_controls(true)
 	_set_status("EXECUTING ┬╖ Tap operative card + cell for Tap-In (-1 CP).")
@@ -901,7 +1001,7 @@ func _on_auto_pressed() -> void:
 func run_ghost_preview() -> Dictionary:
 	if map == null or spawn_cells.is_empty():
 		return {}
-	var res := GhostPreviewSim.simulate(map, spawn_cells, plans)
+	var res := GhostPreviewSim.simulate(map, spawn_cells, plans, _resolve_mission_seed())
 	if overlay != null:
 		overlay.set_ghost_preview(res)
 	var collisions: Array = res.get("collisions", [])
@@ -1230,7 +1330,11 @@ func _on_route_node_tapped(cell: Vector2i) -> void:
 		if not _has_route_node(tap_op, cell) and not fmap.is_solid(cell):
 			var leg := _current_leg_cells(tap_op, _active_floor)
 			var tail := leg[leg.size() - 1] if not leg.is_empty() else _planning_cell_for_op(tap_op, _active_floor)
-			var step_path := GridPathfinder.find_path(fmap, tail, cell)
+			# M18: planning-phase tap extension — the extended waypoints are
+			# committed via RoutePlanner.plan, which injects a breach action
+			# for solid door cells, so the extension may route through a
+			# closed door (through_doors=true).
+			var step_path := GridPathfinder.find_path(fmap, tail, cell, true)
 			if step_path.size() >= 2:
 				var wps: Array[Vector2i] = []
 				for c in leg:
@@ -1480,8 +1584,31 @@ static func _cell_name(cell: Vector2i) -> String:
 	return "%s%02d" % [MapRenderer.col_letter(cell.x), cell.y + 1]
 
 
+func _resolve_mission_seed() -> int:
+	if _mission_seed != 0:
+		return _mission_seed
+	# 2P agreement wins: host and client must run the same dice, so a
+	# config seed is never re-rolled on either side.
+	if two_player_config.has("seed"):
+		_mission_seed = maxi(1, int(two_player_config.get("seed", 0)))
+	else:
+		# Explicit replay/verification hook: launching planning with a
+		# "mission_seed" router param replays that exact mission. The
+		# param is consumed here so it cannot leak into a later mission.
+		var param_seed := int(ScreenRouter.get_param("mission_seed", 0))
+		ScreenRouter.clear_param("mission_seed")
+		_mission_seed = param_seed if param_seed > 0 else DeterministicRng.random_seed()
+	_refresh_seed_label()
+	return _mission_seed
+
+
+func _refresh_seed_label() -> void:
+	if _seed_label != null:
+		_seed_label.text = "MISSION SEED %d" % _mission_seed
+
+
 func _rebuild_world() -> void:
-	var seed_val := int(two_player_config.get("seed", DEV_SEED))
+	var seed_val := _resolve_mission_seed()
 	world.setup(map, seed_val, mission_difficulty)
 	if tap_in != null:
 		tap_in.world = world
@@ -1507,6 +1634,8 @@ func _set_phase_controls(executing: bool) -> void:
 		_menu_button.visible = not result_visible
 	if _status_label != null:
 		_status_label.visible = not result_visible and (tutorial == null or not tutorial.active)
+	if _seed_label != null:
+		_seed_label.visible = not result_visible and (tutorial == null or not tutorial.active)
 	if _hud != null:
 		_hud.visible = not result_visible
 	if squad_hud != null:
@@ -1554,6 +1683,8 @@ func _set_phase_controls(executing: bool) -> void:
 func _on_tutorial_closed() -> void:
 	if _status_label != null:
 		_status_label.visible = true
+	if _seed_label != null:
+		_seed_label.visible = true
 
 
 func _set_status(msg: String) -> void:
@@ -1670,17 +1801,57 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 	var rp_earned := int(grading.get("rp", 0))
 	var zero_cas := alive == world.operatives.size()
 	var letter := MissionGrading.letter_for(complete, zero_cas, halted)
-	if complete and map_source != "" and map_source != GREYBOX_SOURCE and two_player_config.is_empty():
+	# PR-J (M7): mission completed — single mission-end funnel (live via
+	# _maybe_aar incl. PvP branches, plus the replay-verified path). Drives
+	# the AdaptiveBgm mission-end transition (returns to PLANNING; no
+	# victory/defeat tracks exist yet, m44).
+	var eb2 := get_node_or_null("/root/EventBus")
+	if eb2 != null:
+		eb2.mission_completed.emit(StringName(letter))
+	# PR-G (M22) — save policy (Glenn's call, adopted default): a failed
+	# mission banks the independently-computed partial credit (hostage /
+	# extraction RP actually earned — MissionGrading.grade's rp_banked)
+	# and XP is split across the squad instead of every operative
+	# receiving the full RP as XP. Practice/greybox and two-player
+	# missions still persist nothing; the per-map letter is still
+	# recorded only on completion, so a failed retry never overwrites
+	# an earned grade with an F. Banking goes through the PR-F save
+	# path (ProgressionSave.save_to_disk: atomic write, versioned
+	# backups); nothing here bypasses it. rp_banked / rp_forfeited
+	# below describe what actually persisted, so the AAR can show
+	# banked vs. forfeited honestly (0 banked when the gate did not run).
+	var rp_banked := 0
+	var rp_forfeited := rp_earned
+	var xp_recipients := 0
+	if map_source != "" and map_source != GREYBOX_SOURCE and two_player_config.is_empty():
+		rp_banked = int(grading.get("rp_banked", rp_earned))
+		rp_forfeited = int(grading.get("rp_forfeited", 0))
 		var ps := ProgressionSave.load_from_disk()
-		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_earned
-		ps.campaign_state[map_source] = letter
+		ps.campaign_state["total_rp"] = int(ps.campaign_state.get("total_rp", 0)) + rp_banked
+		if complete:
+			ps.campaign_state[map_source] = letter
 		var defaults_by_id: Dictionary = {}
 		for base_p in ArmoryScreen.default_roster():
 			defaults_by_id[base_p.operative_id] = base_p
+		# Recipients are the loadout's operative ids. If no loadout was
+		# passed (direct launch), the squad that fought is
+		# world.operatives, whose spawn ids are the default-roster ids —
+		# without this fallback those operatives earned XP for nobody.
+		var recipient_ids: Array[int] = []
 		for cfg in mission_loadout:
 			var oid := int(cfg.get("operative_id", -1))
-			if oid < 0:
-				continue
+			if oid >= 0 and not recipient_ids.has(oid):
+				recipient_ids.append(oid)
+		if recipient_ids.is_empty():
+			for op in world.operatives:
+				if not recipient_ids.has(op.id):
+					recipient_ids.append(op.id)
+		# Resolve the squad's profiles first so the XP split is computed
+		# over the actual recipient count (an id with no stored profile
+		# and no default-roster entry resolves to nothing and does not
+		# dilute the split), then award each share.
+		var squad_profiles: Array[UnitProfile] = []
+		for oid in recipient_ids:
 			var up: UnitProfile = null
 			for stored in ps.profiles:
 				var candidate := stored as UnitProfile
@@ -1688,12 +1859,30 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 					up = candidate
 					break
 			if up == null and defaults_by_id.has(oid):
-				up = (defaults_by_id[oid] as UnitProfile).duplicate(true)
+				up = (defaults_by_id[oid] as UnitProfile).duplicate()
 				ps.profiles.append(up)
 			if up != null:
-				up.earn_xp(rp_earned)
-				if letter == "S" and not up.mission_ribbons.has(&"RIBBON_S_RANK"):
-					up.add_ribbon(&"RIBBON_S_RANK")
+				squad_profiles.append(up)
+		xp_recipients = squad_profiles.size()
+		var shares := MissionGrading.split_xp(rp_banked, xp_recipients)
+		for i in range(squad_profiles.size()):
+			squad_profiles[i].earn_xp(shares[i])
+			if complete and letter == "S" and not squad_profiles[i].mission_ribbons.has(&"RIBBON_S_RANK"):
+				squad_profiles[i].add_ribbon(&"RIBBON_S_RANK")
+		for up in squad_profiles:
+			var lived: SimOperative = null
+			for op in world.operatives:
+				if op.id == up.operative_id:
+					lived = op
+					break
+			if lived == null:
+				continue
+			if not lived.is_alive():
+				up.status = &"kia"
+			elif String(lived.health) == "wounded":
+				up.status = &"wounded"
+			else:
+				up.status = &"healthy"
 		ps.save_to_disk()
 	_result_view = AarScreen.new()
 	_result_view.name = "OperationResult"
@@ -1706,8 +1895,13 @@ func _show_result(complete: bool, reason: String, alive: int, halted: bool = fal
 		"alive": alive,
 		"operatives": world.operatives.size(),
 		"ticks": world.tick,
+		"seed": _mission_seed,
 		"grade": letter,
 		"rp": rp_earned,
+		"rp_banked": rp_banked,
+		"rp_forfeited": rp_forfeited,
+		"xp_pool": rp_banked,
+		"xp_recipients": xp_recipients,
 		"next_map_path": _next_campaign_map(),
 		"journal": world.journal.duplicate(true),
 	}
@@ -1892,8 +2086,30 @@ func _load_session_configs() -> void:
 			lockstep.connect_on_port(String(two_player_config.get("host_ip", "127.0.0.1")), LockstepSession.PORT)
 			if _is_pvp():
 				local_faction_id = 1
+		_send_lan_handshake()
 	if overlay != null:
 		overlay.local_faction_id = local_faction_id
+
+
+func _send_lan_handshake() -> void:
+	if lockstep == null or not lockstep.session_active:
+		return
+	var mission_sha := String(two_player_config.get("mission_sha256", ""))
+	if mission_sha == "" and map_source != "" and FileAccess.file_exists(map_source):
+		mission_sha = FileAccess.get_file_as_string(map_source).sha256_text()
+	var rng_state := DeterministicRng.from_seed(_resolve_mission_seed()).to_state()
+	lockstep.send_handshake(mission_sha, _tactical_constants.canonical_sha256(), rng_state)
+
+
+func _announce_lan_handshake() -> void:
+	if lockstep == null or _handshake_announced:
+		return
+	if lockstep.handshake_verified:
+		_handshake_announced = true
+		_set_status("HASH VERIFIED — peer mission, constants and seed match.")
+	elif lockstep.handshake_error != "" and lockstep.handshake_error != "local_handshake_missing":
+		_handshake_announced = true
+		_set_status("HASH MISMATCH: %s — peer mission, constants or seed differ." % lockstep.handshake_error)
 
 
 func _is_2p() -> bool:

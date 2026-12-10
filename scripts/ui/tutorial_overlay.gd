@@ -6,7 +6,6 @@ class_name TutorialOverlay
 extends CanvasLayer
 
 
-signal completed
 signal tutorial_closed
 
 const STEPS: Array[String] = [
@@ -23,6 +22,7 @@ var step: int = 0
 var active: bool = false
 var _panel: PanelContainer = null
 var _label: Label = null
+var _skip_button: Button = null
 var _settings: Dictionary = {}
 
 
@@ -81,6 +81,7 @@ func _build() -> void:
 	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	skip.position = Vector2(-72.0, 70.0)
 	skip.custom_minimum_size = Vector2(64.0, 42.0)
+	_skip_button = skip
 	add_child(skip)
 	add_child(_panel)
 
@@ -126,10 +127,8 @@ func _finish() -> void:
 	_save_settings()
 	if _panel != null:
 		_panel.visible = false
-	var skip := get_node_or_null("TutorialSkip")
-	if skip != null:
-		skip.visible = false
-	completed.emit()
+	if _skip_button != null:
+		_skip_button.visible = false
 	tutorial_closed.emit()
 
 

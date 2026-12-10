@@ -18,6 +18,11 @@ const ARMOR_TABLE: Dictionary = {
 }
 
 
+# M14: suppression is a bounded status — no single application may pin an
+# operative longer than this, however many sources stack.
+const MAX_SUPPRESSION_TICKS := 60
+
+
 const CALIBERS: Array[Dictionary] = [
 	{"name": &"9mm", "pen": 3},
 	{"name": &"5.56", "pen": 6},
@@ -39,7 +44,7 @@ func damage_for(caliber: StringName, armor: StringName) -> int:
 
 
 func apply_suppression(op_id: int, ticks: int) -> void:
-	suppression[op_id] = ticks
+	suppression[op_id] = mini(ticks, MAX_SUPPRESSION_TICKS)
 
 
 func suppressed_ticks(op_id: int) -> int:

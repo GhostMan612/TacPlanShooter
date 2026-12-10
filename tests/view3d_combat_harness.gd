@@ -20,7 +20,9 @@ func _run() -> void:
 	_started = true
 	await _check_raycast_roundtrip()
 	await _check_world_view_build()
+	await _check_shared_materials_rebuild_stable()
 	await _check_follow_camera()
+	await _check_warmup_list()
 	print("[VIEW3D] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -50,7 +52,7 @@ func _check_raycast_roundtrip() -> void:
 				var got := TouchRaycaster3D.screen_to_cell(cam, screen, 0, Vector2(720.0, 1612.0))
 				_check(got == cell, "raycast tier=%d yaw=%.0f cell=%s -> %s" % [tier, yaw, str(cell), str(got)])
 	root.remove_child(cam)
-	cam.free()
+	cam.queue_free()
 	await process_frame
 
 
@@ -76,7 +78,7 @@ func _check_follow_camera() -> void:
 	_check(absf(view.camera.current_pitch_deg() - 52.0) < 2.0, "OVERVIEW restores 52-degree planning pitch (got %.1f)" % view.camera.current_pitch_deg())
 	_check(absf(view.camera.distance - 42.0) < 0.5, "OVERVIEW restores full-building distance (got %.1f)" % view.camera.distance)
 	root.remove_child(view)
-	view.free()
+	view.queue_free()
 	await process_frame
 
 
@@ -111,6 +113,104 @@ func _check_world_view_build() -> void:
 			_check(view.decals.count_stamps() >= 2, "combat decals stamp breach scorch marks for " + path)
 		view.update_routes({&"red": [Vector2i(2, 2), Vector2i(3, 2)]})
 		_check(view.route_overlay.get_child_count() >= 3, "route overlay built for " + path)
+		# PF-D: materials stay bounded with actors + routes populated.
+		var mats_pop: Array = []
+		_collect_view_materials(view, mats_pop)
+		_check(mats_pop.size() <= 40, "3D-view materials bounded with actors + routes (%d)" % mats_pop.size())
 		root.remove_child(view)
-		view.free()
+		view.queue_free()
 		await process_frame
+
+
+func _check_warmup_list() -> void:
+	# PF-F: the same warmup-list assertions as
+	# tests/shader_warmup_harness.gd, run here so they execute under the
+	# existing [VIEW3D] CI step (a dedicated shader_warmup CI step needs
+	# a workflow edit — follow-up).
+	var live := ShaderWarmup.live_shader_paths()
+	_check(not live.is_empty(), "warmup list is non-empty")
+	var m := GreyboxMap.build_default()
+	var w := SimWorld.new()
+	w.setup(m, 4242)
+	var view := WorldView3D.new()
+	root.add_child(view)
+	view.setup(w, m, 0, Vector2(720.0, 1612.0))
+	var mats := ShaderWarmup.collect_materials(view, null)
+	_check(mats.size() >= 6, "warmup materials cover floor/wall/fog/prop/AO/door (got %d)" % mats.size())
+	_check(mats.has(view._floor_material), "warmup materials include the floor material")
+	var has_cutaway := false
+	for mat in mats:
+		if mat is ShaderMaterial:
+			var sh := (mat as ShaderMaterial).shader
+			if sh != null and sh.resource_path == "res://scripts/view3d/wall_cutaway.gdshader":
+				has_cutaway = true
+	_check(has_cutaway, "warmup materials include wall_cutaway")
+	_check(view.vfx != null and view.vfx.warmup_nodes().size() >= 4, "warmup covers the pooled VFX meshes")
+	_check(ShaderWarmup.should_skip(), "warmup skips headless")
+	root.remove_child(view)
+	view.queue_free()
+	await process_frame
+
+
+func _count_nodes(n: Node) -> int:
+	var total := 1
+	for c in n.get_children():
+		total += _count_nodes(c)
+	return total
+
+
+# Distinct StandardMaterial3D instances live under a node (via
+# material_override on any GeometryInstance3D). ShaderMaterials (floor
+# cutaway, fog overlay) are not counted here.
+func _collect_view_materials(n: Node, out: Array) -> void:
+	var gi := n as GeometryInstance3D
+	if gi != null:
+		var mo := gi.material_override
+		if mo is StandardMaterial3D and not out.has(mo):
+			out.append(mo)
+	for c in n.get_children():
+		_collect_view_materials(c, out)
+
+
+func _check_shared_materials_rebuild_stable() -> void:
+	# PF-D acceptance: a door-signature rebuild must not grow node or
+	# material counts, and the 3D-view material count must stay bounded
+	# regardless of actor/prop count. op09 is the largest map (40x28x3,
+	# ~400 ecosystem props pre-fix) so it is the sharpest case.
+	var m := MapLoader.load_from_json("res://data/maps/op09_signal_tower.json")
+	var w := SimWorld.new()
+	w.setup(m, 4242)
+	var view := WorldView3D.new()
+	root.add_child(view)
+	view.setup(w, m, 0, Vector2(720.0, 1612.0))
+	view.sync_from_world(w, 0, 0)
+	await process_frame
+	var nodes_a := _count_nodes(view)
+	var mats_a: Array = []
+	_collect_view_materials(view, mats_a)
+	var props_a := view.ecosystem.prop_count
+	view.rebuild()
+	await process_frame
+	view.rebuild()
+	await process_frame
+	var nodes_b := _count_nodes(view)
+	var mats_b: Array = []
+	_collect_view_materials(view, mats_b)
+	var props_b := view.ecosystem.prop_count
+	_check(nodes_b == nodes_a, "rebuild does not grow node count (%d -> %d)" % [nodes_a, nodes_b])
+	_check(mats_b.size() == mats_a.size(), "rebuild does not grow distinct materials (%d -> %d)" % [mats_a.size(), mats_b.size()])
+	_check(props_b == props_a, "ecosystem prop count stable across rebuilds (%d -> %d)" % [props_a, props_b])
+	# Bounded-count budget (worst case, every site populated): WorldView3D
+	# 9 (floor/prop/AO/3 doors/shadow/2 rings) + ecosystem 5 + drones 2 +
+	# vehicles 2 + route 10 (line/5 nodes/4 beacons) + VFX 5 + decals 1
+	# = 34. 40 leaves headroom; unbounded pre-fix growth was ~400+.
+	_check(mats_b.size() <= 40, "3D-view StandardMaterial3D count bounded (got %d)" % mats_b.size())
+	# PF-D acceptance, read straight from the source: the VFX pools went
+	# from 40 per-node materials (8 tracer + 4 ring + 24 rubble + 4 glow)
+	# to 5 shared ones.
+	var vfx_src := FileAccess.get_file_as_string("res://scripts/view3d/vfx_3d.gd")
+	var vfx_news := vfx_src.count("StandardMaterial3D.new()")
+	_check(vfx_news <= 5, "vfx_3d.gd shares pool materials (StandardMaterial3D.new() x%d, was 40)" % vfx_news)
+	root.remove_child(view)
+	view.queue_free()
+	await process_frame

@@ -18,8 +18,23 @@ config/quit_on_go_back=false
 [autoload]
 
 EventBus="*res://scripts/autoload/event_bus.gd"
+ThermalSource="*res://scripts/autoload/thermal_source.gd"
 SimClock="*res://scripts/autoload/sim_clock.gd"
 TacticalAudio="*res://scripts/audio/tactical_audio.gd"
+
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
+; PF-K (P-m13): enforce typed declarations in hot scripts. Verified at
+; enablement: zero untyped `var x =` declarations repo-wide in scripts/
+; and tests/, and zero untyped parameters / missing return types in the hot
+; files (ai_coordinator, combat_system, sim_world, influence_map,
+; grid_pathfinder, squad_tactics, planning_root, map_renderer, vfx_3d) —
+; so the warning flags nothing today; it exists to keep it that way.
+[debug]
+
+debug/gdscript/warnings/untyped_declaration=1
 
 [display]
 

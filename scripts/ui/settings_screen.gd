@@ -6,8 +6,8 @@ class_name SettingsScreen
 extends Control
 
 
-const VOLUME_KEYS: Array[String] = ["master", "bgm", "sfx", "radio"]
-const VOLUME_LABELS: Array[String] = ["MASTER", "MUSIC", "EFFECTS", "RADIO"]
+const VOLUME_KEYS: Array[String] = ["master", "bgm", "sfx", "ui", "radio"]
+const VOLUME_LABELS: Array[String] = ["MASTER", "MUSIC", "EFFECTS", "UI", "RADIO"]
 
 
 var theme_manager: ThemeManager = null

@@ -119,7 +119,10 @@ static func validate(m: GreyboxMap, require_insertion: bool = false) -> Array:
 	for t in targets:
 		if t == start or not m.in_bounds(t) or blocked(m, t):
 			continue
-		if GridPathfinder.find_path(m, start, t).is_empty():
+		# M18: map connectivity is a planning question — a closed door is a
+		# breachable connection, not a missing one — so the check runs
+		# door-permissive (through_doors=true).
+		if GridPathfinder.find_path(m, start, t, true).is_empty():
 			out.append({"cell": [t.x, t.y], "reason": &"unreachable from insertion"})
 	var poly := Visibility.compute_polygon(Vector2(start) + Vector2(0.5, 0.5), m.get_wall_segments(), SimConstants.LOS_VERTEX_EPSILON_RAD)
 	if poly.size() < 3:
