@@ -27,6 +27,14 @@ static func map_button(button_index: int) -> StringName:
 			return &"execute_plan"
 		JOY_BUTTON_BACK:
 			return &"cycle_floor"
+		JOY_BUTTON_DPAD_UP:
+			return &"cycle_landmark_next"
+		JOY_BUTTON_DPAD_DOWN:
+			return &"cycle_landmark_prev"
+		JOY_BUTTON_DPAD_LEFT:
+			return &"cycle_stance"
+		JOY_BUTTON_DPAD_RIGHT:
+			return &"cycle_mode"
 		_:
 			return &""
 
@@ -59,6 +67,10 @@ static func glyph_for_action(action: StringName, joy_name: String) -> String:
 			&"cycle_unit_prev": return "L1"
 			&"cycle_unit_next": return "R1"
 			&"execute_plan": return "OPTIONS"
+			&"cycle_landmark_next": return "DPAD UP"
+			&"cycle_landmark_prev": return "DPAD DOWN"
+			&"cycle_stance": return "DPAD LEFT"
+			&"cycle_mode": return "DPAD RIGHT"
 			_: return ""
 	match action:
 		&"confirm_node": return "A"
@@ -68,4 +80,8 @@ static func glyph_for_action(action: StringName, joy_name: String) -> String:
 		&"cycle_unit_prev": return "LB"
 		&"cycle_unit_next": return "RB"
 		&"execute_plan": return "START"
+		&"cycle_landmark_next": return "DPAD UP"
+		&"cycle_landmark_prev": return "DPAD DOWN"
+		&"cycle_stance": return "DPAD LEFT"
+		&"cycle_mode": return "DPAD RIGHT"
 		_: return ""

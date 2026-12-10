@@ -19,13 +19,16 @@ const ARMOR_OPTIONS: Array[Dictionary] = [
 	{"id": "armor_shield", "label": "SHIELD", "armor_class": "shield"},
 ]
 const TOOL_OPTIONS: Array[Dictionary] = [
-	{"id": "tool_demolitions", "label": "DEMOLITIONS", "heartbeat_radius": 0},
-	{"id": "tool_underdoor_cam", "label": "UNDERDOOR CAM", "heartbeat_radius": 2},
-	{"id": "tool_heartbeat_sensor", "label": "HEARTBEAT SENSOR", "heartbeat_radius": 4},
+	{"id": "tool_demolitions", "label": "DEMOLITIONS", "heartbeat_radius": 0, "electronics_bonus": 0},
+	{"id": "tool_underdoor_cam", "label": "UNDERDOOR CAM", "heartbeat_radius": 2, "electronics_bonus": 0},
+	{"id": "tool_heartbeat_sensor", "label": "HEARTBEAT SENSOR", "heartbeat_radius": 4, "electronics_bonus": 0},
+	{"id": "tool_electronics", "label": "ELECTRONICS KIT", "heartbeat_radius": 0, "electronics_bonus": 20},
 ]
+const DIFFICULTY_LABELS: Array[String] = ["RECRUIT (0.85X RP)", "VETERAN (1.0X RP)", "TIER ONE (1.35X RP)"]
 
 
 var settings: Dictionary = {}
+var difficulty: int = int(SimConstants.Difficulty.VETERAN)
 var map_path: String = ScreenRouter.DEFAULT_MAP_PATH
 var map: GreyboxMap = null
 var info: Dictionary = {}
@@ -177,7 +180,17 @@ func _populate_brief() -> void:
 	if fls > 1:
 		txt += "\nUse cyan stairwell tiles to transition between F1 and upper floors during planning."
 	body_box.add_child(UiKit.caption(txt, _pal, false))
+	var diff_btn := UiKit.button("DIFFICULTY: " + DIFFICULTY_LABELS[clampi(difficulty, 0, 2)], cycle_difficulty, settings)
+	diff_btn.name = "DifficultyButton"
+	diff_btn.custom_minimum_size = Vector2(0, 56)
+	diff_btn.add_theme_font_size_override("font_size", 20)
+	body_box.add_child(diff_btn)
 	body_box.add_child(UiKit.caption("ROE: Plan synchronized GO-Codes (Alpha-Delta) and node stances/actions before EXECUTE.", _pal))
+
+
+func cycle_difficulty() -> void:
+	difficulty = (difficulty + 1) % DIFFICULTY_LABELS.size()
+	_refresh_tab.call_deferred()
 
 
 func _populate_intel() -> void:
@@ -526,6 +539,7 @@ func build_loadout() -> Array[Dictionary]:
 			"skills": {
 				"firearms": clampi(prof.effective_stat(&"firearms", 50) + aim_extra, 0, 100),
 				"demolitions": prof.effective_stat(&"demolitions", 50),
+				"electronics": clampi(prof.effective_stat(&"electronics", 50) + int(t_opt.get("electronics_bonus", 0)), 0, 100),
 				"stealth": prof.effective_stat(&"stealth", 50),
 				"leadership": prof.effective_stat(&"leadership", 50),
 			},
@@ -539,6 +553,7 @@ func deploy_to_planning() -> void:
 	ScreenRouter.clear_param("two_player_config")
 	ScreenRouter.set_param("map_path", map_path)
 	ScreenRouter.set_param("mission_loadout", build_loadout())
+	ScreenRouter.set_param("mission_difficulty", difficulty)
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.CAMPAIGN))
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 
@@ -547,6 +562,7 @@ func quick_deploy() -> void:
 	ScreenRouter.clear_param("mission_loadout")
 	ScreenRouter.clear_param("two_player_config")
 	ScreenRouter.set_param("map_path", map_path)
+	ScreenRouter.set_param("mission_difficulty", difficulty)
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.CAMPAIGN))
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 

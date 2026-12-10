@@ -57,6 +57,8 @@ var _recorded_max_tick: int = 0
 var _last_manifest: ReplayManifest = null
 var _active_replay_manifest: ReplayManifest = null
 var _replay_events: Array[Dictionary] = []
+var mission_difficulty: int = int(SimConstants.Difficulty.VETERAN)
+var _landmark_idx: int = -1
 
 const OPERATIVE_COUNT := 2
 const NODE_BUTTON_PX := 56
@@ -91,6 +93,7 @@ var _mode_button: Button = null
 var _floor_button: Button = null
 var _auto_button: Button = null
 var _ghost_button: Button = null
+var _landmark_button: Button = null
 var _execute_button: Button = null
 var _alpha_button: Button = null
 var _bravo_button: Button = null
@@ -547,6 +550,11 @@ func _setup_hud() -> void:
 	_ghost_button.size_flags_horizontal = Control.SIZE_FILL
 	_ghost_button.add_theme_font_size_override("font_size", 24)
 	_hud_canvas.add_child(_ghost_button)
+	_landmark_button = UiKit.button("LM", _on_landmark_pressed, settings)
+	_landmark_button.name = "LandmarkButton"
+	_landmark_button.size_flags_horizontal = Control.SIZE_FILL
+	_landmark_button.add_theme_font_size_override("font_size", 24)
+	_hud_canvas.add_child(_landmark_button)
 	_view_bar = null
 	_hud = HBoxContainer.new()
 	_hud.name = "ActionBar"
@@ -601,7 +609,7 @@ func _setup_hud() -> void:
 	squad_hud.refresh(world)
 	if squad_hud._cp_label != null:
 		squad_hud._cp_label.visible = false
-	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _hud, squad_hud, _status_label, _seed_label, _node_menu]:
+	for c in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button, _landmark_button, _hud, squad_hud, _status_label, _seed_label, _node_menu]:
 		if c != null:
 			(c as Control).theme = _tm.applied_theme
 	_configure_tokens(_tm.palette())
@@ -630,22 +638,27 @@ func _place_hud() -> void:
 	var has_floor := _floor_button != null and _floor_button.visible
 	if _menu_button != null:
 		_menu_button.position = Vector2(margin, top_y)
-		_menu_button.size = Vector2(114.0, top_h)
+		_menu_button.size = Vector2(108.0, top_h)
 	if _mode_button != null:
-		_mode_button.position = Vector2(margin + 120.0, top_y)
-		_mode_button.size = Vector2(108.0, top_h)
+		_mode_button.position = Vector2(margin + 114.0, top_y)
+		_mode_button.size = Vector2(100.0, top_h)
 	if _floor_button != null and has_floor:
-		_floor_button.position = Vector2(margin + 234.0, top_y)
-		_floor_button.size = Vector2(88.0, top_h)
+		_floor_button.position = Vector2(margin + 220.0, top_y)
+		_floor_button.size = Vector2(82.0, top_h)
 	if _auto_button != null:
-		var auto_x := margin + 328.0 if has_floor else margin + 234.0
+		var auto_x := margin + 308.0 if has_floor else margin + 220.0
 		_auto_button.position = Vector2(auto_x, top_y)
-		_auto_button.size = Vector2(104.0, top_h)
+		_auto_button.size = Vector2(96.0, top_h)
 	if _ghost_button != null:
-		var ghost_x := margin + 438.0 if has_floor else margin + 344.0
+		var ghost_x := margin + 410.0 if has_floor else margin + 322.0
 		_ghost_button.position = Vector2(ghost_x, top_y)
-		_ghost_button.size = Vector2(114.0, top_h)
-	for b in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button]:
+		_ghost_button.size = Vector2(104.0, top_h)
+	if _landmark_button != null:
+		var lm_x := margin + 520.0 if has_floor else margin + 432.0
+		var lm_w := minf(102.0, maxf(68.0, vp.x - 122.0 - lm_x))
+		_landmark_button.position = Vector2(lm_x, top_y)
+		_landmark_button.size = Vector2(lm_w, top_h)
+	for b in [_menu_button, _mode_button, _floor_button, _auto_button, _ghost_button, _landmark_button]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 15)
 	if _cpu_label == null:
@@ -704,7 +717,31 @@ func _on_pitch_cycle() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if view3d == null or not view3d.is_active() or _result_view != null:
+	if _result_view != null:
+		return
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed:
+			var act := GamepadMapper.map_button(jb.button_index)
+			if act == &"cycle_landmark_next":
+				cycle_landmark(1)
+				return
+			elif act == &"cycle_landmark_prev":
+				cycle_landmark(-1)
+				return
+			elif act == &"cycle_floor":
+				_cycle_floor()
+				return
+			elif act == &"toggle_view3d":
+				_toggle_view3d()
+				return
+			elif act == &"execute_plan":
+				_on_execute_pressed()
+				return
+			elif act == &"issue_alpha":
+				_on_alpha_pressed()
+				return
+	if view3d == null or not view3d.is_active():
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -755,6 +792,33 @@ func _cycle_floor() -> void:
 	if map == null or map.floor_count <= 1:
 		return
 	_set_active_floor((_active_floor + 1) % map.floor_count)
+
+
+func _on_landmark_pressed() -> void:
+	cycle_landmark(1)
+
+
+func cycle_landmark(step: int = 1) -> Dictionary:
+	if map == null:
+		return {}
+	var lms := LandmarkCycler.collect_landmarks(map, mission_difficulty)
+	if lms.is_empty():
+		return {}
+	_landmark_idx = posmod(_landmark_idx + step, lms.size())
+	var lm: Dictionary = lms[_landmark_idx]
+	var target_floor := int(lm.get("floor", 0))
+	if target_floor != _active_floor:
+		_set_active_floor(target_floor)
+	var cell: Vector2i = lm["cell"] as Vector2i
+	if camera != null:
+		camera.position = GridUtil.cell_center_px(cell)
+		camera.clamp_to_limits()
+	if view3d != null and view3d.camera != null:
+		view3d.camera.focus(WorldView3D.cell_to_world(cell, _active_floor))
+	if _landmark_button != null:
+		_landmark_button.text = "LM %d/%d" % [_landmark_idx + 1, lms.size()]
+	_set_status("LM %d/%d · %s (%s)" % [_landmark_idx + 1, lms.size(), String(lm.get("label", "LANDMARK")), _cell_name(cell)])
+	return lm
 
 
 func _set_active_floor(fl: int) -> void:
@@ -1545,7 +1609,7 @@ func _refresh_seed_label() -> void:
 
 func _rebuild_world() -> void:
 	var seed_val := _resolve_mission_seed()
-	world.setup(map, seed_val)
+	world.setup(map, seed_val, mission_difficulty)
 	if tap_in != null:
 		tap_in.world = world
 	_reached_checkpoints.clear()
@@ -1595,6 +1659,8 @@ func _set_phase_controls(executing: bool) -> void:
 		_auto_button.visible = not executing and not result_visible
 	if _ghost_button != null:
 		_ghost_button.visible = not executing and not result_visible
+	if _landmark_button != null:
+		_landmark_button.visible = not result_visible
 	if _view_bar != null:
 		_view_bar.visible = not result_visible
 	if _view_button != null:
@@ -1695,13 +1761,19 @@ func _maybe_aar() -> void:
 	if bool(rules.get("failed", false)):
 		_show_result(false, String(rules.get("reason", "ROE violation.")), alive, true)
 		return
+	if world.special_objects != null and world.special_objects.any_detonated():
+		_show_result(false, "Explosive device detonated before defusal.", alive, halted)
+		return
 	if alive == 0:
 		_show_result(false, "No operatives remaining.", alive, halted)
 	elif bool(mission.get("complete", false)) and all_finished and world.pending.is_empty() and world.entities.is_empty():
-		var complete := not halted and _reached_checkpoints.size() == _checkpoints.size() and (_exits.is_empty() or at_exit)
+		var special_done := world.special_objects == null or world.special_objects.incomplete_count() == 0
+		var complete := not halted and special_done and _reached_checkpoints.size() == _checkpoints.size() and (_exits.is_empty() or at_exit)
 		var reason := "All routes completed."
 		if halted:
 			reason = "An operative halted before completing the plan."
+		elif not special_done:
+			reason = "One or more special objectives were not completed."
 		elif _reached_checkpoints.size() != _checkpoints.size():
 			reason = "One or more checkpoints were missed."
 		elif not _exits.is_empty() and not at_exit:
@@ -1983,6 +2055,7 @@ func _populate_world() -> void:
 					skipped += 1
 					continue
 				world.add_enemy(eid, cell, StringName(String(entry.get("archetype", ""))), float(entry.get("facing_deg", 0.0)), fl)
+				world.configure_enemy_patrol(eid, entry.get("patrol", []), bool(entry.get("rand_patrol", false)))
 				eid += 1
 	var hid := 0
 	for fl in range(world.floor_maps.size()):
@@ -1995,6 +2068,8 @@ func _populate_world() -> void:
 
 
 func _load_session_configs() -> void:
+	mission_difficulty = clampi(int(ScreenRouter.get_param("mission_difficulty", int(SimConstants.Difficulty.VETERAN))), 0, 2)
+	ScreenRouter.clear_param("mission_difficulty")
 	var raw_loadout: Variant = ScreenRouter.get_param("mission_loadout", [])
 	ScreenRouter.clear_param("mission_loadout")
 	if typeof(raw_loadout) == TYPE_ARRAY:

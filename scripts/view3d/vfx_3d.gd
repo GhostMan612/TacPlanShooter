@@ -134,6 +134,7 @@ func _ready() -> void:
 		_callout_life.append(0.0)
 
 
+
 # PF-F: one pooled instance of each VFX mesh/material for the PSO warmup.
 # The warmup shows these for 2 frames and restores them; the pools own
 # the nodes, nothing is duplicated. Two rubble instances cover both

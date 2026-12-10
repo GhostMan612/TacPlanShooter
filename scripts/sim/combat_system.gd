@@ -124,7 +124,9 @@ func reaction_for_world(world: SimWorld, id: int) -> int:
 	var base: int = reaction_of(id)
 	if world != null and world.ai.enemies.has(id):
 		var brain: EnemyAi = world.ai.enemies[id]
-		return SquadTactics.scaled_reaction_ticks(base, brain.doctrine)
+		var doc_scaled: int = SquadTactics.scaled_reaction_ticks(base, brain.doctrine)
+		var diff_mult: float = SimConstants.REACTION_MULTIPLIERS[clampi(world.difficulty, 0, 2)]
+		return maxi(2, int(roundf(float(doc_scaled) * diff_mult)))
 	return base
 
 

@@ -176,6 +176,8 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 			base_range = 8.0
 		if base_range <= 0.0:
 			continue
+		if world.special_objects != null and world.special_objects.security_disabled and kind != &"gunshot_unsuppressed":
+			base_range *= 0.65
 		var listeners: Array = []
 		for id in ids:
 			var actor: SimOperative = world.enemy_actors.get(id)
@@ -313,7 +315,8 @@ func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any
 		and brain.spotted_by_drone_id < 0
 		and brain.ammo > EnemyAi.LOW_AMMO_THRESHOLD
 	)
-	if not lock_flush_advance and (urgent or GoapPlanner.should_replan(world.tick, actor.id)):
+	var cadence: int = AiArchetypes.goap_cadence(world.difficulty)
+	if not lock_flush_advance and (urgent or GoapPlanner.should_replan(world.tick, actor.id, cadence)):
 		var res: Dictionary = GoapPlanner.plan_for_unit(mask, role, max_depth, allow_grenades, allow_smoke)
 		var new_goal: StringName = res["goal"]
 		var new_plan: Array[StringName] = res["actions"]
@@ -325,6 +328,8 @@ func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any
 			actor.active_path = PackedVector2Array()
 			actor.path_index = 0
 			if not new_plan.is_empty():
+				if brain.state == int(EnemyAi.State.PATROL):
+					brain.state = int(EnemyAi.State.INVESTIGATE_LKP)
 				world.journal.append({"t": world.tick, "ev": &"goap_plan", "op": actor.id, "goal": String(new_goal), "steps": new_plan.size()})
 	if brain.goap_index < brain.goap_plan.size():
 		var prev_idx: int = brain.goap_index
@@ -334,6 +339,30 @@ func _step_enemy_brain(world: SimWorld, actor: SimOperative, brain: EnemyAi, any
 			actor.path_index = 0
 	elif actor.queue != null and not actor.queue.is_complete():
 		_step_enemy_queue(world, actor)
+	elif _can_patrol(brain, facts):
+		_step_enemy_patrol(world, actor, brain)
+
+
+func _can_patrol(brain: EnemyAi, facts: Dictionary) -> bool:
+	if brain.patrol_points.is_empty():
+		return false
+	if bool(facts["target_visible"]) or bool(facts["lkp_known"]) or bool(facts["under_suppression"]):
+		return false
+	if brain.heard_breach_cell != Vector2i(-1, -1) or brain.spotted_by_drone_id >= 0:
+		return false
+	return true
+
+
+func _step_enemy_patrol(world: SimWorld, actor: SimOperative, brain: EnemyAi) -> void:
+	brain.state = int(EnemyAi.State.PATROL)
+	if brain.patrol_dwell_ticks > 0:
+		brain.patrol_dwell_ticks -= 1
+		return
+	var idx := posmod(brain.patrol_index, brain.patrol_points.size())
+	var goal: Vector2i = brain.patrol_points[idx]
+	if _follow_grid_path(world, actor, goal):
+		brain.patrol_dwell_ticks = EnemyAi.PATROL_DWELL_TICKS
+		brain.patrol_index = (idx + 1) % brain.patrol_points.size()
 
 
 func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_suppressing: bool, segs: Array) -> Dictionary:

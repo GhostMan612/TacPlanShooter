@@ -56,6 +56,8 @@ func step(world: SimWorld) -> Dictionary:
 func evaluate(world: SimWorld) -> Dictionary:
 	if world == null or world.map == null:
 		return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
+	if world.special_objects != null and world.special_objects.any_detonated():
+		return {"status": &"defeat", "reason": &"bomb_detonated", "hold_ticks": 0, "grace_ticks": 0}
 	var ops_alive := 0
 	var ops_kia := 0
 	var all_finished := not world.operatives.is_empty()
@@ -101,9 +103,10 @@ func evaluate(world: SimWorld) -> Dictionary:
 			elif kind == "tick_limit" and world.tick > int(r.get("max_ticks", 7200)):
 				return {"status": &"defeat", "reason": &"tick_limit", "hold_ticks": 0, "grace_ticks": grace}
 	var victory_rules: Array = world.map.victory_rules
+	var special_left := world.special_objects.incomplete_count() if world.special_objects != null else 0
 	if victory_rules.is_empty():
 		var objectives_left := _count_unreached_objectives(world)
-		if all_finished and world.pending.is_empty() and world.entities.is_empty() and objectives_left == 0:
+		if all_finished and world.pending.is_empty() and world.entities.is_empty() and objectives_left == 0 and special_left == 0:
 			return {"status": &"victory", "reason": &"objectives_complete", "hold_ticks": 0, "grace_ticks": 0}
 		return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
 	var max_hold := 0
@@ -117,7 +120,10 @@ func evaluate(world: SimWorld) -> Dictionary:
 			hold = DEFAULT_WIN_HOLD_TICKS
 		max_hold = maxi(max_hold, hold)
 		if kind == "secure_objectives":
-			if _count_unreached_objectives(world) > 0:
+			if _count_unreached_objectives(world) > 0 or special_left > 0:
+				return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
+		elif kind == "complete_special_objects":
+			if special_left > 0:
 				return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
 		elif kind == "eliminate_threats":
 			if enemies_alive > 0:
@@ -125,6 +131,8 @@ func evaluate(world: SimWorld) -> Dictionary:
 		elif kind == "extract_hostages":
 			if hostages_total > 0 and hostages_extracted < hostages_total:
 				return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
+	if special_left > 0:
+		return {"status": &"ongoing", "reason": &"", "hold_ticks": 0, "grace_ticks": 0}
 	return {"status": &"victory", "reason": &"rules_satisfied", "hold_ticks": max_hold, "grace_ticks": 0}
 
 

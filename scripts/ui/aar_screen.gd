@@ -118,6 +118,10 @@ func _timeline_lines() -> Array[String]:
 			out.append("t=%.1fs · AI %s" % [t_sec, String(e.get("callout", ""))])
 		elif ev == "stairs_used":
 			out.append("t=%.1fs · STAIRS -> F%d (%d,%d)" % [t_sec, int(e.get("floor", 0)) + 1, int(e.get("cx", 0)), int(e.get("cy", 0))])
+		elif ev == "special_object_complete":
+			out.append("t=%.1fs · %s COMPLETE (%d,%d)" % [t_sec, String(e.get("kind", "OBJECT")).to_upper(), int(e.get("cx", 0)), int(e.get("cy", 0))])
+		elif ev == "bomb_detonated":
+			out.append("t=%.1fs · BOMB DETONATED (%d,%d)" % [t_sec, int(e.get("cx", 0)), int(e.get("cy", 0))])
 		if out.size() >= 10:
 			break
 	var ops := int(result["operatives"])

@@ -10,7 +10,9 @@ const RP_OBJECTIVE := 50
 const RP_ZERO_CASUALTIES := 25
 const RP_HOSTAGE_EXTRACTED := 20
 const RP_ENEMY_SECURED := 15
+const RP_SPECIAL_OBJECT := 20
 const RP_HOSTAGE_KIA_PENALTY := 50
+const DIFFICULTY_RP_MULTIPLIERS: Array[float] = [0.85, 1.0, 1.35]
 
 
 static func letter_for(completed: bool, zero_casualties: bool, halted: bool) -> String:
@@ -36,14 +38,19 @@ func grade(world: SimWorld, completed: bool) -> Dictionary:
 	var rp_zero_casualties := RP_ZERO_CASUALTIES if zero_casualties else 0
 	var rp_hostage := int(rules.get("hostages_extracted", 0)) * RP_HOSTAGE_EXTRACTED
 	var rp_secured := int(rules.get("enemies_secured", 0)) * RP_ENEMY_SECURED
+	var rp_special := 0
+	if world.special_objects != null:
+		rp_special = world.special_objects.completed_count() * RP_SPECIAL_OBJECT
 	# Signed contribution (<= 0): the hostage-KIA penalty.
 	var rp_hostage_kia_penalty := -int(rules.get("hostages_kia", 0)) * RP_HOSTAGE_KIA_PENALTY
-	var rp := maxi(rp_objective + rp_zero_casualties + speed_bonus + rp_hostage + rp_secured + rp_hostage_kia_penalty, 0)
+	var diff_mult: float = DIFFICULTY_RP_MULTIPLIERS[clampi(world.difficulty, 0, 2)]
+	var rp_raw := maxi(rp_objective + rp_zero_casualties + speed_bonus + rp_hostage + rp_secured + rp_special + rp_hostage_kia_penalty, 0)
+	var rp := int(roundf(float(rp_raw) * diff_mult))
 	# PR-G (M22) — save policy. rp_banked is what actually persists: the
 	# full computed RP on a completed mission, but on a failed mission
 	# only the independently-computed achievement credit — hostages
-	# extracted + enemies secured, less the hostage-KIA penalty,
-	# clamped at 0. Objective, zero-casualty and speed bonuses are
+	# extracted + enemies secured + special objects, less the hostage-KIA
+	# penalty, clamped at 0. Objective, zero-casualty and speed bonuses are
 	# forfeited on failure: they reward a completed run, not work done
 	# on a failed one. rp_forfeited is the computed RP that is not
 	# banked (rp - rp_banked, always >= 0). "rp" / "xp" keep their old
@@ -52,7 +59,8 @@ func grade(world: SimWorld, completed: bool) -> Dictionary:
 	# (PlanningRoot._show_result), not here.
 	var rp_banked := rp
 	if not completed:
-		rp_banked = maxi(rp_hostage + rp_secured + rp_hostage_kia_penalty, 0)
+		var rp_achievement := maxi(rp_hostage + rp_secured + rp_special + rp_hostage_kia_penalty, 0)
+		rp_banked = mini(int(roundf(float(rp_achievement) * diff_mult)), rp)
 	var rp_forfeited := rp - rp_banked
 	return {
 		"rp": rp,
