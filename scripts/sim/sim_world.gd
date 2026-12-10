@@ -200,7 +200,9 @@ func configure_enemy_patrol(id: int, raw_patrol: Array, rand_patrol: bool = fals
 	if not raw_patrol.is_empty():
 		pts = PatrolRouteGenerator.normalize_waypoints(fmap, origin, raw_patrol)
 	elif rand_patrol:
-		pts = PatrolRouteGenerator.generate_seeded_loop(fmap, origin, int(rng.seed), id, actor.floor_idx, radius)
+		var rs: Dictionary = rng.to_state()
+		var patrol_seed := int(rs["x"]) ^ int(rs["y"]) ^ int(rs["z"]) ^ int(rs["w"])
+		pts = PatrolRouteGenerator.generate_seeded_loop(fmap, origin, patrol_seed, id, actor.floor_idx, radius)
 	if not pts.is_empty():
 		brain.patrol_points = pts
 		brain.patrol_index = 0
