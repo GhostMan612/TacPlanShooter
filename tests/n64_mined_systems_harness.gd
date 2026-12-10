@@ -124,9 +124,9 @@ func _test_patrol_routes_and_goap_interrupt() -> void:
 	w.setup(m, 555)
 	var start_cell := Vector2i(11, 3)
 	w.add_enemy(10, start_cell, &"patrol_sentry", 0.0, 0)
-	var rng_before := w.rng.state
+	var rng_before: int = w.rng.state
 	var pts := w.configure_enemy_patrol(10, [[11, 8], [13, 8]], false)
-	var rng_unchanged := w.rng.state == rng_before
+	var rng_unchanged: bool = w.rng.state == rng_before
 	for i in range(90):
 		w.step()
 	var actor: SimOperative = w.enemy_actors[10]
@@ -155,7 +155,7 @@ func _run_rand_patrol_hash(m: GreyboxMap, seed_val: int) -> Dictionary:
 	var w := SimWorld.new()
 	w.setup(m, seed_val)
 	var eid := 10
-	var rng_before := w.rng.state
+	var rng_before: int = w.rng.state
 	var first_id := -1
 	var first_start := Vector2i(-1, -1)
 	var first_pts := 0
@@ -169,7 +169,7 @@ func _run_rand_patrol_hash(m: GreyboxMap, seed_val: int) -> Dictionary:
 				first_start = cell
 				first_pts = pts.size()
 			eid += 1
-	var rng_ok := w.rng.state == rng_before
+	var rng_ok: bool = w.rng.state == rng_before
 	var moved := false
 	var end_cell := first_start
 	for i in range(120):

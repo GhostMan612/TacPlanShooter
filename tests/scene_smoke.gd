@@ -309,7 +309,12 @@ func _inspect(path: String, inst: Node) -> void:
 	elif inst is MissionPrepScreen:
 		var mp := inst as MissionPrepScreen
 		_check(mp.tab_buttons.size() == 5 and mp.build_loadout().size() == 2, "prep mounts 5 tabs and default 2-op loadout")
-		_check(mp.toggle_operative(2) and mp.build_loadout().size() == 3, "prep toggles up to 3 operatives cleanly")
+		var free_idx := -1
+		for i in range(mp.roster.size()):
+			if not mp.selected_ids.has(i) and String(mp.roster[i].status) != "kia":
+				free_idx = i
+				break
+		_check(free_idx >= 0 and mp.toggle_operative(free_idx) and mp.build_loadout().size() == 3, "prep toggles up to 3 operatives cleanly")
 	elif inst is TwoPlayerScreen:
 		var tp := inst as TwoPlayerScreen
 		_check(tp.host_ip_input != null and tp.mode_button != null and tp.session != null, "two-player lobby mounts Pass & Play and LAN session")
