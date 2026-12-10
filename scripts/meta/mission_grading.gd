@@ -10,7 +10,9 @@ const RP_OBJECTIVE := 50
 const RP_ZERO_CASUALTIES := 25
 const RP_HOSTAGE_EXTRACTED := 20
 const RP_ENEMY_SECURED := 15
+const RP_SPECIAL_OBJECT := 20
 const RP_HOSTAGE_KIA_PENALTY := 50
+const DIFFICULTY_RP_MULTIPLIERS: Array[float] = [0.85, 1.0, 1.35]
 
 
 static func letter_for(completed: bool, zero_casualties: bool, halted: bool) -> String:
@@ -40,8 +42,12 @@ func grade(world: SimWorld, completed: bool) -> Dictionary:
 	var rules := MissionRules.evaluate(world)
 	rp += int(rules.get("hostages_extracted", 0)) * RP_HOSTAGE_EXTRACTED
 	rp += int(rules.get("enemies_secured", 0)) * RP_ENEMY_SECURED
+	if world.special_objects != null:
+		rp += world.special_objects.completed_count() * RP_SPECIAL_OBJECT
 	rp -= int(rules.get("hostages_kia", 0)) * RP_HOSTAGE_KIA_PENALTY
 	rp = maxi(rp, 0)
+	var diff_mult: float = DIFFICULTY_RP_MULTIPLIERS[clampi(world.difficulty, 0, 2)]
+	rp = int(roundf(float(rp) * diff_mult))
 	return {"rp": rp, "xp": rp}
 
 

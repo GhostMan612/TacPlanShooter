@@ -30,6 +30,8 @@ var _wall_segments_dirty: bool = true
 var victory_rules := []
 var defeat_rules := []
 var switches := []
+var special_objects := []
+var lighting: StringName = &"DAY"
 
 
 static func build_default() -> GreyboxMap:
@@ -207,6 +209,8 @@ func to_slice_dict() -> Dictionary:
 		"victory_rules": victory_rules.duplicate(true),
 		"defeat_rules": defeat_rules.duplicate(true),
 		"switches": switches.duplicate(true),
+		"special_objects": special_objects.duplicate(true),
+		"lighting": String(lighting),
 	}
 
 
@@ -246,4 +250,6 @@ static func from_dict(d: Dictionary) -> GreyboxMap:
 	m.victory_rules = (d.get("victory_rules", []) as Array).duplicate(true)
 	m.defeat_rules = (d.get("defeat_rules", []) as Array).duplicate(true)
 	m.switches = (d.get("switches", []) as Array).duplicate(true)
+	m.special_objects = (d.get("special_objects", []) as Array).duplicate(true)
+	m.lighting = StringName(String(d.get("lighting", "DAY")))
 	return m

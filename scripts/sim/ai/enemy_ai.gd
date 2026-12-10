@@ -9,6 +9,7 @@ enum State { IDLE_GUARD, PATROL, INVESTIGATE_LKP, HOLD_AMBUSH, SUPPRESS_LKP, FLA
 
 const RELOAD_DURATION_TICKS := 36
 const LOW_AMMO_THRESHOLD := 3
+const PATROL_DWELL_TICKS := 24
 
 var state := int(State.IDLE_GUARD)
 var suppression := 0
@@ -37,6 +38,9 @@ var heard_breach_cell: Vector2i = Vector2i(-1, -1)
 var ally_suppressing: bool = false
 var bound_goal_cell: Vector2i = Vector2i(-1, -1)
 var last_callout_target: int = -1
+var patrol_points: Array[Vector2i] = []
+var patrol_index: int = 0
+var patrol_dwell_ticks: int = 0
 
 
 func configure(p_archetype: StringName, p_doctrine: int = 1) -> void:
@@ -97,7 +101,7 @@ func to_dict() -> Dictionary:
 	var plan_arr: Array = []
 	for step_name in goap_plan:
 		plan_arr.append(String(step_name))
-	return {
+	var out := {
 		"state": state,
 		"suppression": suppression,
 		"morale": morale,
@@ -131,6 +135,14 @@ func to_dict() -> Dictionary:
 		"bcy": bound_goal_cell.y,
 		"last_ct": last_callout_target,
 	}
+	if not patrol_points.is_empty():
+		var pts: Array = []
+		for p in patrol_points:
+			pts.append([p.x, p.y])
+		out["patrol_pts"] = pts
+		out["patrol_idx"] = patrol_index
+		out["patrol_dwell"] = patrol_dwell_ticks
+	return out
 
 
 static func from_dict(d: Dictionary) -> EnemyAi:
@@ -163,4 +175,9 @@ static func from_dict(d: Dictionary) -> EnemyAi:
 	e.ally_suppressing = bool(d.get("ally_sup", false))
 	e.bound_goal_cell = Vector2i(int(d.get("bcx", -1)), int(d.get("bcy", -1)))
 	e.last_callout_target = int(d.get("last_ct", -1))
+	for raw_pt in d.get("patrol_pts", []):
+		if typeof(raw_pt) == TYPE_ARRAY and (raw_pt as Array).size() >= 2:
+			e.patrol_points.append(Vector2i(int(raw_pt[0]), int(raw_pt[1])))
+	e.patrol_index = int(d.get("patrol_idx", 0))
+	e.patrol_dwell_ticks = int(d.get("patrol_dwell", 0))
 	return e

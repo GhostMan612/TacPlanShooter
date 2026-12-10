@@ -33,6 +33,11 @@ var _wall_material: ShaderMaterial = null
 var _actor_textures: Array[Texture2D] = []
 var _dir_textures: Dictionary = {}
 var _lamps: Array[OmniLight3D] = []
+var _sun: DirectionalLight3D = null
+var _world_env: WorldEnvironment = null
+var active_lighting: StringName = &"DAY"
+var _preset_lamp_energy: float = 0.0
+var _preset_lamp_color: Color = Color(1.0, 0.702, 0.278)
 
 
 func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
@@ -75,20 +80,20 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	camera = TacticalCamera3D.new()
 	camera.name = "TacticalCamera3D"
 	add_child(camera)
-	var sun := DirectionalLight3D.new()
-	sun.name = "TacticalSun"
-	sun.light_energy = 0.8
-	sun.rotation_degrees = Vector3(-52.0, 38.0, 0.0)
-	add_child(sun)
-	var env := WorldEnvironment.new()
+	_sun = DirectionalLight3D.new()
+	_sun.name = "TacticalSun"
+	_sun.light_energy = 0.8
+	_sun.rotation_degrees = Vector3(-52.0, 38.0, 0.0)
+	add_child(_sun)
+	_world_env = WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.05, 0.08, 0.12)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.30, 0.40, 0.54)
 	e.ambient_light_energy = 0.42
-	env.environment = e
-	add_child(env)
+	_world_env.environment = e
+	add_child(_world_env)
 	for i in range(4):
 		var lamp := OmniLight3D.new()
 		lamp.name = "AmbientLamp%d" % i
@@ -143,6 +148,7 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 			if tex != null:
 				_dir_textures[key] = tex
 	rebuild()
+	apply_lighting_preset(map.lighting if map != null else &"DAY")
 	camera.focus(cell_to_world(Vector2i(map.width_cells / 2, map.height_cells / 2), floor))
 	camera.on_resize(viewport)
 	_on_resize(viewport)
@@ -290,6 +296,87 @@ func rebuild() -> void:
 		_floor_meshes[f] = {"floor": plate, "walls": walls, "ao": ao}
 	_door_signature = _signature()
 	_apply_floor_visibility()
+	if map != null:
+		apply_lighting_preset(map.lighting)
+
+
+func apply_lighting_preset(preset: StringName) -> Dictionary:
+	var key := String(preset).strip_edges().to_upper()
+	var norm := &"DAY"
+	var sun_energy := 0.80
+	var sun_color := Color(1.0, 0.98, 0.94)
+	var ambient_color := Color(0.30, 0.40, 0.54)
+	var ambient_energy := 0.42
+	var bg := Color(0.05, 0.08, 0.12)
+	var lamp_energy := 0.0
+	var lamp_color := Color(1.0, 0.702, 0.278)
+	if key == "LOW_LIGHT" or key == "LOW LIGHT" or key == "DUSK":
+		norm = &"LOW_LIGHT"
+		sun_energy = 0.46
+		sun_color = Color(0.92, 0.78, 0.62)
+		ambient_color = Color(0.20, 0.24, 0.38)
+		ambient_energy = 0.30
+		bg = Color(0.03, 0.05, 0.09)
+		lamp_energy = 0.65
+		lamp_color = Color(1.0, 0.68, 0.28)
+	elif key == "NIGHT" or key == "DARK":
+		norm = &"NIGHT"
+		sun_energy = 0.22
+		sun_color = Color(0.55, 0.72, 0.95)
+		ambient_color = Color(0.10, 0.20, 0.32)
+		ambient_energy = 0.24
+		bg = Color(0.02, 0.03, 0.06)
+		lamp_energy = 0.90
+		lamp_color = Color(0.45, 0.88, 0.95)
+	elif key == "ALERT" or key == "EMERGENCY" or key == "EMERGENCY_RED":
+		norm = &"ALERT"
+		sun_energy = 0.30
+		sun_color = Color(1.0, 0.38, 0.32)
+		ambient_color = Color(0.34, 0.10, 0.12)
+		ambient_energy = 0.28
+		bg = Color(0.07, 0.02, 0.03)
+		lamp_energy = 1.15
+		lamp_color = Color(1.0, 0.22, 0.18)
+	active_lighting = norm
+	_preset_lamp_energy = lamp_energy
+	_preset_lamp_color = lamp_color
+	if _sun != null:
+		_sun.light_energy = sun_energy
+		_sun.light_color = sun_color
+	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.background_color = bg
+		_world_env.environment.ambient_light_color = ambient_color
+		_world_env.environment.ambient_light_energy = ambient_energy
+	if not _lamps.is_empty():
+		var spots: Array[Vector2i] = []
+		if map != null:
+			var fm: GreyboxMap = world.map_on_floor(active_floor) if world != null else map
+			if fm != null:
+				for so in fm.special_objects:
+					var sc := CpuCommander._cell_from_entry(so)
+					if fm.in_bounds(sc):
+						spots.append(sc)
+				for obj in fm.objectives:
+					var oc := CpuCommander._cell_from_entry(obj)
+					if fm.in_bounds(oc):
+						spots.append(oc)
+				if spots.is_empty():
+					spots.append(Vector2i(fm.width_cells / 4, fm.height_cells / 4))
+					spots.append(Vector2i(fm.width_cells * 3 / 4, fm.height_cells / 4))
+					spots.append(Vector2i(fm.width_cells / 4, fm.height_cells * 3 / 4))
+					spots.append(Vector2i(fm.width_cells * 3 / 4, fm.height_cells * 3 / 4))
+		for i in range(_lamps.size()):
+			var lamp := _lamps[i]
+			lamp.light_color = lamp_color
+			lamp.light_energy = lamp_energy if i < spots.size() else 0.0
+			if i < spots.size():
+				lamp.position = cell_to_world(spots[i], active_floor) + Vector3(0.0, 2.1, 0.0)
+	return {
+		"preset": active_lighting,
+		"sun_energy": sun_energy,
+		"ambient_energy": ambient_energy,
+		"lamp_energy": lamp_energy,
+	}
 
 
 func _build_floor(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
@@ -473,6 +560,9 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 			_sync_actor(enemy as SimOperative, seen, local_faction)
 	for h in w.hostages:
 		_sync_hostage(h, seen)
+	if w.special_objects != null and w.special_objects.any_detonated():
+		if active_lighting != &"ALERT":
+			apply_lighting_preset(&"ALERT")
 	_update_lamps(w)
 	for id in _actors.keys():
 		if not seen.has(id):
@@ -533,8 +623,13 @@ func _update_lamps(w: SimWorld) -> void:
 			continue
 		var entry: Dictionary = candidates[i]
 		lamp.global_position = (entry["pos"] as Vector3) + Vector3(0.0, 2.1, 0.0)
-		lamp.light_color = Color(1.0, 0.702, 0.278) if bool(entry["warm"]) else Color(0.176, 0.831, 0.745)
-		lamp.light_energy = 1.5 if i < 2 else 1.0
+		if active_lighting == &"ALERT" or active_lighting == &"NIGHT":
+			lamp.light_color = _preset_lamp_color
+			lamp.light_energy = _preset_lamp_energy
+		else:
+			var base_e := _preset_lamp_energy if _preset_lamp_energy > 0.0 else (1.5 if i < 2 else 1.0)
+			lamp.light_color = Color(1.0, 0.702, 0.278) if bool(entry["warm"]) else Color(0.176, 0.831, 0.745)
+			lamp.light_energy = base_e
 
 
 func _add_ground_decals(node: Node3D, friendly: bool) -> void:

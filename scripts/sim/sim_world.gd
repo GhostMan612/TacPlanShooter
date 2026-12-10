@@ -32,6 +32,8 @@ var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
 var switch_system := SwitchSystem.new()
+var special_objects := SpecialObjectSystem.new()
+var difficulty: int = int(SimConstants.Difficulty.VETERAN)
 var _switch_visited: Dictionary = {}
 var drones: Array[SimDrone] = []
 var vehicles: Array[SimVehicle] = []
@@ -97,8 +99,9 @@ func tick_overlays() -> void:
 			damage_map[i] = maxi(0, damage_map[i] - 8)
 
 
-func setup(p_map: GreyboxMap, seed_value: int) -> void:
+func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConstants.Difficulty.VETERAN)) -> void:
 	map = GreyboxMap.from_dict(p_map.to_dict())
+	difficulty = clampi(p_difficulty, 0, 2)
 	reset_overlays()
 	floor_maps.clear()
 	floor_maps.append(map)
@@ -135,9 +138,11 @@ func setup(p_map: GreyboxMap, seed_value: int) -> void:
 	ballistics = BallisticsSuppression.new()
 	victory = VictoryConditions.new()
 	switch_system = SwitchSystem.new()
+	special_objects = SpecialObjectSystem.new()
 	_switch_visited.clear()
 	for fl in range(floor_maps.size()):
 		switch_system.load_from_map(floor_maps[fl], fl)
+		special_objects.load_from_map(floor_maps[fl], fl, difficulty)
 
 
 func map_on_floor(f: int) -> GreyboxMap:
@@ -169,6 +174,26 @@ func add_enemy(id: int, spawn_cell: Vector2i, archetype: StringName, facing_deg:
 	ai.add_enemy(id, archetype)
 	combat.register_enemy(id, archetype)
 	return o
+
+
+func configure_enemy_patrol(id: int, raw_patrol: Array, rand_patrol: bool = false, radius: int = PatrolRouteGenerator.DEFAULT_RADIUS) -> Array[Vector2i]:
+	var actor: SimOperative = enemy_actors.get(id)
+	var brain: EnemyAi = ai.enemies.get(id)
+	if actor == null or brain == null:
+		return []
+	var fmap := map_on_floor(actor.floor_idx)
+	var origin := GridUtil.cell_of(actor.pos)
+	var pts: Array[Vector2i] = []
+	if not raw_patrol.is_empty():
+		pts = PatrolRouteGenerator.normalize_waypoints(fmap, origin, raw_patrol)
+	elif rand_patrol:
+		pts = PatrolRouteGenerator.generate_seeded_loop(fmap, origin, int(rng.seed), id, actor.floor_idx, radius)
+	if not pts.is_empty():
+		brain.patrol_points = pts
+		brain.patrol_index = 0
+		brain.patrol_dwell_ticks = 0
+		brain.state = int(EnemyAi.State.PATROL)
+	return pts
 
 
 func add_hostage(id: int, spawn_cell: Vector2i, p_floor: int = 0) -> SimHostage:
@@ -411,9 +436,11 @@ func check_mission() -> Dictionary:
 			var cell := CpuCommander._cell_from_entry(obj)
 			if fm.in_bounds(cell) and not _has_ops_at_floor(cell, fl):
 				objectives_left += 1
+	var special_left := special_objects.incomplete_count() if special_objects != null else 0
+	var detonated := special_objects.any_detonated() if special_objects != null else false
 	var all_dead := not operatives.is_empty() and dead == operatives.size()
-	var complete := all_dead or (all_finished and pending.is_empty() and entities.is_empty())
-	return {"complete": complete, "dead": dead, "alive": alive, "objectives_left": objectives_left}
+	var complete := all_dead or (not detonated and all_finished and pending.is_empty() and entities.is_empty() and special_left == 0)
+	return {"complete": complete, "dead": dead, "alive": alive, "objectives_left": objectives_left + special_left, "detonated": detonated}
 
 
 func _has_ops_at_floor(c: Vector2i, f: int) -> bool:
@@ -460,6 +487,7 @@ func step() -> void:
 	combat.resolve(self)
 	_step_hostages()
 	_step_custody()
+	special_objects.step(self)
 	victory.step(self)
 
 
@@ -584,6 +612,10 @@ func snapshot_data() -> Dictionary:
 		snap_out["hostages"] = h_arr
 	if not secured_enemies.is_empty():
 		snap_out["secured_enemies"] = _int_dict_pairs(secured_enemies)
+	if difficulty != int(SimConstants.Difficulty.VETERAN):
+		snap_out["difficulty"] = difficulty
+	if special_objects != null and not special_objects.is_empty_state():
+		snap_out["special_objects"] = special_objects.to_dict()
 	return snap_out
 
 
@@ -701,6 +733,8 @@ func restore_from_data(d: Dictionary) -> void:
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
 	victory = VictoryConditions.from_dict(d.get("victory", {}))
 	switch_system = SwitchSystem.from_array(d.get("switch_system", []))
+	difficulty = clampi(int(d.get("difficulty", int(SimConstants.Difficulty.VETERAN))), 0, 2)
+	special_objects = SpecialObjectSystem.from_dict(d.get("special_objects", {}))
 	_switch_visited.clear()
 	for sk in d.get("switch_visited", []):
 		_switch_visited[String(sk)] = true
