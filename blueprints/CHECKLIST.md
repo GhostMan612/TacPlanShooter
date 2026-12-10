@@ -26,7 +26,7 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ Second commit approval: M2 sim core + tests (e93e535)
 
 ## M3 — Planning phase v1: observation & routes (BP-03 + BP-05)
-- ✅ Observation camera rig: one-finger pan, two-finger pinch focal ortho zoom, clamped `position` (no dead zone, CP-032), viewport resize sync; plan-edit lock via modal state machine (logic complete — CP-030 verdict ⬜ USER)
+- ✅ Observation camera rig: one-finger pan, two-finger pinch focal ortho zoom, clamped `position` (no dead zone, CP-032), viewport resize sync; plan-edit lock via modal state machine (CP-030 PASSED 2026-11-24 on BLU B160V)
 - ✅ Operative selection via long-press (screen-space hit radius 72 px / zoom; camera finger-offset nudge deferred to M8 polish)
 - ✅ Route draw pipeline: decimation (tail preserved) → Catmull-Rom Curve2D Bezier → baked points → Line2D (G10) — CP-031 re-PASSED 2026-11-23 (`corner_dev=7.39`, `tail_kept=true`)
 - ✅ Planning board stores committed cell-waypoint routes per operative; persistent per-operative `Line2D`s
@@ -93,12 +93,12 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ `scripts/view3d/` HD-2D view reads live `SimWorld` state only: batched MultiMesh floors/walls, Sprite3D actors, wall cutaway, 88°/52°/20° pitch, 90° yaw snap, toggle with zero sim rewrite.
 - ✅ Headless evidence: `parse_all` 100/15, `scene_smoke`, `map_validation`, `tileset_theme`, determinism, AAA, meta, audio, fog gates green.
 
-## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104) — CODE SHIPPED, CP-104D USER QA OPEN
+## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104) — CP-104D PASSED 2026-11-30
 - ✅ `ReplayManifest` schema v1: tick-0 snapshot + tick-indexed go-code/override stream + `final_state_hash` + `journal_digest` + `integrity_hash` (`scripts/sim/replay_manifest.gd`) — CP-104A PASS.
 - ✅ `ReplayPlayer.replay_into` re-issues inputs at `tick - 1` via `schedule_go_code()` / `apply_override()`; harness proves direct stream injection diverges (CP-104B PASS). `PlanningRoot.scrub_replay_to_tick()` unification deferred to Phase 2.
-- ⬜ `ReplayStore` atomic save/load with `.bak`, size/event/tick caps and sanitized filenames (`scripts/meta/replay_store.gd`, CP-104A/C). Filename/tick/event caps live in `ReplayManifest` today.
-- ⬜ AAR `SAVE REPLAY` + `REPLAYS` screen with watch/import/copy/delete and verified-playback badge (CP-104D USER).
-- ✅ `tests/replay_manifest_harness.gd` added to Headless CI (27 → 28 steps, run `46172399208` success, replay step green); CP-104A/B/C green, CP-104D USER pending.
+- ✅ `ReplayStore` atomic save/load (tmp→rename) with `.bak` quarantine on corrupt load, size/event/tick caps and sanitized filenames (`scripts/meta/replay_store.gd`, CP-104A/C; CP-104D PASS). Filename/tick/event caps live in `ReplayManifest` today.
+- ✅ AAR `SAVE REPLAY` + `REPLAYS` screen with watch/import/copy/delete and verified-playback badge (CP-104D PASSED 2026-11-30).
+- ✅ `tests/replay_manifest_harness.gd` added to Headless CI (27 → 28 steps, run `46172399208` success, replay step green); CP-104A/B/C green, CP-104D PASSED 2026-11-30.
 
 ## M10 — Android release track (BP-10) — ACTIVE (Route A default)
 - ✅ Route A clean-checkout preset verified with Godot 4.0.4, ARM64 packaging, signature, and all ten source maps (CP-100).
@@ -115,6 +115,6 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ P3: `LOCKPICK` / `UNDERDOOR_CAM` / `SMOKE` + `GhostPreviewSim` collision preview (CP-112) — `[CQB_TOOLS] RESULT PASS failures=0` (Session 35).
 - ✅ P4: `SquadDoctrine` branch tree + loadout-to-sim skill/CP bridge + OP-02..OP-10 encounters (CP-113) — `[DOCTRINE] RESULT PASS failures=0` (Session 36).
 - ✅ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114) — `[VIEW3D_FOF] RESULT PASS failures=0` (Session 37).
-- ⬜ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — `AUDIT_ANDROID_SELF_TEST PASS` and 600-tick determinism PASS, but the 8000 µs local headless latency budget is not met; pending device/CI perf certification (Session 38).
-- ⬜ USER gate still open: CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025.
+- ✅ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — PASSED 2026-11-30 on Godot 4.7.2: `AUDIT_ANDROID_SELF_TEST PASS`, 600-tick determinism PASS, latency 2789 µs local / 367 µs CI <= 8000 µs budget.
+- ✅ CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025 (PASSED 2026-11-30; BLU B160V visual sign-off 2026-12-07).
 
