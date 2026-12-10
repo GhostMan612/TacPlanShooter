@@ -58,12 +58,6 @@ func _on_go_code_released(_code: StringName, _squads: Array, _message: String) -
 	_play_squelch(&"ui_squelch")
 
 
-func _on_go_code_released(_code: StringName, _squads: Array, _message: String) -> void:
-	_play_path("res://assets/audio/sfx_gocode_chime.wav", &"RadioComms")
-	_play_squelch(&"ui_squelch")
-	squelch_played.emit(&"go_code_released")
-
-
 func play_blip(sound_name: StringName = &"") -> void:
 	var key := String(sound_name)
 	if key == "" or not ResourceLoader.exists("res://assets/audio/" + key + ".wav"):

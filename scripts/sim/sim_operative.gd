@@ -69,25 +69,6 @@ func get_display_status() -> String:
 	return String(m).to_upper()
 
 
-func set_pending_go_code(code: StringName) -> void:
-	pending_go_code = code
-	wait_code = code
-
-
-func clear_pending_go_code() -> void:
-	pending_go_code = &""
-	wait_code = &""
-
-
-func get_display_status() -> String:
-	if not is_alive():
-		return "KIA"
-	if pending_go_code != &"":
-		return "WAIT " + String(pending_go_code).substr(0, 1).to_upper()
-	var m: StringName = mode_name if mode_name != &"" else &"engage"
-	return String(m).to_upper()
-
-
 func speed_cells_per_sec() -> float:
 	return SimConstants.BASE_SPEED_CELLS_PER_SEC * float(SimConstants.STANCE_SPEED_MULTIPLIERS.get(stance, 1.0))
 
