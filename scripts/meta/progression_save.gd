@@ -10,6 +10,15 @@ const VERSION: int = 1
 const SCHEMA_VERSION: int = 1
 const SAVE_PATH := "user://progression.json"
 const MAX_BACKUP_GENERATIONS: int = 3
+# Portable save transfer (REA wave 2, item 12 — Door Kickers 2 mobile
+# reference, IDEAS-ONLY). DK2 ships PC<->mobile save transfer; TacPlan's
+# answer is a versioned JSON envelope written to a device-agnostic
+# user:// path — no absolute device paths, no live services, no cloud
+# account. The envelope reuses the existing TPSAVE1 cloud format and adds
+# the strict checks import_cloud_envelope() does not do (schema version +
+# mission id); see export_portable_envelope() / import_portable_string().
+const PORTABLE_FORMAT := "TPSAVE1"
+const PORTABLE_EXPORT_PATH := "user://progression_export.json"
 const DEFAULT_UNLOCKS: Array[String] = [
 	"weapon_smg_standard",
 	"weapon_carbine_compact",
@@ -286,7 +295,7 @@ func export_cloud_envelope(device_tag: String = "local", updated_unix: int = 0) 
 	var ts := updated_unix if updated_unix > 0 else int(Time.get_unix_time_from_system())
 	var digest := payload_str.sha256_text()
 	var env := {
-		"format": "TPSAVE1",
+		"format": PORTABLE_FORMAT,
 		"schema_version": SCHEMA_VERSION,
 		"device": ReplayManifest.safe_id(device_tag),
 		"updated_unix": ts,
@@ -303,7 +312,7 @@ static func parse_cloud_envelope(raw: String) -> Dictionary:
 	if j.parse(raw) != OK or typeof(j.data) != TYPE_DICTIONARY:
 		return {}
 	var env: Dictionary = j.data
-	if String(env.get("format", "")) != "TPSAVE1":
+	if String(env.get("format", "")) != PORTABLE_FORMAT:
 		return {}
 	var payload_str := String(env.get("payload", ""))
 	if payload_str.is_empty() or payload_str.sha256_text() != String(env.get("digest", "")):
@@ -319,6 +328,83 @@ static func import_cloud_envelope(raw: String) -> ProgressionSave:
 	if not ps.load_json(String(env["payload"])):
 		return null
 	return ps
+
+
+func export_portable_envelope(device_tag: String = "local", mission_id: String = "", updated_unix: int = 0) -> String:
+	# Portable transfer envelope (REA wave 2, item 12). Same TPSAVE1
+	# shape as the cloud envelope, plus the mission id the save belongs
+	# to ("" when the caller does not track one — the mission check is
+	# then skipped on import, never faked). The digest covers the payload
+	# so a truncated or edited file is rejected, not half-loaded.
+	var payload_str := save_json()
+	var ts := updated_unix if updated_unix > 0 else int(Time.get_unix_time_from_system())
+	var digest := payload_str.sha256_text()
+	var env := {
+		"format": PORTABLE_FORMAT,
+		"schema_version": SCHEMA_VERSION,
+		"device": ReplayManifest.safe_id(device_tag),
+		"updated_unix": ts,
+		"digest": digest,
+		"mission_id": mission_id,
+		"payload": payload_str,
+	}
+	return JSON.stringify(env)
+
+
+func export_portable_to_file(path: String = PORTABLE_EXPORT_PATH, device_tag: String = "local", mission_id: String = "") -> bool:
+	# Writes the portable envelope to a device-agnostic user:// path
+	# with the same atomic temp+rename pattern as save_to_path, and the
+	# same load_failed guard: a save that came from a failed load is
+	# never exported over (its payload is unreadable by definition).
+	if load_failed:
+		printerr("ProgressionSave: refusing portable export: this save came from a failed load (%s)." % last_load_error)
+		return false
+	var tmp_path := path + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if f == null:
+		printerr("ProgressionSave: could not open temp portable export %s (error %d); nothing was written." % [tmp_path, FileAccess.get_open_error()])
+		return false
+	f.store_string(export_portable_envelope(device_tag, mission_id))
+	f.close()
+	if DirAccess.rename_absolute(tmp_path, path) != OK:
+		printerr("ProgressionSave: could not rename temp portable export %s over %s; the previous export is untouched." % [tmp_path, path])
+		return false
+	return true
+
+
+static func import_portable_string(raw: String, expected_mission_id: String = "") -> ProgressionSave:
+	# Strict portable import. Rejects: empty/unparseable input, wrong
+	# format, schema_version != SCHEMA_VERSION, digest mismatch, a
+	# payload that does not load, and — when both sides carry a mission
+	# id — a mission-id mismatch (a transfer from a different mission
+	# context is refused, never merged). Returns null on any failure;
+	# never touches the live save — the caller decides what to do with
+	# the returned object.
+	if raw.is_empty():
+		return null
+	var env := parse_cloud_envelope(raw)
+	if env.is_empty():
+		return null
+	if int(env.get("schema_version", 0)) != SCHEMA_VERSION:
+		return null
+	var file_mission := String(env.get("mission_id", ""))
+	if not file_mission.is_empty() and not expected_mission_id.is_empty() and file_mission != expected_mission_id:
+		return null
+	var ps := ProgressionSave.new()
+	if not ps.load_json(String(env["payload"])):
+		return null
+	return ps
+
+
+static func import_portable_from_file(path: String = PORTABLE_EXPORT_PATH, expected_mission_id: String = "") -> ProgressionSave:
+	if not FileAccess.file_exists(path):
+		return null
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return null
+	var raw := f.get_as_text()
+	f.close()
+	return import_portable_string(raw, expected_mission_id)
 
 
 static func resolve_cloud_conflict(local_raw: String, remote_raw: String) -> ProgressionSave:

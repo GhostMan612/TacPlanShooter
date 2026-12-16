@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_adaptive_bgm_cue_machine()
 	_test_r6_alert_sensory_and_daze()
 	_test_r6_acoustics_leadership_and_training()
+	_test_portable_save_transfer()
 	_test_r6_auto_planner()
 	_test_space_grunts_procedural_compound_and_decals()
 	_test_custom_map_share_codec_and_ui_helpers()
@@ -311,6 +312,43 @@ func _test_r6_acoustics_leadership_and_training() -> void:
 	var roundtrip := ProgressionSave.load_from_string(save.save_json())
 	var rt_ok := roundtrip != null and not roundtrip.profiles.is_empty() and (roundtrip.profiles[0] as UnitProfile).stat_tier(&"firearms") == 3
 	_check("r6_acoustics_leadership_and_training", acoustic_ok and default_lead and trained_lead and train_ok and rt_ok)
+
+
+func _test_portable_save_transfer() -> void:
+	# REA wave 2, item 12 (Door Kickers 2 mobile reference): a versioned
+	# portable save export/import — strict validation (format, schema
+	# version, digest, mission id), a device-agnostic user:// path, and
+	# an import that never touches the live save.
+	var save := ProgressionSave.new()
+	save.campaign_state["total_rp"] = 80
+	var p := UnitProfile.new()
+	p.operative_id = 3
+	p.codename = &"rearguard"
+	save.profiles.append(p)
+	var env_str := save.export_portable_envelope("test-device", "op01_glass_house", 1700000000)
+	var ok_env := env_str.find("TPSAVE1") >= 0 and env_str.find("op01_glass_house") >= 0
+	var back := ProgressionSave.import_portable_string(env_str, "op01_glass_house")
+	var rt_ok := back != null and int(back.campaign_state.get("total_rp", 0)) == 80 and not back.profiles.is_empty() and (back.profiles[0] as UnitProfile).codename == &"rearguard"
+	var back_nomission := ProgressionSave.import_portable_string(env_str)
+	var nomission_ok := back_nomission != null
+	var wrong_mission := ProgressionSave.import_portable_string(env_str, "op02")
+	var mission_ok := wrong_mission == null
+	var tampered := env_str.replace("rearguard", "tampered!")
+	var tamper_ok := ProgressionSave.import_portable_string(tampered) == null
+	var j := JSON.new()
+	j.parse(env_str)
+	var env_dict: Dictionary = j.data
+	env_dict["schema_version"] = 999
+	var wrong_schema := ProgressionSave.import_portable_string(JSON.stringify(env_dict))
+	var schema_ok := wrong_schema == null
+	var test_path := "user://portable_transfer_test.json"
+	var written := save.export_portable_to_file(test_path, "test-device", "op01_glass_house")
+	var from_file := ProgressionSave.import_portable_from_file(test_path, "op01_glass_house")
+	var file_ok := written and from_file != null and int(from_file.campaign_state.get("total_rp", 0)) == 80
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(test_path)
+	var missing_ok := ProgressionSave.import_portable_from_file("user://no_such_portable_export.json") == null
+	_check("portable_save_transfer", ok_env and rt_ok and nomission_ok and mission_ok and tamper_ok and schema_ok and file_ok and missing_ok, "rt=%s file=%s" % [str(rt_ok), str(file_ok)])
 
 
 func _test_r6_auto_planner() -> void:
