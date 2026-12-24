@@ -1,13 +1,13 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-12-24 (Phase GT-0 + GT-1 / CP-120 complete on local `feat/godot-48-turbo` — Godot `4.8-stable` baseline, 33/33 headless + 5/5 LAN + 5/5 Rust + 0x4000 APK audits PASS; push/PR & physical handset QA await Glenn)
+**Snapshot date:** 2026-12-24 (Phase GT-2 / CP-121 verified on `feat/gt2-planning-root-split` at commit gate; PR #94 & PR #95 green on GitHub Actions awaiting Glenn's merge word)
 
 ## Reconciliation status (2026-12-24)
-- All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF, 2789 µs p50 on 4.7.2), **CP-104D** (USER on-device replay save/import/watch/scrub), **CP-115–CP-119** (committed locally on `fix/patrol-replay-audio` @ `7aa5515`), and **CP-120** (Godot **4.8-stable** baseline, 33/33 headless + 5/5 LAN + 5/5 Rust `tacplan-sim` PASS, OP-09 p50 **2517 µs**, fresh `4.8-stable` arm64 APK `50,139,459` B `PT_LOAD = 0x4000` PASS). Engine baseline is Godot **4.8-stable** (`4.8.stable.official.6b1d9928d`, local binary + CI pin); Gold Master build is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`.
+- All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF on 4.7.2), **CP-104D** (USER on-device replay QA), **CP-115–CP-119** (PR #94 `7aa5515`, CI green), **CP-120** (PR #95 `1a45d2a`, Godot **4.8-stable** + Rust `tacplan-sim`, CI green, arm64 APK `PT_LOAD = 0x4000`), and **CP-121** (`GT-2` `PlanningRoot` split `2,744 -> 453` LOC + `PlanningContext` + 5 controllers, **34/34** headless + **5/5** LAN PASS, OP-09 p50 **1576 µs**). Engine baseline is Godot **4.8-stable** (`4.8.stable.official.6b1d9928d`, local binary + CI pin).
 - Session 42 (N64 R6 parity): `CLEAR` point mode, per-actor `pending_go_code` with 4-squad same-tick dispatcher + `go_code_released` journal/EventBus/audio/3D-callout path, and live `WAIT A` → mode `SquadHud` pills. Local 4.7.2 gates green (parity/determinism harnesses, parse-all, scene smoke, view3d combat, ui polish, release readiness, verify_assets); app version stays `"1.0.0"` per the release-readiness assertion. Device badge QA remains a USER gate.
 - Session 44 (CP-104D re-verification): full replay loop re-run on Moto G (`ZT4222BMWN`) with the parity build — OP-01 quick operation → AarScreen `SAVE REPLAY` (`op01_glass_house_t182_24d691`, on-screen `SAVED:` confirmation) → Replay Vault `WATCH` (hash-exact playback) → `ReplayScrubber` dragged 182→91→182 clean; `logcat -s godot:E AndroidRuntime:E` = 0. One defect found and fixed en route: `FogLayer.setup()` double-connected `RenderingServer.frame_post_draw` on replay watch (`godot:E`); `setup()` now guards with `is_connected`. BLU visual re-check pending a physical unlock (biometric prompt); its Session 41 USER confirmation stands.
-- All blueprints, plans, work orders and implementation blueprints are tracked in git; `main` tracks `origin/main` (`a0861d9`). `fix/patrol-replay-audio` (`CP-115..CP-119`) is committed locally at `7aa5515`, and `feat/godot-48-turbo` (`GT-1` / `CP-120`) is committed locally on top of it — awaiting Glenn's explicit word before `git push` / `gh pr create` / `git merge`.
+- All blueprints, plans, work orders and implementation blueprints are tracked in git; `main` tracks `origin/main` (`a0861d9`). PR #94 (`fix/patrol-replay-audio` @ `7aa5515`) and PR #95 (`feat/godot-48-turbo` @ `1a45d2a`) are open and CI-green against `main` awaiting Glenn's merge word. Phase `GT-2` (`CP-121`) is verified and staged on `feat/gt2-planning-root-split` awaiting Glenn's commit/push word.
 - 2026-12-23 fix branch: patrol RNG isolation, replay fidelity/scrubbing, LAN protocol v2 with acknowledged launch and terminal result agreement, floor-carrying Tap-In with resume repair, rules-revision-2 floor smoke/gas/sound/recon isolation, campaign profile continuity and defeat grading, plus planning-camera/touch fixes. Headless/localhost evidence is recorded under CP-115–CP-119 in `CHECKPOINTS.md`; Android touch/visual and two-device Wi-Fi checks are still USER gates.
-- Wiring audit: 169 scripts / 17 scenes parse clean (`parse_all`), strict asset scan passes with zero failures/warnings, and the pre-clean archive verifies (271 files; 43 working imports in place).
+- Wiring audit: 176 scripts / 17 scenes parse clean (`parse_all`), strict asset scan passes with zero failures/warnings, and `planning_root.gd` is decomposed into a 453 LOC orchestrator + `PlanningContext` + 5 zero-cycle controllers (`CP-121`).
 - Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
 
 ## Repo layout (`C:\TacPlan Shooter\`)
@@ -39,7 +39,9 @@
 │       ├── plan_board.gd             ← committed routes per operative
 │       ├── mission_camera.gd · map_renderer.gd · operative_token.gd
 │       ├── planning_controller.gd    ← gesture FSM: OBSERVATION↔ROUTING, per-op lines, focal pinch
-│       └── planning_root.gd          ← `PlanningRoot` scene assembly + boot print + resize hook
+│       ├── planning_context.gd · mission_bootstrapper.gd · route_authoring_controller.gd
+│       ├── planning_hud_presenter.gd · multiplayer_match_coordinator.gd · replay_playback_controller.gd
+│       └── planning_root.gd          ← `PlanningRoot` slim 453 LOC scene orchestrator + delegation facade (CP-121)
 ├── tests\
 │   ├── determinism_harness.gd        ← `-s` SceneTree harness: 14/14 PASS (CP-040 stances, CP-042 tactical actions, CP-043 FoF override added)
 │   └── simclock_probe.tscn/.gd       ← CP-020 cap-flip evidence

@@ -3,6 +3,18 @@ Newest first. One entry per work session.
 
 ---
 
+## 2026-12-24 — Phase GT-2 (CP-121): PlanningRoot 5-controller decomposition (2,744 -> 453 LOC) & PR #94/#95 CI green
+- **PRs Opened (No Merge):** Pushed `fix/patrol-replay-audio` (`7aa5515`) → PR #94 and `feat/godot-48-turbo` (`1a45d2a`) → PR #95 against `main`. Both `Headless CI` (Godot `4.8-stable` Linux + Rust `cargo test --release`) and `MP Lobby CI` passed 100% green on GitHub Actions.
+- **GT-2 (`CP-121`) `PlanningRoot` Decomposition on `feat/gt2-planning-root-split`:**
+  - Reduced `scripts/planning/planning_root.gd` from `2,744` LOC to **`453` LOC** (-83.5%, well under the `<= 550` LOC gate) while preserving 100% typed property/method compatibility via `PlanningContext`-backed inline `get:`/`set:` aliases and 1-line delegation methods.
+  - Extracted zero-cycle one-way DAG modules under `scripts/planning/`: `planning_context.gd` (`256` LOC), `mission_bootstrapper.gd` (`477` LOC), `route_authoring_controller.gd` (`637` LOC), `planning_hud_presenter.gd` (`503` LOC), `multiplayer_match_coordinator.gd` (`352` LOC), and `replay_playback_controller.gd` (`463` LOC).
+  - Added `tests/planning_decomposition_harness.gd` (`[GT2_SPLIT] RESULT PASS failures=0`) and wired it into `.github/workflows/headless-ci.yml`.
+- **Observed `4.8-stable` Verification Evidence:**
+  - Two-pass `--headless --path . --import`: `0` `ERROR|SCRIPT ERROR|Parse Error|Compile Error` lines (`global_script_class_cache.cfg` = `24,788` B).
+  - **34/34** Godot `4.8-stable` headless gates PASS (`parse_all` `scripts=176 scenes=17 failures=0`, `gt2_split`, `scene_smoke`, `planning_interaction`, `mp_lobby`, `pvp_match`, `view3d_combat`, `view3d_fof`, `cqb_tools`, `w2_phase_a..e`, `n64_systems`, `n64_parity`, etc.).
+  - **OP-09 `perf_stress_harness`:** `median_usec=1576`, `median_b_usec=1670`, `orphans=0`, `mem_mb=63.4`, `mem_delta_mb=0.00`, `time_process_p50_ms=0.30`.
+  - **Two-process LAN (`tools/test_lan.py` on 4.8):** **5/5 PASS** (`breach`, `coop`, `floors`, `procedural`, `extraction`, `failures=0`) with bit-for-bit identical terminal state and journal hashes to `GT-1`.
+
 ## 2026-12-24 — Phase GT-0 & GT-1: Godot 4.8-stable upgrade, engine master plans & Rust tacplan-sim core (CP-120)
 - **GT-0 (Branch Protection):** Reverted 43 modified `.import` churn files (`verify_assets.py --game --fail-on-unreferenced` PASS `failures=0 warnings=0`) and committed all 68 explicit `CP-115..CP-119` paths locally on `fix/patrol-replay-audio` (`7aa5515`); branched `feat/godot-48-turbo` from `7aa5515` (`main` untouched at `a0861d9`).
 - **Engine Audit & Master Plans (`blueprints/`):** Added `REPO-AUDIT-AND-ENGINE-OPTIONS-MATRIX-2026-12.md`, `MASTER-PLAN-GODOT48-TURBO.md` (`GT-0..GT-6`, `CP-120..CP-125`), `MASTER-PLAN-UNITY6-MIGRATION.md`, and `MASTER-PLAN-UNREAL5-MIGRATION.md`.

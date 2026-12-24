@@ -70,7 +70,21 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 
 ---
 
-### Phase `GT-2` (`CP-121`): `native/tacplan-sim` Rust Fixed-Point Core & Godot `4.8+` GDExtension Bridge
+### Phase `GT-2` (`CP-121`): `PlanningRoot` (`2,744` LOC → `<= 550` LOC) 5-Controller Decomposition — ✅ COMPLETE
+- **Goal:** Eliminate the #1 maintenance/regression risk uncovered in the 2026-12-23 repo audit without changing any player-facing behavior or test contracts.
+- **Shipped Split Architecture (`scripts/planning/`):**
+  - `planning_context.gd`: Pure shared typed state + coordinator callbacks (`PlanningContext`), zero references to `PlanningRoot`.
+  - `planning_root.gd` (**453 LOC**, down 83.5% from `2,744` LOC): Thin scene coordinator owning child references, `_physics_process()` single-tick step via `SimClock`, typed property aliases backed by `PlanningContext`, and 1-line delegation facade.
+  - `mission_bootstrapper.gd`: Map loading, session config ingestion, layer/camera/view/debug-HUD mounting, world setup/population, theme/token wiring, and KIA deployment remapping.
+  - `route_authoring_controller.gd`: Multi-floor segment editing, `AUTO` plan compilation, `NodeMenu` + `FofConeGizmo` state, `GhostPreviewSim`, `LandmarkCycler`, and Tap-In execution cell taps.
+  - `planning_hud_presenter.gd`: Top bar, bottom `ActionBar`, safe-area responsive layout, camera framing/follow, floor visual refresh, token sync, fog update, `SquadHud` refresh, and 2D/2.5D view toggle.
+  - `multiplayer_match_coordinator.gd`: Pass-and-Play blind SHA-256 `CommitReveal`, PvP countdown timer, `LockstepSession` UDP `7600` pump, execute press guard, go-code dispatch, and turn ownership.
+  - `replay_playback_controller.gd`: `MissionSnapshot` capture, `ReplayManifest` recording/watch/scrub/save, journal audio/VFX emission, `AarScreen` + progression persistence, and reset/replan orchestration.
+- **Exit Gate (`CP-121`):** `tests/planning_decomposition_harness.gd` (`[GT2_SPLIT] RESULT PASS failures=0`), `planning_root.gd <= 550 LOC` (453 LOC), `34/34` Godot `4.8-stable` headless gates + `5/5` LAN cases PASS with bit-identical state hashes.
+
+---
+
+### Phase `GT-3` (`CP-122`): `native/tacplan-sim` Rust Fixed-Point Core & Godot `4.8+` GDExtension Bridge
 - **Goal:** Compile and bind the pure Rust `tacplan-sim` library (`native/tacplan-sim/`, already scaffolded and `cargo test` green!) into Godot `4.8-stable` via a dual-path `SimBackend` adapter.
 - **Directory Layout (Protected by `native/.gdignore` so Godot ignores `target/`):**
   ```text
@@ -96,20 +110,7 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 - **Dual-Path `SimBackend` Adapter & Differential Parity Test:**
   - Create `scripts/sim/sim_backend.gd` (`class_name SimBackend extends RefCounted`) that checks `ClassDB.class_exists(&"TacPlanNativeSim")`: uses native Rust acceleration when loaded, falls back seamlessly to pure GDScript when absent!
   - Create `tests/native_parity_harness.gd` verifying **100% identical outputs** between GDScript `DeterministicRng`/`GridPathfinder`/`Visibility` and `TacPlanNativeSim` across all 10 campaign maps (`op01..op10`).
-- **Exit Gate (`CP-121`):** `cargo test --release` PASS (`0` warnings); `tests/native_parity_harness.gd` PASS; `libtacplan_sim.so` passes `PT_LOAD = 0x4000` ELF check; `Visibility` + `GridPathfinder` benchmark shows `>= 10×` speedup over GDScript.
-
----
-
-### Phase `GT-3` (`CP-122`): `PlanningRoot` (`2,744` LOC) 5-Controller Decomposition
-- **Goal:** Eliminate the #1 maintenance/regression risk uncovered in the 2026-12-23 repo audit without changing any player-facing behavior or test contracts.
-- **Split Architecture (`scripts/planning/`):**
-  1. `planning_root.gd` (**Target: `< 500` LOC**): Thin scene coordinator owning child references, `_physics_process()` single-tick step via `SimClock`, and phase signal routing.
-  2. `mission_bootstrapper.gd`: Map loading (`map_json` / `map_path`), session config ingestion (`mission_loadout`, `mission_difficulty`, `two_player_config`), operative/enemy/hostage/patrol population, and `world.setup()`.
-  3. `route_authoring_controller.gd`: Multi-floor segment editing (`_floor_segments`, `_route_waits`, `_route_orders`), `AUTO` plan compilation, `NodeMenu` + `FofConeGizmo` state, `GhostPreviewSim`, and `LandmarkCycler` focus jumps.
-  4. `planning_hud_presenter.gd`: Top bar, bottom `ActionBar`, safe-area responsive `_place_hud()`, `SquadHud` refresh, status strip, and 2D/2.5D view toggle + gamepad D-Pad routing.
-  5. `multiplayer_match_coordinator.gd`: Pass-and-Play blind SHA-256 `CommitReveal` turn staging, blind plan countdown timer, `LockstepSession` UDP `7600` packet pump, PvP/Extraction adjudication, and synchronized terminal confirmation.
-  6. `replay_playback_controller.gd`: `MissionSnapshot` capture, `ReplayManifest` recording/watch/save, `AarScreen` lifecycle, and `scrub_replay_to_tick()`.
-- **Exit Gate (`CP-122`):** `planning_root.gd <= 550 LOC`; `scene_smoke`, `planning_interaction`, `mp_lobby_harness`, `pvp_match_harness`, `replay_manifest_harness`, `ui_polish_audit`, and `tools/test_lan.py` (`5/5` LAN cases) all PASS with zero regressions.
+- **Exit Gate (`CP-122`):** `cargo test --release` PASS (`0` warnings); `tests/native_parity_harness.gd` PASS; `libtacplan_sim.so` passes `PT_LOAD = 0x4000` ELF check; `Visibility` + `GridPathfinder` benchmark shows `>= 10×` speedup over GDScript.
 
 ---
 
@@ -153,8 +154,8 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 | Gate | Phase | Pass Criteria | Owner |
 |---|---|---|---|
 | `CP-120` | `GT-1` | Godot `4.8-stable` local + CI green (40+ harnesses), fresh 4.8 APK `PT_LOAD = 0x4000`, dual-device boot `0` errors | Agent + USER device |
-| `CP-121` | `GT-2` | `native/tacplan-sim` `cargo test` green, `native_parity_harness` PASS, Android `libtacplan_sim.so` `0x4000` aligned | Agent |
-| `CP-122` | `GT-3` | `planning_root.gd <= 550 LOC`, 5 focused controllers, all smoke/interaction/LAN harnesses green | Agent |
+| `CP-121` | `GT-2` | `planning_root.gd <= 550 LOC` (453 LOC), `PlanningContext` + 5 zero-cycle controllers, `planning_decomposition_harness` + 34/34 headless + 5/5 LAN green | Agent |
+| `CP-122` | `GT-3` | `native/tacplan-sim` `cargo test` green, `native_parity_harness` PASS, Android `libtacplan_sim.so` `0x4000` aligned | Agent |
 | `CP-123` | `GT-4` | Godot `4.8` `gl_compatibility` `Decal` + Route B real Android `ThermalStatus` plugin + Perfetto trace | Agent + USER device |
 | `CP-124` | `GT-5` | All 47 sim float sites on `Q16.16` `Fp32`, `x86_64 ↔ arm64-v8a` LAN `state_hash()` exact match | Agent + USER Wi-Fi |
 | `CP-125` | `GT-6` | `OP-09` `<= 250 µs/tick`, signed `v1.1.0` `.aab` audited, Moto G + BLU B160V Gold Master QA closed | USER sign-off |
