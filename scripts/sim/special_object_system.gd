@@ -15,6 +15,7 @@ const INTERACT_RANGE_CELLS := 1.15
 
 var objects: Dictionary = {}
 var security_disabled: bool = false
+var interaction_active := false
 
 
 static func key_of(floor_idx: int, cell: Vector2i) -> String:
@@ -24,6 +25,7 @@ static func key_of(floor_idx: int, cell: Vector2i) -> String:
 func clear() -> void:
 	objects.clear()
 	security_disabled = false
+	interaction_active = false
 
 
 func register_object(
@@ -105,6 +107,7 @@ static func skill_rate_units(op: SimOperative, kind: StringName) -> int:
 
 
 func step(world: SimWorld) -> void:
+	interaction_active = false
 	if world == null or objects.is_empty():
 		return
 	var keys: Array = objects.keys()
@@ -140,6 +143,8 @@ func step(world: SimWorld) -> void:
 			var req_units := int(entry["required_units"])
 			var next_units := int(entry["progress_units"]) + best_rate
 			entry["progress_units"] = mini(next_units, req_units)
+			if next_units < req_units:
+				interaction_active = true
 			entry["progress_ticks"] = mini(req_ticks, int(entry["progress_units"] / 100))
 			if int(entry["progress_units"]) >= req_units:
 				entry["completed"] = true

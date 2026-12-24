@@ -17,6 +17,9 @@ var world: SimWorld = null
 var squads: SquadConfig = null
 var selected_op: int = -1
 var active_faction_id: int = 0
+var show_points := true
+var _selectable_ids: Array[int] = []
+var _selection_enabled := true
 var palette: Dictionary = ThemeManager.palette_for(ThemeManager.Style.DARK_TACTICAL)
 var _row: HBoxContainer = null
 var _cp_label: Label = null
@@ -92,7 +95,7 @@ func callsign(op_id: int) -> String:
 func world_tapin_points() -> int:
 	if world == null:
 		return 0
-	return int(world.tapin_points)
+	return world.tapin_points_for(selected_op)
 
 
 func health_color(o: SimOperative) -> Color:
@@ -103,7 +106,19 @@ func health_color(o: SimOperative) -> Color:
 	return Color(0.086, 0.639, 0.290)
 
 
+func set_selectable(ids: Array[int], enabled: bool) -> void:
+	_selectable_ids = ids
+	_selection_enabled = enabled
+	_update_live()
+
+
+func can_select(op_id: int) -> bool:
+	return _selection_enabled and (_selectable_ids.is_empty() or _selectable_ids.has(op_id))
+
+
 func touch_operative(op_id: int) -> void:
+	if not can_select(op_id):
+		return
 	selected_op = op_id
 	_update_live()
 	operative_selected.emit(op_id)
@@ -167,6 +182,8 @@ func _rebuild() -> void:
 		var card := PanelContainer.new()
 		card.name = "Squad_" + String(sq)
 		card.mouse_filter = Control.MOUSE_FILTER_PASS
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_stretch_ratio = ops.size()
 		_row.add_child(card)
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 6)
@@ -188,6 +205,7 @@ func _rebuild() -> void:
 			b.name = "Op%d" % o.id
 			b.focus_mode = Control.FOCUS_NONE
 			b.custom_minimum_size = Vector2(btn_w, 96)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.clip_text = true
 			b.add_theme_font_size_override("font_size", f_px)
 			b.add_theme_color_override("font_color", PlanBoard.squad_color(sq))
@@ -202,7 +220,9 @@ func _rebuild() -> void:
 			# crowd the callsign out of the narrow operative button.
 			var stance_icon := TextureRect.new()
 			stance_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			stance_icon.position = Vector2(btn_w - 30.0, 8)
+			stance_icon.set_anchor(SIDE_LEFT, 1.0)
+			stance_icon.set_anchor(SIDE_RIGHT, 1.0)
+			stance_icon.position = Vector2(-30.0, 8)
 			stance_icon.size = Vector2(DOT_PX if total_ops <= 2 else 16.0, DOT_PX if total_ops <= 2 else 16.0)
 			stance_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			stance_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -212,6 +232,7 @@ func _rebuild() -> void:
 			_op_dots[o.id] = dot
 			_op_stance_icons[o.id] = stance_icon
 	_cp_label = Label.new()
+	_cp_label.visible = show_points
 	_cp_label.name = "CommandPoints"
 	_cp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -231,6 +252,7 @@ func _update_live() -> void:
 		if not _op_buttons.has(o.id):
 			continue
 		var b: Button = _op_buttons[o.id]
+		b.disabled = not can_select(o.id)
 		var dot: ColorRect = _op_dots[o.id]
 		var status := ""
 		if not o.is_alive():

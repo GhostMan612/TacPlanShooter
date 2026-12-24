@@ -80,12 +80,15 @@ static func create(world: SimWorld, initial: MissionSnapshot, go_codes: Array, o
 	var seq: int = 0
 	for e in go_codes:
 		if e is Dictionary:
-			events.append({
+			var event := {
 				"kind": GO_CODE_KIND,
 				"tick": int(e.get("t", 0)),
 				"seq": seq,
 				"code": String(e.get("code", "")),
-			})
+			}
+			if e.has("faction_id"):
+				event["faction_id"] = int(e.faction_id)
+			events.append(event)
 			seq += 1
 	for e in overrides:
 		var data: Dictionary = {}
@@ -171,6 +174,8 @@ static func from_dict(d: Dictionary) -> ReplayManifest:
 					var od := (ev["data"] as Dictionary).duplicate(true)
 					od["tick"] = int(od.get("tick", 0))
 					od["op_id"] = int(od.get("op_id", -1))
+					if od.has("target_floor"):
+						od["target_floor"] = int(od.target_floor)
 					od["move_dir_x"] = float(od.get("move_dir_x", 0.0))
 					od["move_dir_y"] = float(od.get("move_dir_y", 0.0))
 					od["aim_deg"] = float(od.get("aim_deg", 0.0))
@@ -230,6 +235,7 @@ static func validate(d: Dictionary) -> Array[String]:
 		reasons.append("initial_snapshot")
 	if not (d.get("input_stream", null) is Array):
 		reasons.append("input_stream")
+		return reasons
 	if not _is_hash(String(d.get("final_state_hash", ""))):
 		reasons.append("final_state_hash")
 	if not _is_hash(String(d.get("journal_digest", ""))):
@@ -257,6 +263,8 @@ static func validate(d: Dictionary) -> Array[String]:
 		if kind == GO_CODE_KIND:
 			if not SimConstants.GO_CODES.has(StringName(String(ev.get("code", "")))):
 				reasons.append("go_code:%d" % i)
+			if ev.has("faction_id") and (typeof(ev.faction_id) not in [TYPE_INT, TYPE_FLOAT] or (ev.faction_id != 0 and ev.faction_id != 1)):
+				reasons.append("go_code_faction:%d" % i)
 		elif kind == OVERRIDE_KIND:
 			var od: Variant = ev.get("data", null)
 			if not (od is Dictionary):
@@ -273,6 +281,11 @@ static func validate(d: Dictionary) -> Array[String]:
 			for key in ["fire_pressed", "use_slot"]:
 				if typeof(data.get(key, null)) != TYPE_BOOL:
 					reasons.append("override_%s:%d" % [key, i])
+			for key in ["release_ai", "preserve_plan"]:
+				if data.has(key) and not data[key] is bool:
+					reasons.append("override_%s:%d" % [key, i])
+			if data.has("target_floor") and (typeof(data.target_floor) != TYPE_INT or int(data.target_floor) < -1):
+				reasons.append("override_%s:%d" % ["target_floor", i])
 			if int(data.get("tick", 0)) != t:
 				reasons.append("override_tick_mismatch:%d" % i)
 		else:

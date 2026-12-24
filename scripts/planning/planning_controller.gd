@@ -14,7 +14,6 @@ enum Mode { OBSERVATION, ROUTING }
 const LONG_PRESS_SEC := 0.28
 const TAP_MAX_SEC := 0.32
 const SLOP_PX := 12.0
-const HOLD_SLOP_PX := 24.0
 const SELECT_RADIUS_SCREEN_PX := 80.0
 const PREVIEW_COLOR := Color(0.25, 0.85, 1.0, 0.9)
 const COMMITTED_COLOR := Color(0.25, 0.85, 1.0, 0.5)
@@ -44,7 +43,6 @@ var _preview: Line2D = null
 var _route_lines := {}
 var _pinch_base_dist := 0.0
 var _pinch_base_zoom := 1.0
-var _tap_selected_op: int = -1
 
 
 func _process(delta: float) -> void:
@@ -55,7 +53,7 @@ func _process(delta: float) -> void:
 			continue
 		var origin: Vector2 = _press_origin[idx]
 		var cur: Vector2 = _touches.get(idx, origin)
-		if origin.distance_to(cur) >= HOLD_SLOP_PX:
+		if origin.distance_to(cur) >= SLOP_PX:
 			_long_fired[idx] = true
 			continue
 		if _press_time[idx] >= LONG_PRESS_SEC and _touches.size() == 1 and mode == Mode.OBSERVATION:
@@ -69,6 +67,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_on_press(event.index, event.position)
+		elif event.canceled:
+			cancel_gesture()
 		else:
 			_on_release(event.index, event.position)
 	elif event is InputEventScreenDrag:
@@ -80,8 +80,14 @@ func _on_press(idx: int, pos: Vector2) -> void:
 	_press_time[idx] = 0.0
 	_press_origin[idx] = pos
 	_long_fired[idx] = false
-	if _touches.size() == 2 and mode == Mode.OBSERVATION:
-		_anchor_pinch()
+	if _touches.size() >= 2:
+		if mode == Mode.ROUTING:
+			_preview.points = PackedVector2Array()
+			_exit_routing()
+		for finger in _touches:
+			_long_fired[finger] = true
+		if _touches.size() == 2:
+			_anchor_pinch()
 
 
 func _on_release(idx: int, pos: Vector2) -> void:
@@ -123,6 +129,13 @@ func _on_drag(idx: int, pos: Vector2, relative: Vector2) -> void:
 	if mode != Mode.OBSERVATION or camera == null:
 		return
 	if _touches.size() == 1:
+		if not _long_fired[idx]:
+			var origin: Vector2 = _press_origin[idx]
+			if origin.distance_to(pos) < SLOP_PX:
+				return
+			# A drag that returns to the press point is still a pan.
+			_long_fired[idx] = true
+			relative = pos - origin
 		camera.pan_by(relative)
 	elif _touches.size() == 2 and _pinch_base_dist > 0.0:
 		var keys := _touches.keys()
@@ -148,7 +161,7 @@ func _extend_route(world: Vector2) -> void:
 
 
 func _try_begin_routing(idx: int, vp_pos: Vector2) -> void:
-	if not routing_enabled:
+	if not routing_enabled or tap_to_cell_mode:
 		return
 	var world := _to_world(vp_pos)
 	var zoom_x: float = camera.zoom.x if camera != null else 1.0
@@ -205,6 +218,8 @@ func _commit_route() -> void:
 func _exit_routing() -> void:
 	if _routing_token != null:
 		_routing_token.set_routing_highlight(false)
+		if camera != null:
+			camera.set_finger_offset(Vector2.ZERO)
 	if loupe != null:
 		loupe.hide_loupe()
 	mode = Mode.OBSERVATION
@@ -214,9 +229,20 @@ func _exit_routing() -> void:
 	_kept_route = PackedVector2Array()
 
 
+func cancel_gesture() -> void:
+	_touches.clear()
+	_press_time.clear()
+	_press_origin.clear()
+	_long_fired.clear()
+	_pinch_base_dist = 0.0
+	if _preview != null:
+		_preview.points = PackedVector2Array()
+	_exit_routing()
+
+
 func commit_tap_cell(op_id: int, start_cell: Vector2i, target_cell: Vector2i) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	if map == null:
+	if map == null or not routing_enabled or (not controllable_ops.is_empty() and not controllable_ops.has(op_id)):
 		return cells
 	# M18: planning-phase tap preview — the committed route is compiled by
 	# RoutePlanner, which injects a breach action for solid door cells, so

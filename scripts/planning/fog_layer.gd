@@ -18,6 +18,7 @@ var _live_shapes: Array[Polygon2D] = []
 var _memory_shapes: Array[Polygon2D] = []
 var _pending_memory := 0
 var _view_floor := 0
+var _smoke_sig := 0
 
 
 func setup(m: GreyboxMap) -> void:
@@ -79,11 +80,15 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 		_retire_memory_shapes()
 		memory_vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
 		memory_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var geometry_changed := floor_changed or _map != fmap or _door_open != fmap.door_open
+	var smoke_sig := _smoke_signature(world, view_floor)
+	var geometry_changed := floor_changed or _map != fmap or _door_open != fmap.door_open or smoke_sig != _smoke_sig
 	if geometry_changed:
+		_smoke_sig = smoke_sig
 		_map = fmap
 		_door_open = _map.door_open.duplicate()
 		_wall_segments = _map.get_wall_segments()
+		for edge in world.ai.influence_for_floor(view_floor).smoke_edges:
+			_wall_segments.append(edge)
 		_polygons.clear()
 
 	var origins: Array[Vector2] = []
@@ -92,7 +97,10 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 			origins.append(operative.pos)
 	for drone in world.drones:
 		if not drone.destroyed and view_floor == 0:
-			origins.append(drone.pos)
+			for op in world.operatives:
+				if op.id == drone.owner_op and op.faction_id == local_faction_id:
+					origins.append(drone.pos)
+					break
 	if not geometry_changed and origins == _live_origins:
 		return
 
@@ -121,6 +129,13 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 	live_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
+func _smoke_signature(world: SimWorld, view_floor: int) -> int:
+	var sig := 0
+	for zone in world.ai.influence_for_floor(view_floor).smoke_zones:
+		sig = sig * 131 + int(zone.get("cx", 0)) * 17 + int(zone.get("cy", 0)) * 31 + int(zone.get("radius", 1)) * 101 + int(zone.get("until_tick", 0)) * 7
+	return sig
+
+
 func _write_shape(vp: SubViewport, pool: Array[Polygon2D], index: int, poly: PackedVector2Array) -> void:
 	if index == pool.size():
 		var created := Polygon2D.new()
@@ -142,6 +157,7 @@ func _retire_memory_shapes() -> void:
 
 func reset_fog() -> void:
 	_map = null
+	_smoke_sig = 0
 	_door_open.clear()
 	_wall_segments.clear()
 	_live_origins.clear()

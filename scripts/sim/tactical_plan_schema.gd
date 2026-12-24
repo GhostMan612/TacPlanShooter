@@ -109,14 +109,9 @@ static func validate_plan(plan: Dictionary) -> Array[String]:
 
 static func verify_lockstep_match(local_handshake: Dictionary, remote_handshake: Dictionary) -> Dictionary:
 	var reasons: Array[String] = []
-	if String(local_handshake.get("mission_sha256", "")) != String(remote_handshake.get("mission_sha256", "")):
-		reasons.append("mission_sha256_mismatch")
-	if String(local_handshake.get("constants_sha256", "")) != String(remote_handshake.get("constants_sha256", "")):
-		reasons.append("constants_sha256_mismatch")
-	var local_seed := ReplayManifest.canonical(local_handshake.get("rng_seed", {}))
-	var remote_seed := ReplayManifest.canonical(remote_handshake.get("rng_seed", {}))
-	if local_seed != remote_seed:
-		reasons.append("rng_seed_mismatch")
+	for field in ["protocol_version", "mode", "rules", "match_seed", "mission_sha256", "constants_sha256", "rng_seed"]:
+		if ReplayManifest.canonical(local_handshake.get(field)) != ReplayManifest.canonical(remote_handshake.get(field)):
+			reasons.append(field + "_mismatch")
 	return {
 		"ok": reasons.is_empty(),
 		"reasons": reasons,

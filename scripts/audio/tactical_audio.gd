@@ -13,7 +13,8 @@ const HEARTBEAT_INTERVAL_SEC: float = 1.2
 const SFX_POOL_SLOTS: int = 3
 var _duck_until: int = -1
 var _duck_factor: float = 1.0
-var _ambient_bus_idx: int = -1
+var _ambient_duck: AudioEffectAmplify
+var _ambient_filter: AudioEffectLowPassFilter
 var _heartbeat_hp_peak: float = 1.0
 var _heartbeat_time_left: float = 0.0
 var _heartbeat_pulse_cd: float = 0.0
@@ -42,11 +43,24 @@ func _ready() -> void:
 
 func _setup_buses() -> void:
 	BUS_GRAPH_SCRIPT.ensure_buses()
-	_ambient_bus_idx = AudioServer.get_bus_index(&"Ambient")
-	if _ambient_bus_idx >= 0 and AudioServer.get_bus_effect_count(_ambient_bus_idx) == 0:
-		var lp := AudioEffectLowPassFilter.new()
-		lp.cutoff_hz = 18000.0
-		AudioServer.add_bus_effect(_ambient_bus_idx, lp)
+	var ambient := AudioServer.get_bus_index(&"Ambient")
+	if ambient < 0:
+		return
+	for i in range(AudioServer.get_bus_effect_count(ambient)):
+		var effect := AudioServer.get_bus_effect(ambient, i)
+		if effect is AudioEffectLowPassFilter:
+			_ambient_filter = effect
+		elif effect is AudioEffectAmplify and effect.resource_name == "BreachDuck":
+			_ambient_duck = effect
+	if _ambient_filter == null:
+		_ambient_filter = AudioEffectLowPassFilter.new()
+		_ambient_filter.cutoff_hz = 18000.0
+		AudioServer.add_bus_effect(ambient, _ambient_filter)
+	# Keep temporary breach gain independent of the user's volume slider.
+	if _ambient_duck == null:
+		_ambient_duck = AudioEffectAmplify.new()
+		_ambient_duck.resource_name = "BreachDuck"
+		AudioServer.add_bus_effect(ambient, _ambient_duck)
 
 
 func _on_go_code(_code: StringName) -> void:
@@ -87,15 +101,15 @@ func play_gun(loud: bool) -> void:
 func _duck_ambient(factor: float) -> void:
 	_duck_factor = clampf(factor, 0.05, 1.0)
 	_duck_until = Time.get_ticks_msec() + int(DUCK_SECONDS * 1000.0)
-	if _ambient_bus_idx >= 0:
-		AudioServer.set_bus_volume_db(_ambient_bus_idx, linear_to_db(_duck_factor))
+	if _ambient_duck != null:
+		_ambient_duck.volume_db = linear_to_db(_duck_factor)
 
 
 func _unduck() -> void:
 	_duck_factor = 1.0
 	_duck_until = -1
-	if _ambient_bus_idx >= 0:
-		AudioServer.set_bus_volume_db(_ambient_bus_idx, 0.0)
+	if _ambient_duck != null:
+		_ambient_duck.volume_db = 0.0
 
 
 func _on_operative_damaged(_op_id: int, remaining_hp: int) -> void:
@@ -118,16 +132,8 @@ func _physics_process(delta: float) -> void:
 			_play_squelch(&"ui_heartbeat")
 		if _heartbeat_time_left <= 0.0:
 			_heartbeat_hp_peak = 1.0
-	if _ambient_bus_idx >= 0:
-		var lp: AudioEffectLowPassFilter = null
-		var nfx := AudioServer.get_bus_effect_count(_ambient_bus_idx)
-		for i in range(nfx):
-			var e := AudioServer.get_bus_effect(_ambient_bus_idx, i)
-			if e is AudioEffectLowPassFilter:
-				lp = e as AudioEffectLowPassFilter
-				break
-		if lp != null:
-			lp.cutoff_hz = 18000.0 if _heartbeat_time_left <= 0.0 else 850.0
+	if _ambient_filter != null:
+		_ambient_filter.cutoff_hz = 18000.0 if _heartbeat_time_left <= 0.0 else 850.0
 
 
 func _play_squelch(kind: StringName) -> void:
@@ -196,4 +202,4 @@ func _play_path(path: String, bus_name: StringName, essential: bool = true) -> v
 	# deleted with this change.)
 	pl.pitch_scale = 1.0
 	pl.stream = stream
-	pl.play()
+	BUS_GRAPH_SCRIPT.start_playback(pl)

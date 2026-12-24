@@ -146,10 +146,12 @@ static func save_settings(settings: Dictionary) -> bool:
 	return true
 
 
-static func build_theme(pal: Dictionary, large: bool) -> Theme:
+static func build_theme(pal: Dictionary, large: bool, in_mission: bool = false) -> Theme:
 	var t := Theme.new()
 	var fs := font_size(large)
-	var pad := float(touch_min(large) - fs) * 0.5 - 6.0
+	# The mission bars set their own touch heights. Menu-sized horizontal
+	# padding would make adjacent controls overlap on a portrait screen.
+	var pad := 8.0 if in_mission else float(touch_min(large) - fs) * 0.5 - 6.0
 	t.default_font_size = fs
 	var normal := _box(pal["panel"], pal["accent"], 2, pad)
 	var hover := _box(pal["panel_hi"], pal["accent"], 2, pad)
@@ -169,12 +171,12 @@ static func build_theme(pal: Dictionary, large: bool) -> Theme:
 		t.set_color("font_hover_pressed_color", type_name, pal["accent"])
 		t.set_color("font_focus_color", type_name, pal["ink"])
 		t.set_color("font_disabled_color", type_name, pal["muted"])
-	var panel := _box(pal["panel"], pal["accent_dim"], 2, 24.0)
+	var panel := _box(pal["panel"], pal["accent_dim"], 2, 8.0 if in_mission else 24.0)
 	t.set_stylebox("panel", "PanelContainer", panel)
 	t.set_stylebox("panel", "Panel", panel)
 	t.set_color("font_color", "Label", pal["ink"])
 	t.set_constant("separation", "VBoxContainer", 24)
-	t.set_constant("separation", "HBoxContainer", 16)
+	t.set_constant("separation", "HBoxContainer", 6 if in_mission else 16)
 	t.set_constant("h_separation", "GridContainer", 16)
 	t.set_constant("v_separation", "GridContainer", 16)
 	var track := _box(pal["panel_hi"], pal["accent_dim"], 1, 0.0)

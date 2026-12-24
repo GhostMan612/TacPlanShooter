@@ -174,6 +174,8 @@ static func _normalize_parsed_numbers(d: Dictionary) -> void:
 			var od := data as Dictionary
 			od["tick"] = int(od.get("tick", 0))
 			od["op_id"] = int(od.get("op_id", -1))
+			if od.has("target_floor"):
+				od["target_floor"] = int(od.target_floor)
 
 
 static func _write_backup(path: String, raw: String) -> void:
