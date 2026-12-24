@@ -12,10 +12,13 @@ extends Resource
 @export var aim_deg: float = 0.0
 @export var fire_pressed: bool = false
 @export var use_slot: bool = false
+@export var release_ai: bool = false
+@export var preserve_plan: bool = false
+@export var target_floor: int = -1
 
 
 func to_dict() -> Dictionary:
-	return {
+	var data := {
 		"tick": tick,
 		"op_id": op_id,
 		"move_dir_x": move_dir.x,
@@ -24,6 +27,14 @@ func to_dict() -> Dictionary:
 		"fire_pressed": fire_pressed,
 		"use_slot": use_slot,
 	}
+	# Keep older recorded overrides byte-for-byte compatible.
+	if release_ai:
+		data["release_ai"] = true
+	if preserve_plan:
+		data["preserve_plan"] = true
+	if target_floor >= 0:
+		data["target_floor"] = target_floor
+	return data
 
 
 static func from_dict(d: Dictionary) -> OverrideCommand:
@@ -34,4 +45,7 @@ static func from_dict(d: Dictionary) -> OverrideCommand:
 	c.aim_deg = float(d.get("aim_deg", 0.0))
 	c.fire_pressed = bool(d.get("fire_pressed", false))
 	c.use_slot = bool(d.get("use_slot", false))
+	c.release_ai = bool(d.get("release_ai", false))
+	c.preserve_plan = bool(d.get("preserve_plan", false))
+	c.target_floor = int(d.get("target_floor", -1))
 	return c

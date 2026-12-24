@@ -18,6 +18,7 @@ local.properties
 _archive/
 builds/
 dist/
+native/tacplan-sim/target/
 *.apk
 *.apk.idsig
 *.aab

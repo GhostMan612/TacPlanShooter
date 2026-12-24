@@ -34,9 +34,17 @@ func stamp(pos: Vector3, scale: float = 0.6) -> void:
 	if _mesh == null:
 		return
 	var idx: int = _next % MAX_DECALS
-	var t := Transform3D().translated(pos + Vector3(0.0, 0.04, 0.0)).scaled(Vector3(scale, 0.02, scale))
+	var t := Transform3D(Basis.from_scale(Vector3(scale, 0.02, scale)), pos + Vector3.UP * 0.04)
 	_mesh.multimesh.set_instance_transform(idx, t)
 	_next += 1
+
+
+func clear() -> void:
+	if _mesh == null:
+		return
+	for i in range(count_stamps()):
+		_mesh.multimesh.set_instance_transform(i, Transform3D().scaled(Vector3.ZERO))
+	_next = 0
 
 
 func stamp_breach(pos: Vector3) -> void:
