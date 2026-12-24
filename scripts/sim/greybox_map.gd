@@ -232,6 +232,34 @@ func to_dict() -> Dictionary:
 
 
 static func from_dict(d: Dictionary) -> GreyboxMap:
+	var m := _from_slice_dict(d)
+	for slice in d.get("floor_slices", []):
+		# JSON decodes grid integers as floats. Reuse the same typed decoder
+		# for stored floor templates and live floors so their hashes agree.
+		if slice is Dictionary:
+			m.floor_slices.append(_from_slice_dict(slice).to_slice_dict())
+	return m
+
+
+static func _copy_metadata(value: Variant) -> Variant:
+	# The authored maps and replay JSON both carry untyped numbers as doubles.
+	# Match that representation for in-memory maps before hashing a snapshot.
+	if value is Array:
+		var items := []
+		for item in value:
+			items.append(_copy_metadata(item))
+		return items
+	if value is Dictionary:
+		var fields := {}
+		for key in value:
+			fields[key] = _copy_metadata(value[key])
+		return fields
+	if value is int:
+		return float(value)
+	return value
+
+
+static func _from_slice_dict(d: Dictionary) -> GreyboxMap:
 	var m := GreyboxMap.new()
 	m.width_cells = int(d.get("w", 16))
 	m.height_cells = int(d.get("h", 12))
@@ -248,19 +276,29 @@ static func from_dict(d: Dictionary) -> GreyboxMap:
 		m.door_states[Vector2i(int(st[0]), int(st[1]))] = StringName(String(st[2]))
 	for mt in d.get("wall_materials", []):
 		m.wall_materials[Vector2i(int(mt[0]), int(mt[1]))] = StringName(String(mt[2]))
-	m.insertion_zones = (d.get("insertion_zones", []) as Array).duplicate(true)
-	m.extraction_zones = (d.get("extraction_zones", []) as Array).duplicate(true)
-	m.defender_zones = (d.get("defender_zones", []) as Array).duplicate(true)
-	m.chokepoints = (d.get("chokepoints", []) as Array).duplicate(true)
-	m.objectives = (d.get("objectives", []) as Array).duplicate(true)
-	m.ai_spawns = (d.get("ai_spawns", []) as Array).duplicate(true)
-	m.hostage_spawns = (d.get("hostage_spawns", []) as Array).duplicate(true)
-	m.jammer_nodes = (d.get("jammer_nodes", []) as Array).duplicate(true)
-	m.stair_links = (d.get("stair_links", []) as Array).duplicate(true)
-	m.floor_slices = (d.get("floor_slices", []) as Array).duplicate(true)
-	m.victory_rules = (d.get("victory_rules", []) as Array).duplicate(true)
-	m.defeat_rules = (d.get("defeat_rules", []) as Array).duplicate(true)
-	m.switches = (d.get("switches", []) as Array).duplicate(true)
-	m.special_objects = (d.get("special_objects", []) as Array).duplicate(true)
+	m.insertion_zones = _copy_metadata(d.get("insertion_zones", []))
+	m.extraction_zones = _copy_metadata(d.get("extraction_zones", []))
+	m.defender_zones = _copy_metadata(d.get("defender_zones", []))
+	m.chokepoints = _copy_metadata(d.get("chokepoints", []))
+	m.objectives = _copy_metadata(d.get("objectives", []))
+	m.ai_spawns = _copy_metadata(d.get("ai_spawns", []))
+	m.hostage_spawns = _copy_metadata(d.get("hostage_spawns", []))
+	m.jammer_nodes = _copy_metadata(d.get("jammer_nodes", []))
+	for link in d.get("stair_links", []):
+		if not link is Dictionary:
+			continue
+		var stair: Dictionary = link.duplicate(true)
+		for key in ["from_floor", "to_floor"]:
+			if stair.has(key):
+				stair[key] = int(stair[key])
+		for key in ["from_cell", "to_cell"]:
+			var cell: Variant = stair.get(key)
+			if cell is Array and cell.size() == 2:
+				stair[key] = [int(cell[0]), int(cell[1])]
+		m.stair_links.append(stair)
+	m.victory_rules = _copy_metadata(d.get("victory_rules", []))
+	m.defeat_rules = _copy_metadata(d.get("defeat_rules", []))
+	m.switches = _copy_metadata(d.get("switches", []))
+	m.special_objects = _copy_metadata(d.get("special_objects", []))
 	m.lighting = StringName(String(d.get("lighting", "DAY")))
 	return m

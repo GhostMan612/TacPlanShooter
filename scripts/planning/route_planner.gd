@@ -71,9 +71,6 @@ static func compile_commands(m: GreyboxMap, start: Vector2i, cells: Array[Vector
 			door_actions[cmd0.target_cell] = true
 	for i in range(cells.size()):
 		var cell := cells[i]
-		for prev_cmd in commands:
-			if prev_cmd.command_type == AgentCommand.CommandType.PERFORM_ACTION and (prev_cmd.action_kind == AgentCommand.ActionKind.LOCKPICK or prev_cmd.action_kind == AgentCommand.ActionKind.BREACH_CHARGE):
-				door_actions[prev_cmd.target_cell] = true
 		if m.door_cells.has(cell) and m.is_solid(cell) and not door_actions.has(cell):
 			var action := AgentCommand.new()
 			action.command_type = AgentCommand.CommandType.PERFORM_ACTION
@@ -83,7 +80,12 @@ static func compile_commands(m: GreyboxMap, start: Vector2i, cells: Array[Vector
 			commands.append(action)
 			door_actions[cell] = true
 		commands.append(move_cmd(cell, floor_idx))
+		var node_begin := commands.size()
 		_append_node(m, commands, pending_waits, pending_orders, cell, cells, i, floor_idx)
+		for j in range(node_begin, commands.size()):
+			var cmd := commands[j]
+			if cmd.command_type == AgentCommand.CommandType.PERFORM_ACTION and cmd.action_kind in [AgentCommand.ActionKind.LOCKPICK, AgentCommand.ActionKind.BREACH_CHARGE]:
+				door_actions[cmd.target_cell] = true
 	return commands
 
 

@@ -89,9 +89,53 @@ func _run() -> void:
 	_check_door_route()
 	_check_wall_graze_and_multifloor()
 	await _check_prep_tapin_and_pvp()
+	await _check_replay_watch()
 	await _mission_prep_flow_smoke()
 	print("[SMOKE] RESULT %s failures=%d" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _check_replay_watch() -> void:
+	var loaded := ReplayStore.load_manifest("res://tests/fixtures/patrol_op02_a0861d9.json")
+	_check(loaded.ok, "OP-02 replay fixture loads")
+	if not loaded.ok:
+		return
+	var manifest: ReplayManifest = loaded.manifest
+	var save_path := ProgressionSave.SAVE_PATH
+	var before := FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
+	var mission_grades: Array[StringName] = []
+	var collect_grade := func(grade: StringName): mission_grades.append(grade)
+	EventBus.mission_completed.connect(collect_grade)
+	ScreenRouter.set_param("replay_manifest", manifest.to_dict())
+	var pr := (load("res://scenes/planning.tscn") as PackedScene).instantiate() as PlanningRoot
+	get_tree().root.add_child(pr)
+	pr.set_physics_process(false)
+	_check(pr._mission_seed == 1337 and pr.world.rng_seed_value == 1337, "WATCH displays the recorded mission seed")
+	_check(pr.tutorial == null, "WATCH cannot open or complete a new player's tutorial")
+	pr._on_operative_selected(0)
+	pr._on_execution_cell_tapped(GridUtil.cell_of(pr.world.operatives[0].pos))
+	pr._toggle_input_mode()
+	pr._on_bravo_pressed()
+	_check(pr.world.override_stream.is_empty() and pr._pending_go_codes.is_empty(), "WATCH ignores live control inputs")
+	for i in range(320):
+		pr._physics_process(SimWorld.DT)
+		if pr._result_view != null:
+			break
+	_check(pr._result_view != null and pr.world.state_hash() == manifest.final_state_hash, "WATCH reproduces the previous OP-02 outcome")
+	if pr._result_view != null:
+		_check(int(pr._result_view.result.rp_banked) == 0 and int(pr._result_view.result.xp_recipients) == 0, "WATCH awards no RP or XP")
+		_check(pr._result_view.result.replay_verified and not pr._result_view.result.completed, "WATCH separates verification from mission success")
+		_check(pr._result_view.result.grade == "" and int(pr._result_view.result.rp) == 0, "WATCH does not grade a replay as a mission win")
+		pr.scrub_replay_to_tick(120)
+		pr.scrub_replay_to_tick(240)
+		_check(pr.world.state_hash() == manifest.final_state_hash, "WATCH scrub back to final tick is exact")
+	var after := FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
+	_check(before == after, "WATCH preserves the campaign save")
+	EventBus.mission_completed.disconnect(collect_grade)
+	_check(mission_grades.is_empty(), "WATCH emits no campaign completion signal")
+	SimClock.reset_to_planning()
+	pr.queue_free()
+	await get_tree().process_frame
 
 
 # m63: the two scenes the SCREENS loop never instantiated — aar.tscn and
@@ -198,6 +242,7 @@ func _mission_prep_flow_smoke() -> void:
 		visited.append(flow.stage_name())
 		flow.advance()
 	_check(visited.size() == 6 and visited[0] == &"Briefing" and visited[5] == &"Planning", "prep breadcrumb walks all five tabs")
+	flow.free()
 	var ps := ProgressionSave.new()
 	ps.campaign_state["total_rp"] = 500
 	var spent := ps.unlock_item(&"heartbeat_sensor", 100)
@@ -263,6 +308,7 @@ func _mission_prep_flow_smoke() -> void:
 			if bool(e.get("leader", false)):
 				leaders += 1
 		_check(leaders == 2, "every represented squad carries exactly one leader flag")
+		await _check_deployed_profiles(prep2)
 		get_tree().root.remove_child(prep2)
 		prep2.queue_free()
 		await get_tree().process_frame
@@ -287,6 +333,59 @@ func _mission_prep_flow_smoke() -> void:
 		get_tree().root.remove_child(prep)
 		prep.queue_free()
 		await get_tree().process_frame
+
+
+func _check_deployed_profiles(prep: MissionPrepScreen) -> void:
+	prep.selected_ids = [4, 1, 3]
+	ScreenRouter.set_param("mission_loadout", prep.build_loadout())
+	ScreenRouter.set_param("map_path", CampaignScreen.MISSION_PATHS[0])
+	ScreenRouter.set_param("mission_seed", 1337)
+	var board := (load("res://scenes/planning.tscn") as PackedScene).instantiate() as PlanningRoot
+	get_tree().root.add_child(board)
+	board.set_physics_process(false)
+	board._begin_execution()
+	board.world.step()
+	board.world.operatives[0].health = &"wounded"
+	board._show_result(true, "Fixture complete.", 3)
+	var result := board._result_view.result
+	var saved := ProgressionSave.load_from_disk()
+	var profiles := {}
+	for profile: UnitProfile in saved.profiles:
+		profiles[profile.operative_id] = profile
+	_check(result.grade == "S" and result.xp_recipients == 3 and not result.save_failed, "campaign result persists the three deployed profiles")
+	_check(profiles.has_all([0, 4, 1, 3]) and profiles.size() == 4, "only the deployed recruits join the existing roster")
+	if profiles.has_all([0, 4, 1, 3]):
+		var split := MissionGrading.split_xp(result.rp_banked, 3)
+		_check(profiles[4].status == &"wounded" and profiles[1].status == &"healthy" and profiles[3].status == &"healthy", "wounds follow profile ID after squad reordering")
+		_check(profiles[4].xp == split[0] and profiles[1].xp == split[1] and profiles[3].xp == split[2], "XP shares preserve deployment order")
+		_check(profiles[4].mission_ribbons.has(&"RIBBON_S_RANK") and profiles[1].mission_ribbons.size() == 1 and profiles[3].mission_ribbons.size() == 1, "S-rank ribbons go to the squad")
+		_check(profiles[0].status == &"healthy" and profiles[0].xp == 0 and profiles[0].mission_ribbons.is_empty(), "benched profile zero is unaffected by slot zero")
+	board._on_reset_pressed()
+	var retry_center := Vector2(board.map.width_cells, board.map.height_cells) * float(SimConstants.GRID_CELL_SIZE_PX) * 0.5
+	_check(board.camera.position.distance_to(retry_center) < 100.0, "retry reframes the 2D camera")
+	board._begin_execution()
+	board.world.step()
+	board.world.map.defeat_rules = [{"kind": "tick_limit", "max_ticks": 0, "grace_ticks": 0}]
+	board.map.defeat_rules = board.world.map.defeat_rules
+	board.world.step()
+	board._maybe_aar()
+	_check(board._result_view != null and not board._result_view.result.completed and board._result_view.result.grade == "F" and int(board._result_view.result.rp_banked) == 0, "tick-limit defeat is not awarded as success (completed=%s grade=%s rp=%s banked=%s reason=%s)" % [str(board._result_view.result.get("completed")), String(board._result_view.result.get("grade", "")), str(board._result_view.result.get("rp")), str(board._result_view.result.get("rp_banked")), String(board._result_view.result.get("reason", ""))])
+	board.world.operatives[2].health = &"kia"
+	board._show_result(false, "Fixture casualty.", 2)
+	saved = ProgressionSave.load_from_disk()
+	for profile: UnitProfile in saved.profiles:
+		profiles[profile.operative_id] = profile
+	_check(profiles.has(3) and profiles[3].status == &"kia" and saved.campaign_state.get(board.map_source) == "S", "a failed retry persists the right casualty and retains the prior grade")
+	board.world.operatives[2].health = &"healthy"
+	_check(board._update_deployed_profiles(saved, 0, false) == 2 and profiles[3].status == &"kia", "another attempt cannot reinstate a fallen operative for free")
+	_check(board._deployed_kia_names().size() == 1, "replan identifies the fallen deployed profile")
+	board.queue_free()
+	await get_tree().process_frame
+	for profile in prep.roster:
+		profile.status = &"kia"
+	prep._prune_dead_selection()
+	prep._select_tab(2)
+	_check(prep.deploy_button.disabled and prep.build_loadout().is_empty(), "empty campaign roster cannot accidentally deploy default operatives")
 
 
 func _check(ok: bool, what: String) -> void:
@@ -425,7 +524,18 @@ func _inspect_planning(pr: PlanningRoot) -> void:
 			break
 	_check(pr._result_view != null and not bool(pr._result_view.result["completed"]), "route ending before the checkpoint reports failure")
 	if pr._result_view != null:
+		var first_hash := pr.world.state_hash()
+		var terminal_tick := pr.world.tick
+		pr._result_view.replay_requested.emit()
+		for i in range(terminal_tick + 60):
+			pr._physics_process(SimWorld.DT)
+			if pr._result_view != null:
+				break
+		_check(pr._result_view != null and pr.world.state_hash() == first_hash, "AAR replay reissues the recorded ALPHA on its original tick")
+	if pr._result_view != null:
 		pr._result_view.retry_requested.emit()
+	else:
+		pr._on_reset_pressed()
 	_check(pr._result_view == null and SimClock.phase == SimClock.Phase.PLANNING, "result replan clears the overlay and restores planning")
 
 	var checkpoint := MapEditorValidator.cell_of(pr.map.objectives[0])
@@ -474,7 +584,11 @@ func _inspect_view3d(pr: PlanningRoot) -> void:
 	var plates := entry.get("floor") as MultiMeshInstance3D
 	var walls := entry.get("walls") as MultiMeshInstance3D
 	_check(plates != null and plates.multimesh.instance_count == pr.map.width_cells * pr.map.height_cells, "floor plates batched in one multimesh")
-	_check(walls != null and walls.multimesh.instance_count == 250, "walls batched in one multimesh")
+	var wall_count := 0
+	for cell in pr.map.solid_cells:
+		if not pr.map.door_cells.has(cell):
+			wall_count += 1
+	_check(wall_count > 0 and walls != null and walls.multimesh.instance_count == wall_count, "walls batched without blocking door openings")
 	_check(pr.world.tick == before_tick and pr.world.state_hash() == before_hash, "view layer never mutates sim state")
 	pr._toggle_view3d()
 	_check(not pr.view3d.is_active() and pr.renderer.visible, "view toggle restores classic blueprint")
@@ -653,7 +767,6 @@ func _check_prep_tapin_and_pvp() -> void:
 	var cr := CommitReveal.new()
 	var commitment := cr.commit("{\"0\":[1,2]}", "salt42")
 	_check(commitment.length() == 64 and cr.verify("{\"0\":[1,2]}", "salt42", commitment) and not cr.verify("{\"0\":[9]}", "salt42", commitment), "CommitReveal SHA-256 verify holds")
-	cr.free()
 	var net := LockstepSession.new()
 	get_tree().root.add_child(net)
 	var host_err: int = net.host_on_port(0, 17605)
@@ -677,9 +790,16 @@ func _check_prep_tapin_and_pvp() -> void:
 	pvp_pr._on_route_committed(2, [p2_start, p2_start + Vector2i(1, 0)])
 	pvp_pr._on_execute_pressed()
 	_check(SimClock.phase == SimClock.Phase.EXECUTION, "EXEC P2 verifies P1 commitment and enters 60 Hz execution")
-	SimClock.reset_to_planning()
+	pvp_pr._on_reset_pressed()
+	_check(pvp_pr.controller.controllable_ops.has(0) and not pvp_pr.controller.controllable_ops.has(2), "pass-play reset restores P1 routing ownership")
 	get_tree().root.remove_child(pvp_pr)
 	pvp_pr.queue_free()
+	await get_tree().process_frame
+	ScreenRouter.set_param("two_player_config", {"transport": "pass_play", "mode": "coop", "seed": 2026})
+	var coop := packed.instantiate() as PlanningRoot
+	get_tree().root.add_child(coop)
+	_check(coop._turn_ops(0) == [0, 1] and coop._turn_ops(1) == [2, 3], "co-op assigns Red/Blue to P1 and Green/Gold to P2")
+	coop.queue_free()
 	await get_tree().process_frame
 	ScreenRouter.clear_param("mission_loadout")
 	ScreenRouter.clear_param("two_player_config")

@@ -5,6 +5,9 @@
 class_name TacticalCamera3D
 extends Camera3D
 
+signal tapped(screen_pos: Vector2)
+signal view_changed
+
 
 enum Tier { MAP, TACTICAL, EYE }
 
@@ -15,6 +18,7 @@ const MIN_PITCH := 18.0
 const MAX_PITCH := 88.0
 const MIN_DISTANCE := 8.0
 const MAX_DISTANCE := 96.0
+const FOV_DEG := 55.0
 const FOLLOW_PITCH: float = 42.0
 const FOLLOW_DISTANCE: float = 10.0
 const FOLLOW_BLEND_TAU: float = 0.15
@@ -35,11 +39,18 @@ var _current_distance: float = 42.0
 var _pitch_override: float = -1.0
 var _last_projection: int = -1
 var _touches: Dictionary = {}
+var _tap_finger := -1
+var _tap_start := Vector2.ZERO
+var _tap_time := 0
 var _pinch_dist: float = 0.0
 var _twist_deg: float = 0.0
 var _two_y: float = 0.0
 var _hud: CanvasLayer = null
+var _controls: HBoxContainer
 var _hud_buttons: Dictionary = {}
+var _overview_distance := 42.0
+var _map_width := 34.0
+var _floor_y := 0.0
 var _shake_amount: float = 0.0
 var _smooth_target: Vector3 = Vector3.ZERO
 var _has_smooth_target: bool = false
@@ -62,7 +73,7 @@ func enter_tap_in_follow() -> void:
 func release_tap_in() -> void:
 	_pitch_override = -1.0
 	tier = int(Tier.TACTICAL)
-	distance = DISTANCES[tier]
+	distance = _overview_distance
 
 
 func enter_close_follow(point: Vector3, facing_deg: float = 0.0) -> void:
@@ -83,8 +94,9 @@ func exit_close_follow() -> void:
 	follow_active = false
 	_pitch_override = -1.0
 	tier = int(Tier.TACTICAL)
-	distance = DISTANCES[tier]
+	distance = _overview_distance
 	_blend_left = FOLLOW_TRANSITION_SEC
+	set_smooth_focus(map_center())
 	_sync_follow_pill()
 
 
@@ -111,7 +123,43 @@ func _sync_follow_pill() -> void:
 
 
 func _ready() -> void:
+	keep_aspect = Camera3D.KEEP_WIDTH
 	mount_hud()
+
+
+func configure_map(extent: Vector2, floor_y: float) -> void:
+	bounds = Rect2(Vector2.ZERO, extent)
+	_floor_y = floor_y
+	# Fit the nearest wall at any cardinal yaw, including portrait displays.
+	var span := maxf(extent.x, extent.y)
+	var pitch := deg_to_rad(PITCHES[Tier.TACTICAL])
+	_map_width = span / 0.9
+	_overview_distance = maxf(DISTANCES[Tier.TACTICAL], 0.5 * _map_width / tan(deg_to_rad(FOV_DEG) * 0.5) + 0.5 * span * cos(pitch) + 2.5)
+	distance = _overview_distance
+	_current_distance = distance
+	focus(map_center())
+
+
+func map_center() -> Vector3:
+	var center := bounds.get_center()
+	return Vector3(center.x, _floor_y, center.y)
+
+
+func change_floor(floor_y: float) -> void:
+	var was_following := follow_active
+	var delta_y := floor_y - _floor_y
+	_floor_y = floor_y
+	cancel_gesture()
+	if was_following:
+		_follow_point.y += delta_y
+		focus_point.y = floor_y
+		set_smooth_focus(_follow_point)
+		_sync_follow_pill()
+	else:
+		exit_close_follow()
+		focus(map_center())
+	_shake_amount = 0.0
+	_apply()
 
 
 func _process(delta: float) -> void:
@@ -146,33 +194,48 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			distance = clampf(distance * 0.9, MIN_DISTANCE, MAX_DISTANCE)
+			distance = clampf(distance * 0.9, MIN_DISTANCE, maxf(MAX_DISTANCE, _overview_distance))
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			distance = clampf(distance * 1.1, MIN_DISTANCE, MAX_DISTANCE)
+			distance = clampf(distance * 1.1, MIN_DISTANCE, maxf(MAX_DISTANCE, _overview_distance))
 			return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if t.pressed:
+		if t.canceled:
+			cancel_gesture()
+		elif t.pressed:
 			_touches[t.index] = t.position
+			_tap_finger = t.index if _touches.size() == 1 else -1
+			_tap_start = t.position
+			_tap_time = Time.get_ticks_msec()
 			if _touches.size() == 2:
 				_snapshot_gesture()
-		else:
+		elif _touches.has(t.index):
+			var is_tap := t.index == _tap_finger
+			is_tap = is_tap and t.position.distance_to(_tap_start) < PlanningController.SLOP_PX
+			is_tap = is_tap and Time.get_ticks_msec() - _tap_time <= PlanningController.TAP_MAX_SEC * 1000.0
+			_tap_finger = -1
 			_touches.erase(t.index)
-			if _touches.size() < 2:
+			if _touches.size() == 2:
+				_snapshot_gesture()
+			if _touches.size() < 2 and _pinch_dist > 0.0:
 				snap_nearest()
 				_pinch_dist = 0.0
+			if is_tap:
+				tapped.emit(t.position)
 		return
 	if event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if not _touches.has(d.index):
 			return
+		if d.index == _tap_finger and d.position.distance_to(_tap_start) >= PlanningController.SLOP_PX:
+			_tap_finger = -1
 		var prev: Vector2 = _touches[d.index]
 		_touches[d.index] = d.position
 		if _touches.size() == 1:
-			_pan(d.position - prev)
-		elif _touches.size() >= 2:
-			_gesture(d.position - prev)
+			_pan(prev, d.position)
+		elif _touches.size() == 2:
+			_gesture()
 
 
 func _snapshot_gesture() -> void:
@@ -192,13 +255,20 @@ func _touch_points() -> Array:
 	return out
 
 
-func _pan(screen_delta: Vector2) -> void:
-	var scale := _current_distance / 900.0
-	focus_point.x = clampf(focus_point.x - screen_delta.x * scale, bounds.position.x, bounds.end.x)
-	focus_point.z = clampf(focus_point.z - screen_delta.y * scale, bounds.position.y, bounds.end.y)
+func _pan(previous: Vector2, current_pos: Vector2) -> void:
+	if _tap_finger >= 0:
+		return
+	var before := TouchRaycaster3D.project_to_plane(self, previous, focus_point.y)
+	var after := TouchRaycaster3D.project_to_plane(self, current_pos, focus_point.y)
+	if not before.is_finite() or not after.is_finite():
+		return
+	exit_close_follow()
+	_has_smooth_target = false
+	focus_point.x = clampf(focus_point.x + before.x - after.x, bounds.position.x, bounds.end.x)
+	focus_point.z = clampf(focus_point.z + before.z - after.z, bounds.position.y, bounds.end.y)
 
 
-func _gesture(delta: Vector2) -> void:
+func _gesture() -> void:
 	var pts := _touch_points()
 	if pts.size() < 2:
 		return
@@ -206,10 +276,11 @@ func _gesture(delta: Vector2) -> void:
 	var b: Vector2 = pts[1]
 	var span := (b - a).length()
 	if _pinch_dist > 0.0 and span > 0.0:
-		distance = clampf(distance * (_pinch_dist / span), MIN_DISTANCE, MAX_DISTANCE)
+		distance = clampf(distance * (_pinch_dist / span), MIN_DISTANCE, maxf(MAX_DISTANCE, _overview_distance))
 	_pinch_dist = span
 	var mid_y := (a.y + b.y) * 0.5
-	_pitch_override = clampf(_pitch_override if _pitch_override >= 0.0 else PITCHES[clampi(tier, 0, 2)], MIN_PITCH, MAX_PITCH) + (mid_y - _two_y) * 0.12
+	var pitch := _pitch_override if _pitch_override >= 0.0 else PITCHES[clampi(tier, 0, 2)]
+	_pitch_override = clampf(pitch + (mid_y - _two_y) * 0.12, MIN_PITCH, MAX_PITCH)
 	_two_y = mid_y
 	var twist := rad_to_deg(atan2(b.y - a.y, b.x - a.x))
 	var d: float = fposmod(twist - _twist_deg + 180.0, 360.0) - 180.0
@@ -223,14 +294,20 @@ func mount_hud() -> void:
 	_hud = CanvasLayer.new()
 	_hud.name = "CameraControlHud"
 	_hud.layer = 5
+	_hud.visible = active
 	add_child(_hud)
-	var vp: Vector2 = get_viewport().size
-	var safe := UiKit.safe_area_margins(vp)
-	var top_inset := float(safe.get("top", 0.0))
-	var box := VBoxContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	box.position = Vector2(-62.0, 140.0 + top_inset)
+	var box := HBoxContainer.new()
+	box.name = "CameraControls"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 6)
 	_hud.add_child(box)
+	_controls = box
+	var rose := CompassRose.new()
+	rose.name = "CompassRose"
+	rose.camera = self
+	rose.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rose.custom_minimum_size = Vector2(100.0, 88.0)
+	box.add_child(rose)
 	_add_pill(box, "MAP", "MAP", int(Tier.MAP))
 	_add_pill(box, "2.5D", "2.5D", int(Tier.TACTICAL))
 	_add_pill(box, "EYE", "EYE", int(Tier.EYE))
@@ -239,19 +316,21 @@ func mount_hud() -> void:
 	var right := _add_pill(box, "↻", "CW", 1)
 	_hud_buttons["CCW"] = left
 	_hud_buttons["CW"] = right
-	var rose := CompassRose.new()
-	rose.name = "CompassRose"
-	rose.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	rose.position = Vector2(16.0, 118.0 + top_inset)
-	rose.size = Vector2(44.0, 44.0)
-	_hud.add_child(rose)
+	place_controls(Rect2(8.0, 246.0, get_viewport().get_visible_rect().size.x - 16.0, 96.0))
+
+
+func place_controls(rect: Rect2) -> void:
+	_controls.position = rect.position
+	_controls.size = rect.size
 
 
 func _add_pill(parent: Node, label: String, key: String, value: int) -> Button:
 	var b := Button.new()
 	b.name = "Pill_" + key
 	b.text = label
-	b.custom_minimum_size = Vector2(52.0, 44.0)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 32 if key in ["CCW", "CW"] else 22)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.06, 0.10, 0.15, 0.82)
 	sb.set_corner_radius_all(12)
@@ -259,13 +338,16 @@ func _add_pill(parent: Node, label: String, key: String, value: int) -> Button:
 	sb.set_border_width_all(2)
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_stylebox_override("pressed", sb)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.12, 0.42, 0.39, 0.95)
+	b.add_theme_stylebox_override("pressed", pressed)
 	b.pressed.connect(_on_pill.bind(key, value))
 	parent.add_child(b)
 	return b
 
 
 func _on_pill(key: String, value: int) -> void:
+	view_changed.emit()
 	if key == "CCW" or key == "CW":
 		snap_yaw(value)
 		return
@@ -276,7 +358,9 @@ func _on_pill(key: String, value: int) -> void:
 	_sync_follow_pill()
 	_pitch_override = -1.0
 	tier = clampi(value, 0, 2)
-	distance = DISTANCES[tier]
+	distance = _overview_distance if tier == Tier.TACTICAL else DISTANCES[tier]
+	if tier != Tier.EYE:
+		set_smooth_focus(map_center())
 
 
 func on_resize(_size: Vector2) -> void:
@@ -285,9 +369,18 @@ func on_resize(_size: Vector2) -> void:
 
 func set_active(value: bool) -> void:
 	active = value
+	cancel_gesture()
+	if _hud != null:
+		_hud.visible = value
 	if value:
 		make_current()
 	_apply()
+
+
+func cancel_gesture() -> void:
+	_touches.clear()
+	_tap_finger = -1
+	_pinch_dist = 0.0
 
 
 func focus(point: Vector3) -> void:
@@ -330,9 +423,9 @@ func _apply() -> void:
 		projection = want_projection
 		_last_projection = want_projection
 	if projection == Camera3D.PROJECTION_ORTHOGONAL:
-		size = 34.0
+		size = _map_width * _current_distance / DISTANCES[Tier.MAP]
 	else:
-		fov = 55.0
+		fov = FOV_DEG
 	near = 0.05
 	var pitch_rad: float = deg_to_rad(-_current_pitch)
 	var yaw_rad: float = deg_to_rad(yaw_deg)

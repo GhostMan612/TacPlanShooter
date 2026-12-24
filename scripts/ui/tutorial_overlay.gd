@@ -9,11 +9,11 @@ extends CanvasLayer
 signal tutorial_closed
 
 const STEPS: Array[String] = [
-	"Hold/tap R1 and draw or tap a route toward the entry door.",
+	"Select R1. Tap a destination in 2.5D or hold the unit and draw in 2D.",
 	"Tap a waypoint and assign Go-Code ALPHA to sync your entry.",
-	"Tap 2.5D, EYE, or the yaw arrows to inspect the 3D building.",
+	"Try MAP, EYE, or the rotation arrows to inspect the building.",
 	"Tap EXECUTE, then hit ALPHA when your team stacks up.",
-	"Tap R1 or B1 during combat for live EYE-level Tap-In control!",
+	"Select an operative and tap a cell to redirect. REL AI resumes the plan.",
 ]
 const SETTINGS_PATH := "user://settings.json"
 
@@ -63,27 +63,32 @@ func _build() -> void:
 	sb.border_color = Color(0.18, 0.83, 0.75, 0.8)
 	sb.set_border_width_all(2)
 	_panel.add_theme_stylebox_override("panel", sb)
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	var vp: Vector2 = get_viewport().size
-	var safe := UiKit.safe_area_margins(vp)
-	_panel.position = Vector2(12.0, 70.0 + float(safe.get("top", 0.0)))
-	_panel.custom_minimum_size = Vector2(maxf(320.0, get_viewport().size.x - 24.0), 42.0)
+	add_child(_panel)
+	var row := HBoxContainer.new()
+	_panel.add_child(row)
 	_label = Label.new()
 	_label.name = "TutorialText"
+	_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label.add_theme_font_size_override("font_size", 22)
 	_label.add_theme_color_override("font_color", Color(0.88, 0.95, 1.0))
-	_panel.add_child(_label)
+	row.add_child(_label)
 	var skip := Button.new()
 	skip.name = "TutorialSkip"
 	skip.text = "SKIP"
-	skip.custom_minimum_size = Vector2(64.0, 44.0)
+	skip.custom_minimum_size = Vector2(116.0, 80.0)
+	skip.add_theme_font_size_override("font_size", 22)
 	skip.pressed.connect(skip_tutorial)
-	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	skip.position = Vector2(-72.0, 70.0)
-	skip.custom_minimum_size = Vector2(64.0, 42.0)
 	_skip_button = skip
-	add_child(skip)
-	add_child(_panel)
+	row.add_child(skip)
+	place(Rect2(8.0, 140.0, get_viewport().get_visible_rect().size.x - 16.0, 90.0))
+
+
+func place(rect: Rect2) -> void:
+	if _panel != null:
+		_panel.position = rect.position
+		_panel.size = rect.size
 
 
 func _set_step(next_step: int) -> void:

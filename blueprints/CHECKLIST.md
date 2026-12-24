@@ -93,7 +93,12 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ `scripts/view3d/` HD-2D view reads live `SimWorld` state only: batched MultiMesh floors/walls, Sprite3D actors, wall cutaway, 88°/52°/20° pitch, 90° yaw snap, toggle with zero sim rewrite.
 - ✅ Headless evidence: `parse_all` 100/15, `scene_smoke`, `map_validation`, `tileset_theme`, determinism, AAA, meta, audio, fog gates green.
 
-## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104) — CODE SHIPPED, CP-104D USER QA OPEN
+## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104)
+- ✅ CP-115: pre-change OP-02 replay, isolated patrol RNG, LAN peer compatibility/terminal confirmation and clean headless audio shutdown verified locally (2026-12-23); physical Wi-Fi play remains a separate USER gate.
+- ✅ CP-116: blind PvP, countdown, visibility, independent Tap-In/resumption, co-op, match results and extraction verified by headless scene and two-process localhost LAN tests; physical Wi-Fi/touch QA remains separate.
+- ✅ CP-117: 3D/2D cell-center alignment, floor visibility, touch gestures, route-node selection, AUTO preservation, follow/manual cameras and retry framing verified headlessly; hardware visual QA remains separate.
+- ✅ CP-118: deployed-profile health/KIA/XP/ribbons survive reordering and reload; replays and two-player runs leave the campaign save unchanged; explicit replans drop KIA operatives.
+- ✅ CP-119: smoke/gas/sound/recon floor and faction isolation, fog-mask smoke occlusion, snapshot restore/decay and historical replay compatibility verified (rules revision 2).
 - ✅ `ReplayManifest` schema v1: tick-0 snapshot + tick-indexed go-code/override stream + `final_state_hash` + `journal_digest` + `integrity_hash` (`scripts/sim/replay_manifest.gd`) — CP-104A PASS.
 - ✅ `ReplayPlayer.replay_into` re-issues inputs at `tick - 1` via `schedule_go_code()` / `apply_override()`; harness proves direct stream injection diverges (CP-104B PASS). `PlanningRoot.scrub_replay_to_tick()` unification deferred to Phase 2.
 - ⬜ `ReplayStore` atomic save/load with `.bak`, size/event/tick caps and sanitized filenames (`scripts/meta/replay_store.gd`, CP-104A/C). Filename/tick/event caps live in `ReplayManifest` today.
