@@ -1,11 +1,11 @@
 # CURRENT_STATE.md — Component Inventory Snapshot
-**Snapshot date:** 2026-12-23 (fix-branch reconciliation — CP-115–CP-119 headless/localhost gates verified; physical-device gates remain USER-owned)
+**Snapshot date:** 2026-12-24 (Phase GT-0 + GT-1 / CP-120 complete on local `feat/godot-48-turbo` — Godot `4.8-stable` baseline, 33/33 headless + 5/5 LAN + 5/5 Rust + 0x4000 APK audits PASS; push/PR & physical handset QA await Glenn)
 
-## Reconciliation status (2026-11-30)
-- All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF, 2789 µs p50) and **CP-104D** (USER on-device replay save/import/watch/scrub). Engine baseline is Godot **4.7.2-stable** (local binary + CI pin); Gold Master build is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`.
+## Reconciliation status (2026-12-24)
+- All gates PASSED: Wave 2 CP-105–CP-109, GOD-TIER P2–P5 (CP-111–CP-114), **CP-110** (0x4000 arm64 ELF, 2789 µs p50 on 4.7.2), **CP-104D** (USER on-device replay save/import/watch/scrub), **CP-115–CP-119** (committed locally on `fix/patrol-replay-audio` @ `7aa5515`), and **CP-120** (Godot **4.8-stable** baseline, 33/33 headless + 5/5 LAN + 5/5 Rust `tacplan-sim` PASS, OP-09 p50 **2517 µs**, fresh `4.8-stable` arm64 APK `50,139,459` B `PT_LOAD = 0x4000` PASS). Engine baseline is Godot **4.8-stable** (`4.8.stable.official.6b1d9928d`, local binary + CI pin); Gold Master build is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`.
 - Session 42 (N64 R6 parity): `CLEAR` point mode, per-actor `pending_go_code` with 4-squad same-tick dispatcher + `go_code_released` journal/EventBus/audio/3D-callout path, and live `WAIT A` → mode `SquadHud` pills. Local 4.7.2 gates green (parity/determinism harnesses, parse-all, scene smoke, view3d combat, ui polish, release readiness, verify_assets); app version stays `"1.0.0"` per the release-readiness assertion. Device badge QA remains a USER gate.
 - Session 44 (CP-104D re-verification): full replay loop re-run on Moto G (`ZT4222BMWN`) with the parity build — OP-01 quick operation → AarScreen `SAVE REPLAY` (`op01_glass_house_t182_24d691`, on-screen `SAVED:` confirmation) → Replay Vault `WATCH` (hash-exact playback) → `ReplayScrubber` dragged 182→91→182 clean; `logcat -s godot:E AndroidRuntime:E` = 0. One defect found and fixed en route: `FogLayer.setup()` double-connected `RenderingServer.frame_post_draw` on replay watch (`godot:E`); `setup()` now guards with `is_connected`. BLU visual re-check pending a physical unlock (biometric prompt); its Session 41 USER confirmation stands.
-- All blueprints, plans, work orders and implementation blueprints are tracked in git; 8 PRs MERGED, none open; `main` tracks `origin/main` and the current fixes live uncommitted on local `fix/patrol-replay-audio` (no commit/push/merge/export without Glenn's explicit word).
+- All blueprints, plans, work orders and implementation blueprints are tracked in git; `main` tracks `origin/main` (`a0861d9`). `fix/patrol-replay-audio` (`CP-115..CP-119`) is committed locally at `7aa5515`, and `feat/godot-48-turbo` (`GT-1` / `CP-120`) is committed locally on top of it — awaiting Glenn's explicit word before `git push` / `gh pr create` / `git merge`.
 - 2026-12-23 fix branch: patrol RNG isolation, replay fidelity/scrubbing, LAN protocol v2 with acknowledged launch and terminal result agreement, floor-carrying Tap-In with resume repair, rules-revision-2 floor smoke/gas/sound/recon isolation, campaign profile continuity and defeat grading, plus planning-camera/touch fixes. Headless/localhost evidence is recorded under CP-115–CP-119 in `CHECKPOINTS.md`; Android touch/visual and two-device Wi-Fi checks are still USER gates.
 - Wiring audit: 169 scripts / 17 scenes parse clean (`parse_all`), strict asset scan passes with zero failures/warnings, and the pre-clean archive verifies (271 files; 43 working imports in place).
 - Generated `.import` churn was reverted; `screenshots/` and the two art-pack zips are local QA/source artifacts left untracked.
@@ -44,7 +44,8 @@
 │   ├── determinism_harness.gd        ← `-s` SceneTree harness: 14/14 PASS (CP-040 stances, CP-042 tactical actions, CP-043 FoF override added)
 │   └── simclock_probe.tscn/.gd       ← CP-020 cap-flip evidence
 ├── builds\                           ← APK output (gitignored)
-├── blueprints\                       ← governance + BP canon (tracked in the repo)
+├── native\                           ← `.gdignore` + Rust `tacplan-sim` Q16.16 fixed-point seed core (`target\` gitignored)
+├── blueprints\                       ← governance + BP canon + engine master plans (tracked in the repo)
 └── docs\                             ← BUILD-IN-ANDROID-STUDIO.md (Route A guide + Route B blocker)
 ```
 
@@ -52,7 +53,8 @@
 
 | Tool | Path | Status |
 |------|------|--------|
-| Godot engine | `C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe` | ✅ project headless gates and CI baseline: **4.7.2-stable**; Godot 4.0 is historical |
+| Godot engine | `C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe` | ✅ project headless gates and CI baseline: **4.8-stable** (`4.8.stable.official.6b1d9928d`, 36 templates installed); 4.0 & 4.7.2 are historical |
+| Rust toolchain | `C:\Program Files\Rust stable MSVC 1.99\` (`rustc`/`cargo` 1.99.0) | ✅ installed (`x86_64-pc-windows-msvc`, `native/tacplan-sim` 5/5 PASS; Android `.so` target built in Linux CI) |
 | Android Studio | `C:\Program Files\Android\Android Studio\bin\studio64.exe` | ✅ installed (`...\jbr` missing `lib\jvm.cfg`; working JBR OpenJDK 25 at `C:\android\Android Studio\jbr`) |
 | Android SDK | `C:\android\sdk` (platforms `24,31,33–37`, build-tools `34–37`, NDK `27–30`, `platform-tools`) | ✅ present (lacks API 32 / build-tools 32.0.0 / NDK 23.2.8568313 for Godot 4.0 Gradle) |
 | Debug keystore | `C:\android\keystores\tacplan-debug.keystore` | ✅ outside repo |
@@ -77,7 +79,7 @@
 
 ## Known unknowns / open decisions
 
-- Headless CI and the verified Route A setup use Godot 4.7.2 with matching templates.
+- Headless CI and the verified Route A setup use Godot `4.8-stable` with matching templates (`4.8.stable`).
 - Package id: `com.tacplan.game` set in `export_presets.cfg` — DECISION D-010 formally open.
 - Art style: blueprint-schematic aesthetic assumed; no assets yet.
 - Facing is included in snapshot-based hashes. Cross-platform float behavior remains a verification concern.

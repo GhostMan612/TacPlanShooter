@@ -6,10 +6,10 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-12-23 (CP-115–CP-119 headless/localhost reconciliation on uncommitted `fix/patrol-replay-audio`; physical Android/Wi-Fi QA still pending)
-**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` (fix branch local/uncommitted)
+**Last updated:** 2026-12-24 (Phase GT-0 `fix/patrol-replay-audio` @ `7aa5515` + Phase GT-1 / CP-120 Godot `4.8-stable` upgrade & Rust `tacplan-sim` core on local `feat/godot-48-turbo`; push/PR & physical handset QA await Glenn)
+**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` @ `a0861d9` (local branches `fix/patrol-replay-audio` @ `7aa5515` & `feat/godot-48-turbo` awaiting push/PR word)
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
-**Godot:** 4.7.2.stable (`C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`) for headless gates & Route A export.
+**Godot:** 4.8.stable (`C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe`, `4.8.stable.official.6b1d9928d`) for headless gates & Route A export.
 
 ---
 
@@ -21,7 +21,7 @@
 
 All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-**All gates PASSED**: CP-110 (Godot **4.7.2-stable**, arm64 `PT_LOAD = 0x4000`, both auditors PASS, OP-09 p50 2789 µs <= 8000 µs) and CP-104D (USER confirmed on-device replay save/import/watch/scrub). Gold Master is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`. The 2026-12-23 remediation pass (CP-115–CP-119) is verified headlessly and over two-process localhost LAN on local `fix/patrol-replay-audio`; it is **not committed** and still needs Glenn's review plus physical Android touch/visual and two-device Wi-Fi playtesting.
+**All gates PASSED**: CP-110 (Godot 4.7.2), CP-104D (USER confirmed on-device replay save/import/watch/scrub), CP-115–CP-119 (committed locally on `fix/patrol-replay-audio` @ `7aa5515`), and **CP-120** (Godot **4.8-stable** upgrade on local `feat/godot-48-turbo`: 33/33 headless gates + 5/5 two-process LAN + 5/5 Rust `tacplan-sim` Q16.16 tests PASS, OP-09 p50 **2517 µs** <= 8000 µs, fresh `4.8-stable` arm64 APK `50,139,459` B passes `PT_LOAD = 0x4000` ELF & V3 signing audits). Gold Master is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`; local branches await Glenn's explicit word to push / open PRs plus physical Android touch/visual and two-device Wi-Fi playtesting.
 
 **Glenn is the only merge authority:** work lands as ready PRs; nothing commits, pushes, or merges without his explicit word (RULES.md §1.1, §5.2).
 
@@ -30,11 +30,11 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 ## Immediate next actions
 
-1. Glenn: review the uncommitted `fix/patrol-replay-audio` diff (stage by explicit path only; nothing is committed/pushed/merged). Then USER-build/install and confirm on-device: touch route drawing/tapping, AUTO on multi-floor maps, Tap-In near stairs/doors, follow/manual cameras, campaign retry after KIA/defeat, and LAN over Wi-Fi (launch acknowledgement, in-match Tap-In/go-codes, disconnect handling, simultaneous result screens).
-2. USER: build/install the Session 42 parity build and confirm on-device: CLEAR (`CLR`) node-menu mode, `WAIT A` amber SquadHud pill flipping to the operative mode on go-code issue, and the 3D `ALPHA GO — …` callout. CP-110's artifact and headless performance gates passed; device 60 Hz timing remains a separate USER observation gate.
-2. CP-104D re-verified 2026-12-06 on Moto G (`ZT4222BMWN`): OP-01 → `SAVE REPLAY` → Replay Vault `WATCH` hash-exact → scrub 182→91→182, `godot:E`/`AndroidRuntime:E` = 0 (after the FogLayer connect guard). BLU `B160V` visual sign-off completed 2026-12-07 (`7040016025040287`): non-black v1.0.0 Title and in-mission 2.5D / `CLEAR` node-menu / `SquadHud` pill captures at `screenshots\v110_final_blu_title.png` and `screenshots\v110_final_blu_in_mission.png`; logcat clean except the known harmless PowerVR RGBAFloat→RGBAHalf warning — dual-device visual QA 100% closed.
-2. USER: confirm the close-follow EXECUTION camera (42°, `FOLLOW`/`OVERVIEW` toggle), hero-scale sprites and amber lamps on both handsets; screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
-3. Optional 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`).
+1. **Glenn (Push / PR Gate):** Approve pushing & opening PRs for `fix/patrol-replay-audio` (`7aa5515`, `CP-115..CP-119`) and `feat/godot-48-turbo` (`CP-120`, Godot `4.8-stable` + engine master plans + Rust `tacplan-sim` core). Nothing is pushed or merged without explicit approval.
+2. **USER (On-Device QA of `4.8-stable` APK):** Install `builds\TacPlan-debug.apk` (`50,139,459` B, `4.8-stable`, `PT_LOAD = 0x4000`) on **Moto G (2025)** (`ZT4222BMWN`) and **BLU `B160V`** (`7040016025040287`) and verify: touch route drawing/tapping, AUTO on multi-floor maps, Tap-In near stairs/doors, follow/manual cameras, `CLEAR` (`CLR`) / `WAIT A` SquadHud pills, campaign retry after KIA/defeat, and 2-device Wi-Fi LAN match over UDP `7600`.
+3. **Next Engineering Phase (`GT-2` / `CP-121`):** Follow `blueprints\MASTER-PLAN-GODOT48-TURBO.md` Phase `GT-2` to split `planning_root.gd` (`2,744` LOC) into a `< 800` LOC orchestrator + `PlanningHudFactory` / `PlanningLifecycleController` / `PlanningCameraRig`, then proceed to `GT-3` (sim float purge / Q16.16 parity) and `GT-4` (Rust GDExtension `SimBridge`).
+- *Dual-device visual & replay QA baseline:* CP-104D (Moto G `ZT4222BMWN` + BLU `B160V` `7040016025040287`) closed 2026-12-06/07 (`0` `godot:E`/`AndroidRuntime:E`); close-follow 42° execution camera screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
+- *Optional:* 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`) with the `4.8-stable` APK.
 
 ## Gotchas / constraints (DO NOT FORGET)
 
@@ -61,4 +61,4 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 1. Update `CHANGELOG.md`; tick `CHECKLIST.md`; flip `CHECKPOINTS.md`; refresh `CURRENT_STATE.md`
 2. Rewrite "Where we are" + "Immediate next actions" HERE
-3. Commit code by explicit path (never commit `blueprints\`)
+3. Stage and commit by explicit path only upon Glenn's word (`blueprints\` is tracked; never commit binaries or `.import` churn)

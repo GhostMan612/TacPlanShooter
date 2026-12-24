@@ -120,6 +120,15 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ P3: `LOCKPICK` / `UNDERDOOR_CAM` / `SMOKE` + `GhostPreviewSim` collision preview (CP-112) — `[CQB_TOOLS] RESULT PASS failures=0` (Session 35).
 - ✅ P4: `SquadDoctrine` branch tree + loadout-to-sim skill/CP bridge + OP-02..OP-10 encounters (CP-113) — `[DOCTRINE] RESULT PASS failures=0` (Session 36).
 - ✅ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114) — `[VIEW3D_FOF] RESULT PASS failures=0` (Session 37).
-- ⬜ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — `AUDIT_ANDROID_SELF_TEST PASS` and 600-tick determinism PASS, but the 8000 µs local headless latency budget is not met; pending device/CI perf certification (Session 38).
-- ⬜ USER gate still open: CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025.
+- ✅ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — ✅ PASSED 2026-11-30 on Godot `4.7.2-stable` (`PT_LOAD = 0x4000`, `median_usec=2789`, CI `367 µs`), superseded by Godot `4.8-stable` `CP-120` (`median_usec=2517`, `PT_LOAD = 0x4000`).
+- ✅ USER gate closed: CP-104D device replay save/import/watch/scrub QA confirmed on Moto G 2025 (`ZT4222BMWN`) & BLU B160V (`7040016025040287`) (Sessions 41 & 44).
+
+## Godot 4.8+ Turbo Roadmap (MASTER-PLAN-GODOT48-TURBO, CP-120..CP-125)
+- ✅ GT-0: Protect & commit `fix/patrol-replay-audio` locally by explicit path (`7aa5515`, `CP-115..CP-119`, `.import` churn reverted).
+- ✅ GT-1: Godot `4.8-stable` upgrade, CI/workflow bump (`m65`), 33/33 headless + 5/5 LAN gates, 16 KB APK re-cert (`PT_LOAD = 0x4000`), OP-09 `2517 µs` median, and verified pure Rust `tacplan-sim` Q16.16 seed core (CP-120).
+- ⬜ GT-2: `PlanningRoot` modular split (`< 800` LOC orchestrator + `PlanningHudFactory` / `PlanningLifecycleController` / `PlanningCameraRig`, CP-121).
+- ⬜ GT-3: GDScript sim float purge & Q16.16 fixed-point determinism parity (CP-122).
+- ⬜ GT-4: Rust GDExtension drop-in acceleration (`SimBridge` + Android `.so` `0x4000` CI build, CP-123).
+- ⬜ GT-5: Godot 4.8 `gl_compatibility` `Decal` upgrades & Route B Android `ThermalStatus` plugin (CP-124).
+- ⬜ GT-6: Dual-handset (`Moto G 2025` + `BLU B160V`) 60 Hz & Wi-Fi lockstep certification (CP-125 USER).
 
