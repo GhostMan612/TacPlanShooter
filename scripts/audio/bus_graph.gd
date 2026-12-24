@@ -27,6 +27,13 @@ const SENDS: Dictionary = {
 }
 
 
+static func start_playback(player: AudioStreamPlayer) -> void:
+	# The headless dummy mixer can retain voices across immediate shutdown.
+	# Still load the real streams and configure their buses for smoke tests.
+	if DisplayServer.get_name() != "headless":
+		player.play()
+
+
 static func ensure_buses() -> void:
 	for n in BUSES:
 		if AudioServer.get_bus_index(n) < 0:

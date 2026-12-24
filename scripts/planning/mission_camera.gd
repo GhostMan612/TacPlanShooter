@@ -12,15 +12,18 @@ const EXECUTION_ZOOM_MAX := 2.8
 
 var _viewport_px := Vector2(1080, 1920)
 var _finger_offset := Vector2.ZERO
+var manual_override := false
 
 
 func set_finger_offset(v: Vector2) -> void:
-	_finger_offset = v
-	pan_by(-v)
+	var base := position - _finger_offset
+	position = base + v / zoom.x
 	clamp_to_limits()
+	_finger_offset = position - base
 
 
 func configure_for_map(map_px: Vector2, viewport_px: Vector2, padding := 48.0) -> void:
+	manual_override = false
 	_viewport_px = viewport_px
 	limit_left = -int(padding)
 	limit_top = -int(padding)
@@ -38,6 +41,7 @@ func set_viewport_size(viewport_px: Vector2) -> void:
 
 
 func pan_by(screen_delta: Vector2) -> void:
+	manual_override = true
 	position -= screen_delta / zoom.x
 	clamp_to_limits()
 
@@ -48,6 +52,7 @@ func apply_uniform_zoom(target: float) -> void:
 
 
 func zoom_about(target: float, screen_point: Vector2) -> void:
+	manual_override = true
 	var offset_px := screen_point - _viewport_px * 0.5
 	var anchor := position + offset_px / zoom.x
 	zoom = Vector2.ONE * clampf(target, MIN_ZOOM, MAX_ZOOM)
@@ -60,6 +65,7 @@ func base_zoom() -> float:
 
 
 func follow_world(world_pos: Vector2, intensity: float = 0.0) -> void:
+	manual_override = false
 	var target := clampf(lerpf(EXECUTION_ZOOM_MIN, EXECUTION_ZOOM_MAX, clampf(intensity, 0.0, 1.0)), MIN_ZOOM, MAX_ZOOM)
 	zoom = Vector2.ONE * target
 	position = world_pos

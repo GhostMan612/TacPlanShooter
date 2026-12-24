@@ -57,7 +57,7 @@ Do not install software, modify system settings, or write to new locations outsi
    ```
    Concise explanatory comments are permitted where the code cannot carry the reason (invariants, cross-references to a finding/PR/Decision, non-obvious behavior). No `TODO`/`FIXME`/`XXX`/`HACK` stubs, no commented-out code, no long-form notes in code — those belong in `RULES.md`, the relevant blueprint, or the PR body. (Decision D-COMMENTS-01, §6.)
 3. **The blueprint is canon** for all gameplay/architecture numbers: `blueprints\architecture-blueprint-source.txt` (plain-text extraction of `Tactical Android Game Development.rtf`). Where implementation deviates, the deviation must be logged as a Decision in the BP's footer + CHANGELOG.
-4. **Typed GDScript everywhere** (`class_name` + static typing); autoload singletons only for SimClock/EventBus/TacticalAudio (the three autoloads in `project.godot`). The simulation layer (`scripts\sim\`) is pure autoload-free code (D-018). Test entry points under `tests\` are exempt from `class_name`.
+4. **Typed GDScript everywhere** (`class_name` + static typing); autoload singletons only for EventBus/ThermalSource/SimClock/TacticalAudio (the four autoloads in `project.godot`). The simulation layer (`scripts\sim\`) is pure autoload-free code (D-018). Test entry points under `tests\` are exempt from `class_name`.
 5. **Scene names are string-coupled**: any scene referenced by path in code or export presets must be updated in both places on rename.
 
 ---
@@ -81,7 +81,7 @@ Do not install software, modify system settings, or write to new locations outsi
 | UI modes | Strict modal design: Observation (pan/pinch) · Routing (long-press operative, camera finger-offset, PiP loupe) · radial Command Node menu along bottom arc. Progressive disclosure always. |
 | Audio | Dynamic ducking of ambient bus on breach/explosions; randomized radio squelch + telemetry blips on UI ops; operative damage → heartbeat drives a LowPassFilter over the mix. |
 | Long processes | Launch DETACHED (no `-Wait`) and poll logs — tool timeouts kill child processes. |
-| Verification signal | Godot 4.7.2 `--quit` exit codes are NOT a pass/fail signal — CI gates on log markers (`tools/ci_gate.sh`), never the exit code. Filter logs for `ERROR|SCRIPT ERROR|Parse` instead. |
+| Verification signal | Godot 4.8 `--quit` exit codes are NOT a pass/fail signal — CI gates on log markers (`tools/ci_gate.sh`), never the exit code. Filter logs for `ERROR|SCRIPT ERROR|Parse` instead. |
 | Parse-check scope | `--check-only --script` compiles standalone WITHOUT autoload globals — scripts referencing autoloads fail there by design; the project-level headless boot is the authoritative gate. |
 | Class cache | Adding a NEW `class_name` breaks dependent-script compilation on the FIRST editor import afterwards ("Identifier not declared") — run the headless editor import TWICE before judging; second pass refreshes the global class cache. |
 

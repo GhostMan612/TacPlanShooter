@@ -177,7 +177,7 @@ func pick_target(shooter: SimOperative, all: Array[SimOperative], world: SimWorl
 			continue
 		if not segs_by_floor.has(shooter.floor_idx):
 			segs_by_floor[shooter.floor_idx] = world.map_on_floor(shooter.floor_idx).get_wall_segments()
-		if not line_clear(shooter.pos, t.pos, segs_by_floor[shooter.floor_idx]):
+		if world.smoke_blocks_sight(shooter.pos, t.pos, shooter.floor_idx) or not line_clear(shooter.pos, t.pos, segs_by_floor[shooter.floor_idx]):
 			continue
 		if d < best_d or (d == best_d and best != null and t.id < best.id):
 			best = t
@@ -259,7 +259,7 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
 	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
 	var hit := world.rng.next_float() < acc
-	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
+	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed", shooter.floor_idx)
 	world.ballistics.apply_suppression(target.id, maxi(world.ballistics.suppressed_ticks(target.id), SUPPRESS_TICKS))
 	if world.ai.enemies.has(target.id):
 		var brain: EnemyAi = world.ai.enemies[target.id]
@@ -327,7 +327,7 @@ func _fire_blind(world: SimWorld, shooter: SimOperative, pos: Vector2) -> void:
 	else:
 		shooter.ammo = maxi(shooter.ammo - 1, 0)
 	shooter.facing_deg = angle_to(shooter.pos, pos)
-	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
+	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed", shooter.floor_idx)
 	world.journal.append({"t": world.tick, "ev": &"shot", "op": shooter.id, "target": -1, "hit": false, "dmg": 0})
 
 
@@ -338,6 +338,8 @@ func _fire_blind(world: SimWorld, shooter: SimOperative, pos: Vector2) -> void:
 # fire or the drone is already gone.
 func engage_drone(world: SimWorld, shooter: SimOperative, drone: SimDrone) -> bool:
 	if drone == null or drone.destroyed:
+		return false
+	if world.rules_revision >= 2 and (shooter.floor_idx != 0 or world.smoke_blocks_sight(shooter.pos, drone.pos, 0)):
 		return false
 	if not can_fire(world, shooter):
 		return false
@@ -351,7 +353,7 @@ func engage_drone(world: SimWorld, shooter: SimOperative, drone: SimDrone) -> bo
 	var dist := shooter.pos.distance_to(drone.pos)
 	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
 	var hit := world.rng.next_float() < acc
-	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed")
+	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed", shooter.floor_idx)
 	world.journal.append({"t": world.tick, "ev": &"shot", "op": shooter.id, "target": -1, "drone": drone.id, "hit": hit, "dmg": 0})
 	if hit:
 		drone.destroyed = true

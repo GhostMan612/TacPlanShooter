@@ -53,7 +53,14 @@ func _ensure_players() -> void:
 		p.bus = _bus
 		var path := "res://assets/audio/" + String(n) + ".wav"
 		if ResourceLoader.exists(path):
-			p.stream = ResourceLoader.load(path, "AudioStream") as AudioStream
+			# The shipped WAVs have no loop markers. Keep cue-specific changes
+			# local to this player, including when the same sample is cached.
+			var music := ResourceLoader.load(path, "AudioStreamWAV", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
+			if music != null and music.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+				music.loop_begin = 0
+				music.loop_end = roundi(music.get_length() * music.mix_rate)
+				music.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			p.stream = music
 		p.volume_db = SILENT_DB
 		add_child(p)
 		_players.append(p)
@@ -70,6 +77,15 @@ func _bind_event_bus() -> void:
 		bus.connect("breach_detonated", _on_breach_detonated)
 	if bus.has_signal("mission_completed") and not bus.is_connected("mission_completed", _on_mission_completed):
 		bus.connect("mission_completed", _on_mission_completed)
+	if bus.has_signal("phase_changed") and not bus.is_connected("phase_changed", _on_phase_changed):
+		bus.connect("phase_changed", _on_phase_changed)
+
+
+func _on_phase_changed(phase: int) -> void:
+	# Leaving execution (including replay and reset) always ends combat music.
+	var clock := get_node_or_null("/root/SimClock")
+	if clock != null and phase == clock.Phase.PLANNING:
+		set_cue(int(CueState.PLANNING))
 
 
 func _process(delta: float) -> void:
@@ -85,6 +101,8 @@ func _process(delta: float) -> void:
 			cur = maxf(target, cur - step)
 		_weights[i] = cur
 		_players[i].volume_db = lerpf(SILENT_DB, 0.0, cur)
+		if i != track and cur == 0.0 and _players[i].playing:
+			_players[i].stop()
 
 
 func _play(idx: int, instant: bool = false) -> void:
@@ -99,7 +117,7 @@ func _play(idx: int, instant: bool = false) -> void:
 			_weights[i] = 1.0 if i == track else 0.0
 			_players[i].volume_db = 0.0 if i == track else SILENT_DB
 		if i == track and is_inside_tree() and _players[i].stream != null and not _players[i].playing:
-			_players[i].play()
+			BusGraph.start_playback(_players[i])
 
 
 func set_cue(cue_state: int, instant: bool = false) -> void:
