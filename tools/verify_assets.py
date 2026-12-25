@@ -106,8 +106,40 @@ def png_alpha(path: Path) -> tuple:
     return (True, raw[4])
 
 
+def _reference_files(root: Path):
+    """Walk runtime sources, skipping Godot-ignored trees and local QA copies."""
+    for folder, dirs, files in os.walk(root):
+        base = Path(folder)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and
+                   d not in {"tmp", "_archive", "builds", "android", "tests"} and
+                   not (base / d / ".gdignore").exists()]
+        for name in files:
+            path = base / name
+            if path.suffix.lower() in REVERSE_SCAN_SUFFIXES:
+                yield path
+
+
+def _external_resources(root: Path, path: Path, text: str):
+    """Yield project-relative paths from Godot's ext_resource declarations."""
+    for block in re.findall(r"^\s*\[ext_resource\b[^\]]*\]", text, re.MULTILINE):
+        match = re.search(r'\bpath="([^"]+)"', block)
+        if not match:
+            continue
+        target = match.group(1)
+        if target.startswith("res://"):
+            candidate = root / target[6:]
+        elif "://" not in target:
+            candidate = path.parent / target
+        else:
+            continue
+        try:
+            yield Path(os.path.normpath(candidate)).relative_to(root).as_posix()
+        except ValueError:
+            continue
+
+
 def _collect_references(root: Path) -> set:
-    """Every literal res:// path mentioned in code/scene/resource/data files.
+    """Literal res:// paths and relative scene/resource dependencies.
 
     Only exact paths are collected: a directory mention such as
     "res://assets/icons/" does not by itself mark the files under it as
@@ -115,16 +147,14 @@ def _collect_references(root: Path) -> set:
     """
     pattern = re.compile(r"res://[A-Za-z0-9_./-]+")
     refs = set()
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in REVERSE_SCAN_SUFFIXES:
-            continue
-        if ".git" in path.parts or ".godot" in path.parts:
-            continue
+    for path in _reference_files(root):
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
         refs.update(pattern.findall(text))
+        if path.suffix.lower() in {".tscn", ".tres"}:
+            refs.update("res://" + rel for rel in _external_resources(root, path, text))
     return refs
 
 
@@ -257,12 +287,9 @@ def _collect_3d_textures(root: Path) -> set:
     the --game reference check's job, not this one's.
     """
     res_pat = re.compile(r"res://[A-Za-z0-9_./-]+\.(?:png|jpg|jpeg|svg)")
-    ext_block = re.compile(r"\[ext_resource[^\]]*\]")
     refs = set()
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in {".gd", ".tscn", ".tres"}:
-            continue
-        if ".git" in path.parts or ".godot" in path.parts:
+    for path in _reference_files(root):
+        if path.suffix.lower() not in {".gd", ".tscn", ".tres"}:
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
@@ -272,21 +299,8 @@ def _collect_3d_textures(root: Path) -> set:
             continue
         for match in res_pat.findall(text):
             refs.add(match.replace("res://", ""))
-        for block in ext_block.findall(text):
-            if 'type="Texture2D"' not in block:
-                continue
-            pm = re.search(r'path="([^"]+)"', block)
-            if not pm:
-                continue
-            target = pm.group(1)
-            if target.startswith("res://"):
-                refs.add(target.replace("res://", ""))
-                continue
-            cand = Path(os.path.normpath(path.parent / target))
-            try:
-                refs.add(cand.relative_to(root).as_posix())
-            except ValueError:
-                continue
+        refs.update(rel for rel in _external_resources(root, path, text)
+                    if Path(rel).suffix.lower() in TEXTURE_SUFFIXES)
     out = set()
     for rel in refs:
         if Path(rel).suffix.lower() == ".svg":
@@ -347,10 +361,7 @@ def main() -> int:
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     ap.add_argument("--game", action="store_true")
     ap.add_argument("--fail-on-unreferenced", action="store_true",
-                    help="m36: fail the gate on unreferenced assets instead of "
-                    "only reporting them (off by default; do not flip on until "
-                    "the check follows .tres-relative references — the vendored "
-                    "pack's live files are reported as unreferenced today)")
+                    help="Fail the gate on unreferenced assets (report only by default).")
     args = ap.parse_args()
     root = Path(args.root).resolve()
     failures = 0
@@ -525,19 +536,7 @@ def main() -> int:
                     continue
                 print(f"MISSING REFERENCE {match} in {rel}")
                 failures += 1
-        # m36: reverse dead-asset check. The forward check above proves
-        # referenced paths exist; this proves assets are referenced at all.
-        # REPORT-ONLY by default: PR-I deleted the audit's known-dead sets
-        # (per-theme atlases, raster icons, screen refs, portraits,
-        # vehicle/drone sprites, the pack's android_icons/raw/screens
-        # files), but the vendored pack's live sprites/tilesets are still
-        # reported: the check only sees literal res:// paths, and the pack
-        # is referenced through relative .tres chains, not res:// paths.
-        # Pass --fail-on-unreferenced (or move the flip into CI) once the
-        # check learns to follow .tres-relative references. An asset counts
-        # as referenced if its exact res:// path appears in a scanned file,
-        # or if it sits under a CONSTRUCTED_PATH_DIRS directory (dynamic
-        # loading, verified).
+        # Include relative dependencies in resources shipped by the export.
         refs = _collect_references(root)
         unreferenced = []
         for base in [root / "assets", root / "addons/tacplanshooter_themes",
@@ -556,7 +555,7 @@ def main() -> int:
         for rel in sorted(unreferenced):
             print(f"UNREFERENCED ASSET {rel}")
         if unreferenced:
-            print(f"UNREFERENCED ASSET count={len(unreferenced)} (report-only; pack files are .tres-relative references, see m36 comment)")
+            print(f"UNREFERENCED ASSET count={len(unreferenced)}")
             if args.fail_on_unreferenced:
                 failures += len(unreferenced)
             else:

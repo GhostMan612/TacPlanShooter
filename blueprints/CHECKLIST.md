@@ -93,7 +93,12 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ `scripts/view3d/` HD-2D view reads live `SimWorld` state only: batched MultiMesh floors/walls, Sprite3D actors, wall cutaway, 88°/52°/20° pitch, 90° yaw snap, toggle with zero sim rewrite.
 - ✅ Headless evidence: `parse_all` 100/15, `scene_smoke`, `map_validation`, `tileset_theme`, determinism, AAA, meta, audio, fog gates green.
 
-## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104) — CODE SHIPPED, CP-104D USER QA OPEN
+## M12 — Replay portability (WO-REPLAY-MANIFEST-PORTABILITY, CP-104)
+- ✅ CP-115: pre-change OP-02 replay, isolated patrol RNG, LAN peer compatibility/terminal confirmation and clean headless audio shutdown verified locally (2026-12-23); physical Wi-Fi play remains a separate USER gate.
+- ✅ CP-116: blind PvP, countdown, visibility, independent Tap-In/resumption, co-op, match results and extraction verified by headless scene and two-process localhost LAN tests; physical Wi-Fi/touch QA remains separate.
+- ✅ CP-117: 3D/2D cell-center alignment, floor visibility, touch gestures, route-node selection, AUTO preservation, follow/manual cameras and retry framing verified headlessly; hardware visual QA remains separate.
+- ✅ CP-118: deployed-profile health/KIA/XP/ribbons survive reordering and reload; replays and two-player runs leave the campaign save unchanged; explicit replans drop KIA operatives.
+- ✅ CP-119: smoke/gas/sound/recon floor and faction isolation, fog-mask smoke occlusion, snapshot restore/decay and historical replay compatibility verified (rules revision 2).
 - ✅ `ReplayManifest` schema v1: tick-0 snapshot + tick-indexed go-code/override stream + `final_state_hash` + `journal_digest` + `integrity_hash` (`scripts/sim/replay_manifest.gd`) — CP-104A PASS.
 - ✅ `ReplayPlayer.replay_into` re-issues inputs at `tick - 1` via `schedule_go_code()` / `apply_override()`; harness proves direct stream injection diverges (CP-104B PASS). `PlanningRoot.scrub_replay_to_tick()` unification deferred to Phase 2.
 - ⬜ `ReplayStore` atomic save/load with `.bak`, size/event/tick caps and sanitized filenames (`scripts/meta/replay_store.gd`, CP-104A/C). Filename/tick/event caps live in `ReplayManifest` today.
@@ -115,6 +120,15 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ P3: `LOCKPICK` / `UNDERDOOR_CAM` / `SMOKE` + `GhostPreviewSim` collision preview (CP-112) — `[CQB_TOOLS] RESULT PASS failures=0` (Session 35).
 - ✅ P4: `SquadDoctrine` branch tree + loadout-to-sim skill/CP bridge + OP-02..OP-10 encounters (CP-113) — `[DOCTRINE] RESULT PASS failures=0` (Session 36).
 - ✅ P5: procedural 8-dir sheets + hostage/breach-light 3D + `FofConeGizmo` + 2D/2.5D toggle (CP-114) — `[VIEW3D_FOF] RESULT PASS failures=0` (Session 37).
-- ⬜ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — `AUDIT_ANDROID_SELF_TEST PASS` and 600-tick determinism PASS, but the 8000 µs local headless latency budget is not met; pending device/CI perf certification (Session 38).
-- ⬜ USER gate still open: CP-104D device replay save/import/watch QA on BLU B160V and Moto G 2025.
+- ✅ P6: 16 KB ELF artifact auditor + 600-tick OP-09 perf/stress benchmark + Gold Master governance sync (CP-110) — ✅ PASSED 2026-11-30 on Godot `4.7.2-stable` (`PT_LOAD = 0x4000`, `median_usec=2789`, CI `367 µs`), superseded by Godot `4.8-stable` `CP-120` (`median_usec=2517`, `PT_LOAD = 0x4000`).
+- ✅ USER gate closed: CP-104D device replay save/import/watch/scrub QA confirmed on Moto G 2025 (`ZT4222BMWN`) & BLU B160V (`7040016025040287`) (Sessions 41 & 44).
+
+## Godot 4.8+ Turbo Roadmap (MASTER-PLAN-GODOT48-TURBO, CP-120..CP-125)
+- ✅ GT-0: Protect & commit `fix/patrol-replay-audio` locally by explicit path (`7aa5515`, `CP-115..CP-119`, `.import` churn reverted).
+- ✅ GT-1: Godot `4.8-stable` upgrade, CI/workflow bump (`m65`), 33/33 headless + 5/5 LAN gates, 16 KB APK re-cert (`PT_LOAD = 0x4000`), OP-09 `2517 µs` median, and verified pure Rust `tacplan-sim` Q16.16 seed core (CP-120).
+- ✅ GT-2: `PlanningRoot` modular 5-controller split (`2,744 -> 453` LOC orchestrator + `PlanningContext` / `MissionBootstrapper` / `RouteAuthoringController` / `PlanningHudPresenter` / `MultiplayerMatchCoordinator` / `ReplayPlaybackController`, CP-121) — `[GT2_SPLIT] RESULT PASS failures=0`, 34/34 headless + 5/5 LAN PASS.
+- ✅ GT-3: Zero-crate Rust GDExtension drop-in acceleration (`TacPlanNativeSim` + `SimBackend` dual-path adapter + `native_parity_harness` `229.9×–407.8×` speedup + OP-09 `821 µs` + Android `.so` `0x4000` CI audit, CP-122) — `[NATIVE_PARITY] RESULT PASS failures=0`, 35/35 headless + 5/5 LAN PASS.
+- ⬜ GT-4: Godot 4.8 `gl_compatibility` `Decal` upgrades & Route B Android `ThermalStatus` plugin (CP-123).
+- ⬜ GT-5: Full 47-site sim float purge & Q16.16 fixed-point cross-ISA (`x86_64 <-> arm64`) LAN parity (CP-124).
+- ⬜ GT-6: Dual-handset (`Moto G 2025` + `BLU B160V`) 60 Hz & Wi-Fi lockstep certification (CP-125 USER).
 

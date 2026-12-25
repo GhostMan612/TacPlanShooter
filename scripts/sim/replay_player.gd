@@ -12,12 +12,15 @@ static func normalize_event(e: Variant) -> Dictionary:
 		if d.has("kind"):
 			return d.duplicate(true)
 		if d.has("t") and d.has("code"):
-			return {
+			var event := {
 				"kind": ReplayManifest.GO_CODE_KIND,
 				"tick": int(d["t"]),
 				"seq": 0,
 				"code": String(d["code"]),
 			}
+			if d.has("faction_id"):
+				event["faction_id"] = int(d.faction_id)
+			return event
 		if d.has("tick") and d.has("op_id"):
 			return {
 				"kind": ReplayManifest.OVERRIDE_KIND,
@@ -37,27 +40,10 @@ static func normalize_event(e: Variant) -> Dictionary:
 
 
 static func events_for_scrub(go_codes: Array, overrides: Array) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for e in go_codes:
-		var n := normalize_event(e)
-		if not n.is_empty():
-			out.append(n)
-	for e in overrides:
-		var n := normalize_event(e)
-		if not n.is_empty():
-			out.append(n)
-	out.sort_custom(func(a, b):
-		var ta := int(a.get("tick", 0))
-		var tb := int(b.get("tick", 0))
-		if ta != tb:
-			return ta < tb
-		return int(a.get("seq", 0)) < int(b.get("seq", 0))
-	)
-	return out
+	return ordered_events(go_codes + overrides)
 
 
-static func replay_into(world: SimWorld, snapshot_data: Dictionary, events: Array, target_tick: int) -> bool:
-	world.restore_from_data(snapshot_data)
+static func ordered_events(events: Array) -> Array[Dictionary]:
 	var ordered: Array[Dictionary] = []
 	for e in events:
 		var n := normalize_event(e)
@@ -70,8 +56,20 @@ static func replay_into(world: SimWorld, snapshot_data: Dictionary, events: Arra
 			return ta < tb
 		return int(a.get("seq", 0)) < int(b.get("seq", 0))
 	)
+	return ordered
+
+
+static func apply_event(world: SimWorld, event: Dictionary) -> void:
+	if String(event.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
+		world.schedule_go_code(StringName(String(event.get("code", ""))), int(event.get("faction_id", -1)))
+	else:
+		world.apply_override(OverrideCommand.from_dict(event.get("data", {})))
+
+
+static func replay_into(world: SimWorld, snapshot_data: Dictionary, events: Array, target_tick: int) -> bool:
+	world.restore_from_data(snapshot_data)
 	var target := maxi(0, target_tick)
-	for e in ordered:
+	for e in ordered_events(events):
 		var t := int(e.get("tick", 0))
 		if t > target:
 			break
@@ -81,20 +79,14 @@ static func replay_into(world: SimWorld, snapshot_data: Dictionary, events: Arra
 			world.step()
 		if world.tick != t - 1:
 			return false
-		if String(e.get("kind", "")) == ReplayManifest.GO_CODE_KIND:
-			world.schedule_go_code(StringName(String(e.get("code", ""))))
-		else:
-			world.apply_override(OverrideCommand.from_dict(e.get("data", {})))
+		apply_event(world, e)
 	while world.tick < target:
 		world.step()
 	return true
 
 
 static func manifest_events(manifest: ReplayManifest) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for e in manifest.input_stream:
-		out.append(e.duplicate(true))
-	return out
+	return ordered_events(manifest.input_stream)
 
 
 static func journal_digest_for(world: SimWorld) -> String:
@@ -133,7 +125,7 @@ static func verify(manifest: ReplayManifest) -> Dictionary:
 	var ok := actual == manifest.final_state_hash and digest == manifest.journal_digest
 	return {
 		"ok": ok,
-		"reason": "" if ok else "state_hash",
+		"reason": "" if ok else ("state_hash" if actual != manifest.final_state_hash else "journal_digest"),
 		"expected": manifest.final_state_hash,
 		"actual": actual,
 		"journal_expected": manifest.journal_digest,

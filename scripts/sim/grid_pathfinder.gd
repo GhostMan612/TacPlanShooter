@@ -18,6 +18,12 @@ const ORTHO: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1),
 # operative steps into it. Map-connectivity checks use it for the same
 # reason: a closed door is a breachable connection, not a missing one.
 static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
+	if SimBackend.is_using_native():
+		return SimBackend.find_path(map, start, goal, through_doors)
+	return _find_path_gd(map, start, goal, through_doors)
+
+
+static func _find_path_gd(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
 	var g: Dictionary = {}
 	var closed: Dictionary = {}
 	var parent: Dictionary = {}

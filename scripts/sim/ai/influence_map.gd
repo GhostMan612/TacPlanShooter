@@ -16,6 +16,7 @@ var danger: PackedInt32Array = PackedInt32Array()
 var cover: PackedInt32Array = PackedInt32Array()
 var smoke: PackedInt32Array = PackedInt32Array()
 var smoke_zones: Array[Dictionary] = []
+var smoke_edges: Array = []
 var _cone_cache: Dictionary = {}
 var _cone_sig: int = -1
 
@@ -30,6 +31,8 @@ func setup(w: int, h: int) -> void:
 	danger.fill(0)
 	cover.fill(0)
 	smoke.fill(0)
+	smoke_zones.clear()
+	smoke_edges.clear()
 
 
 func ensure_size(map: GreyboxMap) -> void:
@@ -49,6 +52,10 @@ func _in_grid(cell: Vector2i) -> bool:
 
 func clear_dynamic(current_tick: int) -> void:
 	danger.fill(0)
+	if smoke_zones.is_empty():
+		smoke.fill(0)
+		smoke_edges.clear()
+		return
 	smoke.fill(0)
 	var keep: Array[Dictionary] = []
 	for z in smoke_zones:
@@ -66,14 +73,17 @@ func clear_dynamic(current_tick: int) -> void:
 				var dy: int = y - cy
 				if dx * dx + dy * dy <= r2:
 					smoke[y * width + x] = 1
-	smoke_zones = keep
+	if keep.size() != smoke_zones.size():
+		smoke_zones = keep
+		_rebuild_smoke_edges()
 
 
 func add_smoke_zone(cell: Vector2i, radius_cells: int, until_tick: int) -> void:
+	radius_cells = maxi(radius_cells, 1)
 	smoke_zones.append({
 		"cx": cell.x,
 		"cy": cell.y,
-		"radius": maxi(radius_cells, 1),
+		"radius": radius_cells,
 		"until_tick": until_tick,
 	})
 	var r2: int = radius_cells * radius_cells
@@ -85,6 +95,28 @@ func add_smoke_zone(cell: Vector2i, radius_cells: int, until_tick: int) -> void:
 				var idx: int = y * width + x
 				if idx >= 0 and idx < smoke.size():
 					smoke[idx] = 1
+	_rebuild_smoke_edges()
+
+
+# Both direct target selection and the visibility sweep use the same boundary.
+# Only rebuild when a cloud is added or expires.
+func _rebuild_smoke_edges() -> void:
+	smoke_edges.clear()
+	var seen := {}
+	for zone in smoke_zones:
+		var r: int = zone.radius
+		for y in range(maxi(0, zone.cy - r), mini(height, zone.cy + r + 1)):
+			for x in range(maxi(0, zone.cx - r), mini(width, zone.cx + r + 1)):
+				var cell := Vector2i(x, y)
+				if seen.has(cell) or not is_smoked(cell):
+					continue
+				seen[cell] = true
+				for dir in ORTHO:
+					if is_smoked(cell + dir):
+						continue
+					var mid := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(dir) * 0.5
+					var side := Vector2(dir).orthogonal() * 0.5
+					smoke_edges.append([mid - side, mid + side])
 
 
 func is_smoked(cell: Vector2i) -> bool:
@@ -446,6 +478,7 @@ static func from_dict(d: Dictionary) -> InfluenceMap:
 			"radius": int(z.get("radius", 1)),
 			"until_tick": int(z.get("until_tick", 0)),
 		})
+	m._rebuild_smoke_edges()
 	return m
 
 

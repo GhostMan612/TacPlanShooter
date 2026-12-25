@@ -22,6 +22,10 @@ var floor_maps: Array[GreyboxMap] = []
 # and the world RNG state are the same object.
 var rng := DeterministicRng.new()
 var rng_seed_value: int = 0
+# Record the rules with the mission. Pre-revision recordings used a single
+# influence map and allowed direct targeting through smoke.
+const RULES_REVISION := 2
+var rules_revision := RULES_REVISION
 var tick := 0
 var go_codes_issued := {}
 var go_code_stream: Array[Dictionary] = []
@@ -40,9 +44,14 @@ var tapin_player_cooldown: int = 0
 var tapin_unit_cooldowns: Dictionary = {}
 var tapin_bursts: Dictionary = {}
 var tapin_points: int = SimConstants.TAPIN_COMMAND_POINTS_MAX
+var _player_points := {}
+var _player_cooldowns := {}
+var _suspended_plans: Dictionary[int, CommandQueue] = {}
+var _suspended_bearings: Dictionary = {}
 var door_system := DoorSystem.new()
 var ballistics := BallisticsSuppression.new()
 var victory := VictoryConditions.new()
+var pvp: PvpMatch
 var switch_system := SwitchSystem.new()
 var special_objects := SpecialObjectSystem.new()
 var difficulty: int = int(SimConstants.Difficulty.VETERAN)
@@ -66,7 +75,7 @@ static func overlay_index(cell: Vector2i, width: int) -> int:
 
 func reset_overlays() -> void:
 	var n := maxi(1, map.width_cells * map.height_cells)
-	gas_map.resize(n)
+	gas_map.resize(n * maxi(1, floor_maps.size()))
 	damage_map.resize(n)
 	fog_map.resize(n)
 	gas_map.fill(0)
@@ -74,9 +83,17 @@ func reset_overlays() -> void:
 	fog_map.fill(255)
 
 
-func overlay_set(kind: StringName, cell: Vector2i, value: int) -> void:
-	var idx := overlay_index(cell, map.width_cells)
-	if idx < 0 or idx >= gas_map.size():
+func _overlay_cell(kind: StringName, cell: Vector2i, floor_idx: int) -> int:
+	if floor_idx < 0 or floor_idx >= floor_maps.size() or not map.in_bounds(cell):
+		return -1
+	if floor_idx != 0 and kind != &"gas":
+		return -1
+	return floor_idx * map.width_cells * map.height_cells + overlay_index(cell, map.width_cells)
+
+
+func overlay_set(kind: StringName, cell: Vector2i, value: int, floor_idx: int = 0) -> void:
+	var idx := _overlay_cell(kind, cell, floor_idx)
+	if idx < 0:
 		return
 	match kind:
 		&"gas": gas_map[idx] = clampi(value, 0, 255)
@@ -84,9 +101,9 @@ func overlay_set(kind: StringName, cell: Vector2i, value: int) -> void:
 		&"fog": fog_map[idx] = clampi(value, 0, 255)
 
 
-func overlay_get(kind: StringName, cell: Vector2i) -> int:
-	var idx := overlay_index(cell, map.width_cells)
-	if idx < 0 or idx >= gas_map.size():
+func overlay_get(kind: StringName, cell: Vector2i, floor_idx: int = 0) -> int:
+	var idx := _overlay_cell(kind, cell, floor_idx)
+	if idx < 0:
 		return 0
 	match kind:
 		&"gas": return gas_map[idx]
@@ -95,35 +112,39 @@ func overlay_get(kind: StringName, cell: Vector2i) -> int:
 	return 0
 
 
-func spread_gas(origin: Vector2i, radius: int, ticks: int) -> void:
-	for y in range(maxi(0, origin.y - radius), mini(map.height_cells, origin.y + radius + 1)):
-		for x in range(maxi(0, origin.x - radius), mini(map.width_cells, origin.x + radius + 1)):
+func spread_gas(origin: Vector2i, radius: int, ticks: int, floor_idx: int = 0) -> void:
+	var layer := map_on_floor(floor_idx)
+	for y in range(maxi(0, origin.y - radius), mini(layer.height_cells, origin.y + radius + 1)):
+		for x in range(maxi(0, origin.x - radius), mini(layer.width_cells, origin.x + radius + 1)):
 			var c := Vector2i(x, y)
-			if Vector2(c - origin).length() <= float(radius) and not map.is_solid(c):
-				overlay_set(&"gas", c, clampi(ticks * 16, 0, 255))
+			if (c - origin).length_squared() <= radius * radius and not layer.is_solid(c):
+				overlay_set(&"gas", c, clampi(ticks * 16, 0, 255), floor_idx)
 
 
 func tick_overlays() -> void:
 	for i in range(gas_map.size()):
 		if gas_map[i] > 0:
 			gas_map[i] = maxi(0, gas_map[i] - 16)
+	for i in range(damage_map.size()):
 		if damage_map[i] > 0:
 			damage_map[i] = maxi(0, damage_map[i] - 8)
 
 
 func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConstants.Difficulty.VETERAN)) -> void:
+	rules_revision = RULES_REVISION
 	map = GreyboxMap.from_dict(p_map.to_dict())
 	difficulty = clampi(p_difficulty, 0, 2)
-	reset_overlays()
 	floor_maps.clear()
 	floor_maps.append(map)
 	for fl in range(1, map.floor_count):
 		floor_maps.append(map.slice_map(fl))
+	reset_overlays()
 	rng = DeterministicRng.from_seed(seed_value)
 	rng_seed_value = seed_value
 	tick = 0
 	go_codes_issued.clear()
 	go_code_stream.clear()
+	squad_config = null
 	operatives.clear()
 	hostages.clear()
 	secured_enemies.clear()
@@ -135,6 +156,10 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 	override_stream.clear()
 	tapin_points = SimConstants.TAPIN_COMMAND_POINTS_MAX
 	tapin_player_cooldown = 0
+	_player_points.clear()
+	_player_cooldowns.clear()
+	_suspended_plans.clear()
+	_suspended_bearings.clear()
 	tapin_unit_cooldowns.clear()
 	tapin_bursts.clear()
 	drones.clear()
@@ -145,11 +170,12 @@ func setup(p_map: GreyboxMap, seed_value: int, p_difficulty: int = int(SimConsta
 	ai = AiCoordinator.new()
 	influence_map = ai.influence
 	cpu_commander = ai.commander
-	ai.influence.ensure_size(map)
+	ai.setup_floors(floor_maps)
 	combat = CombatSystem.new()
 	door_system = DoorSystem.new()
 	ballistics = BallisticsSuppression.new()
 	victory = VictoryConditions.new()
+	pvp = null
 	switch_system = SwitchSystem.new()
 	special_objects = SpecialObjectSystem.new()
 	_switch_visited.clear()
@@ -306,42 +332,275 @@ func _step_custody() -> void:
 				break
 
 
+func _owner_of(op_id: int) -> int:
+	var op := _find_operative_by_id(op_id)
+	return op.owner_peer_id if op != null else -1
+
+
+func tapin_points_for(op_id: int) -> int:
+	return int(_player_points.get(_owner_of(op_id), tapin_points))
+
+
+func tapin_cooldown_for(op_id: int) -> int:
+	return int(_player_cooldowns.get(_owner_of(op_id), tapin_player_cooldown))
+
+
+func _set_tapin_cooldown(op_id: int, ticks: int) -> void:
+	var owner := _owner_of(op_id)
+	if owner >= 0:
+		_player_cooldowns[owner] = ticks
+	else:
+		tapin_player_cooldown = ticks
+	tapin_unit_cooldowns[op_id] = SimConstants.TAPIN_UNIT_COOLDOWN_TICKS
+
+
+func tapin_handoff_remaining(op_id: int) -> int:
+	return maxi(0, int(tapin_bursts.get(op_id, 0)) - SimConstants.TAPIN_MAX_BURST_TICKS)
+
+
+func _last_override_for(op_id: int) -> OverrideCommand:
+	for i in range(override_stream.size() - 1, -1, -1):
+		if override_stream[i].op_id == op_id:
+			return override_stream[i]
+	return null
+
+
+func can_redirect(op_id: int) -> bool:
+	var op := _find_operative_by_id(op_id)
+	if op == null or not op.is_alive():
+		return false
+	if has_suspended_plan(op_id):
+		# The countdown advances before the next tick's input is processed.
+		var last := _last_override_for(op_id)
+		return tapin_handoff_remaining(op_id) == 0 and int(tapin_bursts[op_id]) > 1 and (last == null or not last.release_ai)
+	for active_id in _suspended_plans:
+		if _owner_of(active_id) == op.owner_peer_id:
+			return false
+	return tapin_points_for(op_id) > 0 and tapin_cooldown_for(op_id) <= 0 and int(tapin_unit_cooldowns.get(op_id, 0)) <= 0
+
+
 func apply_override(oc: OverrideCommand) -> void:
-	if tapin_player_cooldown > 0:
+	if oc.release_ai:
+		var last := _last_override_for(oc.op_id)
+		if oc.tick != tick + 1 or last == null or last.release_ai:
+			return
+		if last.preserve_plan:
+			if not has_suspended_plan(oc.op_id) and last.tick != oc.tick:
+				return
+		else:
+			# Legacy redirects replaced the plan and applied cooldown immediately.
+			_set_tapin_cooldown(oc.op_id, SimConstants.TAPIN_COOLDOWN_TICKS)
+		override_stream.append(OverrideCommand.from_dict(oc.to_dict()))
+		return
+	if oc.use_slot and oc.preserve_plan:
+		if oc.tick != tick + 1 or not can_redirect(oc.op_id):
+			return
+		var op := _find_operative_by_id(oc.op_id)
+		if op == null or (oc.target_floor >= 0 and oc.target_floor != op.floor_idx):
+			return
+		var goal := Vector2i(oc.move_dir)
+		if Vector2(goal) != oc.move_dir or not can_reach_redirect(op, goal):
+			return
+		if has_suspended_plan(oc.op_id):
+			# A new destination within the same burst neither spends another
+			# point nor resets the timeout.
+			override_stream.append(OverrideCommand.from_dict(oc.to_dict()))
+			return
+	if tapin_cooldown_for(oc.op_id) > 0:
 		return
 	var ucd: int = int(tapin_unit_cooldowns.get(oc.op_id, 0))
 	if ucd > 0:
 		return
-	if tapin_points <= 0:
+	var points := tapin_points_for(oc.op_id)
+	if points <= 0:
 		return
-	tapin_points -= 1
-	tapin_player_cooldown = SimConstants.TAPIN_HANDOFF_TICKS
-	tapin_unit_cooldowns[oc.op_id] = SimConstants.TAPIN_UNIT_COOLDOWN_TICKS
 	var burst: int = int(tapin_bursts.get(oc.op_id, 0))
 	if burst >= SimConstants.TAPIN_MAX_BURST_TICKS:
 		return
+	var owner := _owner_of(oc.op_id)
+	if owner >= 0:
+		_player_points[owner] = points - 1
+	else:
+		tapin_points -= 1
+	_set_tapin_cooldown(oc.op_id, SimConstants.TAPIN_HANDOFF_TICKS)
 	tapin_bursts[oc.op_id] = burst + 1
 	override_stream.append(OverrideCommand.from_dict(oc.to_dict()))
 	journal.append({"t": oc.tick, "ev": &"override", "op": oc.op_id})
 
 
+func can_reach_redirect(op: SimOperative, goal: Vector2i) -> bool:
+	var fmap := map_on_floor(op.floor_idx)
+	return not fmap.is_solid(goal) and not GridPathfinder.find_path(fmap, GridUtil.cell_of(op.pos), goal).is_empty()
+
+
 func release_tapin(op_id: int) -> void:
-	tapin_player_cooldown = SimConstants.TAPIN_COOLDOWN_TICKS
-	tapin_unit_cooldowns[op_id] = SimConstants.TAPIN_UNIT_COOLDOWN_TICKS
+	var release := OverrideCommand.new()
+	release.tick = tick + 1
+	release.op_id = op_id
+	release.release_ai = true
+	apply_override(release)
+
+
+func has_suspended_plan(op_id: int) -> bool:
+	return _suspended_plans.has(op_id)
+
+
+func _stair_link_for(op: SimOperative, cmd: AgentCommand) -> Dictionary:
+	if op == null or cmd == null:
+		return {}
+	for link_value in map_on_floor(op.floor_idx).stair_links:
+		if not link_value is Dictionary:
+			continue
+		var link: Dictionary = link_value
+		if int(link.get("from_floor", -1)) != op.floor_idx or int(link.get("to_floor", -1)) != cmd.target_floor:
+			continue
+		var tc: Array = link.get("to_cell", [])
+		if tc.size() >= 2 and Vector2i(int(tc[0]), int(tc[1])) == cmd.target_cell:
+			return link
+	return {}
+
+
+func _last_move_target(queue: CommandQueue, before: int, floor_idx: int) -> Vector2i:
+	if queue == null:
+		return Vector2i(-1, -1)
+	for i in range(mini(before, queue.commands.size()) - 1, -1, -1):
+		var cmd := queue.commands[i]
+		if cmd.command_type == AgentCommand.CommandType.MOVE_TO_CELL and cmd.target_floor == floor_idx:
+			return cmd.target_cell
+	return Vector2i(-1, -1)
+
+
+func _insert_return_move(op: SimOperative, cell: Vector2i) -> void:
+	var mv := AgentCommand.new()
+	mv.command_type = AgentCommand.CommandType.MOVE_TO_CELL
+	mv.target_cell = cell
+	mv.target_floor = op.floor_idx
+	op.queue.commands.insert(op.queue.cursor, mv)
+	for i in range(op.queue.commands.size()):
+		op.queue.commands[i].sequence_index = i
+
+
+func _action_would_fail(op: SimOperative, cmd: AgentCommand) -> bool:
+	var fmap := map_on_floor(op.floor_idx)
+	var target := cmd.target_cell
+	if not fmap.in_bounds(target):
+		return true
+	var center := Vector2(target) + Vector2(0.5, 0.5)
+	var range_cells := float(SimConstants.ACTION_MAX_RANGE_CELLS)
+	if op.pos.distance_squared_to(center) > range_cells * range_cells:
+		return true
+	if cmd.action_kind in [AgentCommand.ActionKind.BREACH_CHARGE, AgentCommand.ActionKind.LOCKPICK, AgentCommand.ActionKind.UNDERDOOR_CAM]:
+		return not fmap.door_cells.has(target)
+	return fmap.is_solid(target)
+
+
+func _stair_approach(op: SimOperative, cmd: AgentCommand, cmd_index: int) -> Vector2i:
+	var link := _stair_link_for(op, cmd)
+	if not link.is_empty():
+		var fc: Array = link.get("from_cell", [])
+		if fc.size() >= 2:
+			return Vector2i(int(fc[0]), int(fc[1]))
+	return _last_move_target(op.queue, cmd_index, op.floor_idx)
+
+
+# A Tap-In burst can end away from the cell the suspended plan expects.
+# Walking back first preserves stairs/actions instead of teleporting past
+# them or silently discarding them when they are out of range.
+func _repair_resumed_plan(op: SimOperative) -> void:
+	if op == null or op.queue == null:
+		return
+	var queue := op.queue
+	var next := queue.peek_next()
+	if next == null or next.command_type == AgentCommand.CommandType.MOVE_TO_CELL:
+		return
+	var idx := queue.cursor
+	var cmd := next
+	if cmd.command_type not in [AgentCommand.CommandType.USE_STAIRS, AgentCommand.CommandType.PERFORM_ACTION]:
+		var found := false
+		for i in range(queue.cursor, queue.commands.size()):
+			var ahead := queue.commands[i]
+			if ahead.command_type == AgentCommand.CommandType.MOVE_TO_CELL:
+				return
+			if ahead.command_type in [AgentCommand.CommandType.USE_STAIRS, AgentCommand.CommandType.PERFORM_ACTION]:
+				idx = i
+				cmd = ahead
+				found = true
+				break
+		if not found:
+			return
+	var approach := Vector2i(-1, -1)
+	if cmd.command_type == AgentCommand.CommandType.USE_STAIRS:
+		approach = _stair_approach(op, cmd, idx)
+	elif _action_would_fail(op, cmd):
+		approach = _last_move_target(queue, idx, op.floor_idx)
+	if approach.x < 0 or approach == GridUtil.cell_of(op.pos):
+		return
+	var fmap := map_on_floor(op.floor_idx)
+	if fmap.is_solid(approach) or GridPathfinder.find_path(fmap, GridUtil.cell_of(op.pos), approach).is_empty():
+		return
+	_insert_return_move(op, approach)
+
+
+func _resume_plan(op_id: int) -> void:
+	if not has_suspended_plan(op_id):
+		return
+	var op := _find_operative_by_id(op_id)
+	var cooldown := SimConstants.TAPIN_COOLDOWN_TICKS
+	if op != null and squad_config != null:
+		var scaled := squad_config.scaled_cooldown_ticks(_squad_name_of(op), cooldown)
+		cooldown = clampi(scaled, roundi(cooldown * 0.8), cooldown)
+	_set_tapin_cooldown(op_id, cooldown)
+	if op != null:
+		op.queue = _suspended_plans[op_id]
+		op.clear_pending_go_code()
+		op.active_path = PackedVector2Array()
+		op.path_index = 0
+		op.move_carry = 0.0
+		op.move_blocked_from = 0
+		op.halted = false
+		_repair_resumed_plan(op)
+		op.done = op.queue.is_complete()
+		if not op.done:
+			op.field_of_fire_deg = int(_suspended_bearings.get(op_id, -1))
+			if op.field_of_fire_deg >= 0:
+				op.facing_deg = op.field_of_fire_deg
+	_suspended_plans.erase(op_id)
+	_suspended_bearings.erase(op_id)
+	tapin_bursts.erase(op_id)
+
+
+static func _aim_redirect(op: SimOperative, aim_deg: float) -> void:
+	op.facing_deg = aim_deg
+	op.field_of_fire_deg = roundi(fposmod(aim_deg, 360.0)) % 360
 
 
 func _process_overrides() -> void:
 	for oc in override_stream:
 		if oc.tick != tick:
 			continue
+		if oc.release_ai:
+			_resume_plan(oc.op_id)
+			continue
 		for o in operatives:
 			if o.id != oc.op_id or not o.is_alive():
 				continue
 			if oc.use_slot:
-				o.facing_deg = oc.aim_deg
-				o.field_of_fire_deg = int(round(fposmod(oc.aim_deg, 360.0)))
 				var fmap := map_on_floor(o.floor_idx)
 				var goal := Vector2i(int(round(oc.move_dir.x)), int(round(oc.move_dir.y)))
+				if oc.preserve_plan and not has_suspended_plan(o.id):
+					# Keep the command cursor, then path from the new cell on release.
+					_suspended_plans[o.id] = o.queue
+					_suspended_bearings[o.id] = o.field_of_fire_deg
+					o.queue = CommandQueue.new(o.id)
+					tapin_bursts[o.id] = SimConstants.TAPIN_MAX_BURST_TICKS + SimConstants.TAPIN_HANDOFF_TICKS
+					tapin_unit_cooldowns.erase(o.id)
+					o.move_carry = 0.0
+				elif oc.preserve_plan:
+					_aim_redirect(o, oc.aim_deg)
+				else:
+					# Older recordings used immediate, permanent redirects.
+					o.facing_deg = oc.aim_deg
+					o.field_of_fire_deg = int(round(fposmod(oc.aim_deg, 360.0)))
 				if goal == GridUtil.cell_of(o.pos):
 					var empty: Array[AgentCommand] = []
 					o.queue.reset(empty)
@@ -373,14 +632,17 @@ func _process_overrides() -> void:
 					o.pos = cand
 
 
-func schedule_go_code(code: StringName) -> void:
-	go_code_stream.append({"t": tick + 1, "code": String(code)})
+func schedule_go_code(code: StringName, faction_id: int = -1) -> void:
+	var event := {"t": tick + 1, "code": String(code)}
+	if faction_id >= 0:
+		event["faction_id"] = faction_id
+	go_code_stream.append(event)
 
 
 func _process_go_code_stream() -> void:
 	for e in go_code_stream:
 		if int(e["t"]) == tick:
-			issue_go_code(StringName(String(e["code"])))
+			issue_go_code(StringName(String(e["code"])), int(e.get("faction_id", -1)))
 
 
 func _squad_name_of(o: SimOperative) -> StringName:
@@ -391,15 +653,21 @@ func _squad_name_of(o: SimOperative) -> StringName:
 	return SquadConfig.SQUADS[posmod(o.id, SquadConfig.SQUADS.size())]
 
 
-func issue_go_code(code: StringName) -> void:
-	if go_codes_issued.has(code):
+static func _go_key(code: StringName, faction_id: int) -> StringName:
+	return code if faction_id < 0 else StringName("%d:%s" % [faction_id, code])
+
+
+func issue_go_code(code: StringName, faction_id: int = -1) -> void:
+	if go_code_ready(code, faction_id):
 		return
-	go_codes_issued[code] = true
+	go_codes_issued[_go_key(code, faction_id)] = true
 	var released_squads: Array[StringName] = []
 	var released_ops: Array[int] = []
 	for sq in SquadConfig.SQUADS:
 		var squad_released := false
 		for o in operatives:
+			if faction_id >= 0 and o.faction_id != faction_id:
+				continue
 			if _squad_name_of(o) != sq:
 				continue
 			if o.pending_go_code != code and o.wait_code != code:
@@ -412,7 +680,7 @@ func issue_go_code(code: StringName) -> void:
 			journal.append({"t": tick, "ev": &"go_released", "op": o.id, "code": String(code)})
 		if squad_released:
 			released_squads.append(sq)
-	journal.append({
+	var release := {
 		"t": tick,
 		"ev": &"go_code_released",
 		"kind": &"go_code_released",
@@ -420,20 +688,43 @@ func issue_go_code(code: StringName) -> void:
 		"squads": released_squads,
 		"ops": released_ops,
 		"message": String(code).to_upper() + " GO",
-	})
-	journal.append({"t": tick, "ev": &"go_issued", "code": String(code)})
+	}
+	var issued := {"t": tick, "ev": &"go_issued", "code": String(code)}
+	if faction_id >= 0:
+		release["faction_id"] = faction_id
+		issued["faction_id"] = faction_id
+	journal.append(release)
+	journal.append(issued)
 
 
-func go_code_ready(code: StringName) -> bool:
-	return go_codes_issued.has(code)
+func go_code_ready(code: StringName, faction_id: int = -1) -> bool:
+	return go_codes_issued.has(code) or (faction_id >= 0 and go_codes_issued.has(_go_key(code, faction_id)))
 
 
 func heartbeat_radius_of(o: SimOperative) -> int:
 	return int(o.heartbeat_radius)
 
 
-func sound_event(cell: Vector2i, kind: StringName) -> void:
-	ai.blackboard.record_acoustic(cell, kind, tick)
+func sound_event(cell: Vector2i, kind: StringName, floor_idx: int = 0) -> void:
+	ai.blackboard.record_acoustic(cell, kind, tick, floor_idx if rules_revision >= 2 else 0)
+
+
+func smoke_blocks_sight(from: Vector2, to: Vector2, floor_idx: int) -> bool:
+	if rules_revision < 2:
+		return false
+	var field := ai.influence_for_floor(floor_idx)
+	if field.smoke_zones.is_empty():
+		return false
+	return field.is_smoked(GridUtil.cell_of(from)) or field.is_smoked(GridUtil.cell_of(to)) or not CombatSystem.line_clear(from, to, field.smoke_edges)
+
+
+func routes_settled() -> bool:
+	if operatives.is_empty() or not pending.is_empty() or not entities.is_empty():
+		return false
+	for op in operatives:
+		if op.is_alive() and (has_suspended_plan(op.id) or not (op.done or op.halted)):
+			return false
+	return true
 
 
 func check_mission() -> Dictionary:
@@ -506,6 +797,8 @@ func step() -> void:
 	_step_custody()
 	special_objects.step(self)
 	victory.step(self)
+	if pvp != null:
+		pvp.step(self)
 
 
 func _tick_drones() -> void:
@@ -532,10 +825,22 @@ func destroy_drone(id: int) -> void:
 
 
 func _tick_down_tapin() -> void:
+	for player in _player_cooldowns:
+		_player_cooldowns[player] = maxi(0, int(_player_cooldowns[player]) - 1)
 	for k in tapin_unit_cooldowns.keys():
 		tapin_unit_cooldowns[k] = int(tapin_unit_cooldowns[k]) - 1
 	for k in tapin_bursts.keys():
 		tapin_bursts[k] = int(tapin_bursts[k]) - 1
+		if not has_suspended_plan(k):
+			continue
+		var op := _find_operative_by_id(k)
+		if tapin_bursts[k] <= 0 or op == null or not op.is_alive():
+			_resume_plan(k)
+		elif tapin_bursts[k] == SimConstants.TAPIN_MAX_BURST_TICKS:
+			for command in override_stream:
+				if command.op_id == k and command.tick == tick - SimConstants.TAPIN_HANDOFF_TICKS:
+					_aim_redirect(op, command.aim_deg)
+					break
 
 
 func all_done() -> bool:
@@ -601,7 +906,7 @@ func snapshot_data() -> Dictionary:
 		"override_stream": _overrides_arr(),
 		"operatives": ops_arr,
 		"enemy_actors": enemies_arr,
-		"ai": ai.to_dict(),
+		"ai": ai.to_dict(rules_revision >= 2),
 		"combat": combat.to_dict(),
 		"drones": drones_arr,
 		"vehicles": vehicles_arr,
@@ -620,6 +925,27 @@ func snapshot_data() -> Dictionary:
 		"switch_system": switch_system.to_array(),
 		"switch_visited": _sorted_keys_arr(_switch_visited),
 	}
+	if rules_revision >= 2:
+		snap_out["rules_revision"] = rules_revision
+		if gas_map.count(0) != gas_map.size():
+			snap_out["gas"] = Array(gas_map)
+	if squad_config != null:
+		snap_out["squads"] = squad_config.to_dict()
+	if pvp != null:
+		snap_out["pvp"] = pvp.to_dict()
+	if not _player_points.is_empty():
+		snap_out["player_points"] = _int_dict_pairs(_player_points)
+	if not _player_cooldowns.is_empty():
+		snap_out["player_cooldowns"] = _int_dict_pairs(_player_cooldowns)
+	if not _suspended_plans.is_empty():
+		var queues := []
+		var ids := _suspended_plans.keys()
+		ids.sort()
+		for id in ids:
+			queues.append(_suspended_plans[id].to_dict())
+		snap_out["suspended_plans"] = queues
+		if not _suspended_bearings.is_empty():
+			snap_out["suspended_bearings"] = _int_dict_pairs(_suspended_bearings)
 	if not recon_pings.is_empty():
 		snap_out["recon_pings"] = recon_pings.duplicate(true)
 	if not hostages.is_empty():
@@ -671,9 +997,15 @@ static func _pairs_to_int_dict(pairs: Array) -> Dictionary:
 
 
 func restore_from_data(d: Dictionary) -> void:
+	rules_revision = int(d.get("rules_revision", 1))
 	recon_pings.clear()
 	for rp in d.get("recon_pings", []):
-		recon_pings.append((rp as Dictionary).duplicate(true))
+		var ping: Dictionary = rp.duplicate(true)
+		for key in ["floor", "until_tick", "id", "faction_id"]:
+			if ping.has(key):
+				ping[key] = int(ping[key])
+		ping.cell = [int(ping.cell[0]), int(ping.cell[1])]
+		recon_pings.append(ping)
 	hostages.clear()
 	for hd in d.get("hostages", []):
 		hostages.append(SimHostage.from_dict(hd))
@@ -696,6 +1028,7 @@ func restore_from_data(d: Dictionary) -> void:
 	for s in d.get("go_issued", []):
 		go_codes_issued[StringName(String(s))] = true
 	map = GreyboxMap.from_dict(d.get("map", {}))
+	squad_config = SquadConfig.from_dict(d["squads"]) if d.get("squads") is Dictionary else null
 	floor_maps.clear()
 	floor_maps.append(map)
 	var extra: Array = d.get("floor_maps", [])
@@ -705,6 +1038,9 @@ func restore_from_data(d: Dictionary) -> void:
 	else:
 		for fl in range(1, map.floor_count):
 			floor_maps.append(map.slice_map(fl))
+	reset_overlays()
+	if d.get("gas") is Array and d.gas.size() == gas_map.size():
+		gas_map = PackedByteArray(d.gas)
 	pending.clear()
 	for e in d.get("pending", []):
 		var pending_row := {
@@ -730,7 +1066,17 @@ func restore_from_data(d: Dictionary) -> void:
 	entity_seq = int(d.get("entity_seq", entities.size()))
 	go_code_stream.clear()
 	for g in d.get("go_code_stream", []):
-		go_code_stream.append({"t": int(g["t"]), "code": String(g["code"])})
+		var event := {"t": int(g["t"]), "code": String(g["code"])}
+		if g.has("faction_id"):
+			event["faction_id"] = int(g["faction_id"])
+		go_code_stream.append(event)
+	_player_points = _pairs_to_int_dict(d.get("player_points", []))
+	_player_cooldowns = _pairs_to_int_dict(d.get("player_cooldowns", []))
+	_suspended_bearings = _pairs_to_int_dict(d.get("suspended_bearings", []))
+	_suspended_plans.clear()
+	for data in d.get("suspended_plans", []):
+		var queue := CommandQueue.from_dict(data)
+		_suspended_plans[queue.operative_id] = queue
 	tapin_points = int(d.get("tapin_points", SimConstants.TAPIN_COMMAND_POINTS_MAX))
 	tapin_player_cooldown = int(d.get("tapin_player_cooldown", 0))
 	tapin_unit_cooldowns = _pairs_to_int_dict(d.get("tapin_unit_cooldowns", []))
@@ -758,6 +1104,7 @@ func restore_from_data(d: Dictionary) -> void:
 	ballistics = BallisticsSuppression.new()
 	ballistics.suppression = _pairs_to_int_dict(d.get("suppression", []))
 	victory = VictoryConditions.from_dict(d.get("victory", {}))
+	pvp = PvpMatch.from_dict(d.pvp, floor_maps) if d.get("pvp") is Dictionary else null
 	switch_system = SwitchSystem.from_array(d.get("switch_system", []))
 	difficulty = clampi(int(d.get("difficulty", int(SimConstants.Difficulty.VETERAN))), 0, 2)
 	special_objects = SpecialObjectSystem.from_dict(d.get("special_objects", {}))
@@ -782,7 +1129,7 @@ func _process_pending() -> void:
 				journal.append({"t": tick, "ev": &"door_lockpicked", "cx": cell.x, "cy": cell.y, "floor": fl})
 			else:
 				door_system.breach(cell, &"c4")
-				sound_event(cell, &"door_breach")
+				sound_event(cell, &"door_breach", fl)
 				var blast_pos := Vector2(cell) + Vector2(0.5, 0.5)
 				for h in hostages:
 					# PF-K (P-m12): pure threshold check — compare squared distances.
@@ -797,11 +1144,13 @@ func _process_pending() -> void:
 func _step_operative(o: SimOperative) -> void:
 	if o.done or o.halted or not o.is_alive():
 		return
+	if tapin_handoff_remaining(o.id) > 0:
+		return
 	if o.cooldown_ticks > 0:
 		o.cooldown_ticks -= 1
 		return
 	if o.pending_go_code != &"":
-		if not go_codes_issued.has(o.pending_go_code):
+		if not go_code_ready(o.pending_go_code, o.faction_id):
 			return
 		o.clear_pending_go_code()
 		o.queue.advance_cursor()
@@ -827,7 +1176,7 @@ func _step_operative(o: SimOperative) -> void:
 				journal.append({"t": tick, "ev": &"fof_set", "op": o.id, "bearing": cmd.bearing_deg})
 				o.queue.advance_cursor()
 			AgentCommand.CommandType.WAIT_GO_CODE:
-				if go_codes_issued.has(cmd.go_code):
+				if go_code_ready(cmd.go_code, o.faction_id):
 					o.queue.advance_cursor()
 				else:
 					o.set_pending_go_code(cmd.go_code)
@@ -849,7 +1198,18 @@ func _step_operative(o: SimOperative) -> void:
 					journal.append({"t": tick, "ev": &"mode_set", "op": o.id, "mode": String(cmd.mode_name)})
 				o.queue.advance_cursor()
 			AgentCommand.CommandType.USE_STAIRS:
-				o.floor_idx = clampi(cmd.target_floor, 0, maxi(floor_maps.size() - 1, 0))
+				var from_cell := _stair_approach(o, cmd, o.queue.cursor)
+				var dest_floor := clampi(cmd.target_floor, 0, maxi(floor_maps.size() - 1, 0))
+				var dest_map := map_on_floor(dest_floor)
+				if from_cell.x < 0 or GridUtil.cell_of(o.pos) != from_cell or not dest_map.in_bounds(cmd.target_cell) or dest_map.is_solid(cmd.target_cell):
+					var fmap_now := map_on_floor(o.floor_idx)
+					if from_cell.x >= 0 and not fmap_now.is_solid(from_cell) and not GridPathfinder.find_path(fmap_now, GridUtil.cell_of(o.pos), from_cell).is_empty():
+						_insert_return_move(o, from_cell)
+						continue
+					journal.append({"t": tick, "ev": &"stairs_rejected", "op": o.id, "from_floor": o.floor_idx, "tx": int(cmd.target_cell.x), "ty": int(cmd.target_cell.y), "to_floor": dest_floor, "reason": "no_route_to_stairs" if from_cell.x >= 0 else "no_stair_approach"})
+					o.queue.advance_cursor()
+					continue
+				o.floor_idx = dest_floor
 				o.pos = Vector2(cmd.target_cell) + Vector2(0.5, 0.5)
 				o.active_path = PackedVector2Array()
 				o.path_index = 0
@@ -1080,23 +1440,28 @@ func _thrower_faction(op_id: int) -> int:
 
 
 func _apply_entity_effect(e: SimEntity) -> void:
-	if e.kind == int(AgentCommand.ActionKind.TEAR_GAS):
-		ai.influence.add_smoke_zone(GridUtil.cell_of(e.pos), 2, tick + 240)
-		return
-	if e.kind == int(AgentCommand.ActionKind.SMOKE):
+	if e.kind in [AgentCommand.ActionKind.TEAR_GAS, AgentCommand.ActionKind.SMOKE]:
 		var origin := GridUtil.cell_of(e.pos)
-		ai.influence.add_smoke_zone(origin, 2, tick + 240)
-		spread_gas(origin, 2, 12)
+		ai.influence_for_floor(e.floor_idx).add_smoke_zone(origin, 2, tick + 240)
+		if e.kind == int(AgentCommand.ActionKind.SMOKE):
+			spread_gas(origin, 2, 12, e.floor_idx if rules_revision >= 2 else 0)
 		return
 	if e.kind == int(AgentCommand.ActionKind.UNDERDOOR_CAM):
-		for eid_raw in enemy_actors.keys():
-			var enemy: SimOperative = enemy_actors[eid_raw]
-			if enemy != null and enemy.is_alive() and enemy.floor_idx == e.floor_idx:
-				# PF-K (P-m12): pure threshold check — compare squared distances.
-				if enemy.pos.distance_squared_to(e.pos) <= 5.5 * 5.5:
-					var ec := GridUtil.cell_of(enemy.pos)
-					recon_pings.append({"cell": [ec.x, ec.y], "floor": e.floor_idx, "until_tick": tick + 360, "id": enemy.id})
-		journal.append({"t": tick, "ev": &"underdoor_recon", "op": e.op_id, "pings": recon_pings.size()})
+		var faction := _thrower_faction(e.op_id)
+		var start := recon_pings.size() if rules_revision >= 2 else 0
+		var targets: Array = combat.actors(self) if rules_revision >= 2 else enemy_actors.values()
+		for enemy: SimOperative in targets:
+			if enemy == null or not enemy.is_alive() or enemy.floor_idx != e.floor_idx:
+				continue
+			if rules_revision >= 2 and enemy.faction_id == faction:
+				continue
+			if enemy.pos.distance_squared_to(e.pos) <= 5.5 * 5.5:
+				var ec := GridUtil.cell_of(enemy.pos)
+				var ping := {"cell": [ec.x, ec.y], "floor": e.floor_idx, "until_tick": tick + 360, "id": enemy.id}
+				if rules_revision >= 2:
+					ping["faction_id"] = faction
+				recon_pings.append(ping)
+		journal.append({"t": tick, "ev": &"underdoor_recon", "op": e.op_id, "pings": recon_pings.size() - start})
 		return
 	if e.kind == int(AgentCommand.ActionKind.FLASHBANG):
 		var segs: Array = map_on_floor(e.floor_idx).get_wall_segments()

@@ -11,7 +11,7 @@ determinism laws) are binding, and `RULES.md` WINS over everything.
 - Copy FROM external dirs into this project as useful.
 - **Binary builds:** user-granted (2026-11-23); agent builds only via direct Godot export and may run Gradle APK assembly in Android Studio; USER tests/runs the artifacts.
 
-## Commands (Godot 4.7.2-stable at `C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe`)
+## Commands (Godot 4.8-stable at `C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe`)
 
 ```bash
 godot --headless --path . --quit                             # AUTHORITATIVE gate: boot smoke (autoloads+scripts compile)

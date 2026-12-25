@@ -7,7 +7,7 @@ Follow these workflow rules strictly:
 ## 1. CLI Execution & Testing
 *   **Filter All Terminal Output:** Never read massive CLI outputs, full parse logs, or raw payloads directly into context. Pipe through failure filters.
 *   **Targeted Verification:** Do not run full verification after every minor edit. Run targeted parse checks for the module you edited. Full gates run only when a commit is staged.
-*   **NEVER BUILD BINARIES.** No Godot export, no Gradle packaging, no APK/AAB emission. The human builds and tests in Android Studio (SDK at `C:\android\sdk`). Your lane ends at source correctness: GDScript parse checks and static consistency.
+*   **Binary Builds:** Agent builds are permitted only via direct Godot export or Gradle APK assembly (`RULES.md` §2.1); the human tests/runs artifacts on devices. Never commit binaries (`*.apk`, `*.aab`, `*.exe`, `*.dll`). Your default lane ends at source correctness and verified headless gates.
 
 ## 2. Context Window & Token Management
 *   **Use Native Subagents:** For deep file exploration or complex debugging, spawn a subagent; let it isolate heavy reading and return a concise summary.

@@ -11,21 +11,21 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - name: Cache Godot headless
         id: cache
         uses: actions/cache@v4
         with:
           path: ./bin/godot
-          key: godot-4.7.2-linux-headless
-      - name: Download Godot 4.7.2 headless (Linux x86_64)
+          key: godot-4.8-linux-headless
+      - name: Download Godot 4.8 headless (Linux x86_64)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p bin
-          curl -sSL -o bin/Godot_v4.7.2-stable_linux.x86_64.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          (cd bin && unzip -o Godot_v4.7.2-stable_linux.x86_64.zip && mv Godot_v4.7.2-stable_linux.x86_64 godot && chmod +x godot)
+          curl -sSL -o bin/Godot_v4.8-stable_linux.x86_64.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          (cd bin && unzip -o Godot_v4.8-stable_linux.x86_64.zip && mv Godot_v4.8-stable_linux.x86_64 godot && chmod +x godot)
           ls -la bin
+      - name: Build Rust tacplan-sim GDExtension (.so)
+        run: python3 tools/build_native_sim.py
       - name: Import pass 1 (waits for the editor scan to write the class cache)
         run: |
           ./bin/godot --headless --path . --editor > import1.log 2>&1 &
@@ -212,3 +212,24 @@ jobs:
         run: |
           timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/n64_parity_harness.gd 2>&1 | tee n64_parity.log || true
           bash tools/ci_gate.sh n64_parity.log "[HARNESS] RESULT PASS failures=0"
+      - name: PlanningRoot decomposition harness (CP-121)
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/planning_decomposition_harness.gd 2>&1 | tee gt2_split.log || true
+          bash tools/ci_gate.sh gt2_split.log "[GT2_SPLIT] RESULT PASS failures=0"
+      - name: Native Rust GDExtension parity & speedup harness (CP-122)
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/native_parity_harness.gd 2>&1 | tee native_parity.log || true
+          bash tools/ci_gate.sh native_parity.log "[NATIVE_PARITY] RESULT PASS failures=0"
+      - name: Rust tacplan-sim fixed-point core test
+        if: ${{ !cancelled() }}
+        run: |
+          cd native/tacplan-sim
+          cargo test --release
+      - name: Cross-compile Android arm64 libtacplan_sim.so & 16KB ELF audit (CP-122)
+        if: ${{ !cancelled() }}
+        run: |
+          rustup target add aarch64-linux-android
+          python3 tools/build_native_sim.py --android
+          python3 tools/audit_android_artifact.py --elf addons/tacplan_native/bin/libtacplan_sim_android_arm64.so

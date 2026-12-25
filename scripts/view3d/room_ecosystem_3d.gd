@@ -56,14 +56,8 @@ static func _build_archetype_materials() -> Dictionary:
 
 
 func build(m: GreyboxMap, floor: int) -> void:
-	# PF-D: free this floor's previous props before repopulating. rooms /
-	# prop_count are per-floor-replaced, not cleared wholesale: build()
-	# runs once per floor inside one rebuild(), so a global clear here
-	# would wipe the floors already built in the same pass. Note the rooms
-	# key is still the room-center Vector2 (pre-existing scheme): two rooms
-	# with the same center on different floors share one entry and only
-	# the later floor's is culled — the earlier floor's props stay visible
-	# (safe default) and are still tracked per floor for freeing.
+	# A room is keyed by its first cell and floor. Stacked rooms can have
+	# identical centers, but need independent visibility and lifetime.
 	_free_floor_props(floor)
 	if _box == null:
 		_box = BoxMesh.new()
@@ -83,7 +77,7 @@ func build(m: GreyboxMap, floor: int) -> void:
 			center /= float(maxi(1, cells.size()))
 			var spawned_props := _populate(m, floor, cells, archetype)
 			floor_props.append_array(spawned_props)
-			rooms[center] = {"archetype": archetype, "cells": cells, "props": spawned_props, "floor": floor}
+			rooms[Vector3i(x, y, floor)] = {"center": center, "archetype": archetype, "cells": cells, "props": spawned_props, "floor": floor}
 
 
 # Frees the previous props of one floor (deferred queue_free, same as
@@ -94,6 +88,7 @@ func _free_floor_props(floor: int) -> void:
 	for p in old:
 		var mi := p as MeshInstance3D
 		if mi != null and is_instance_valid(mi):
+			mi.visible = false
 			mi.queue_free()
 	prop_count = maxi(0, prop_count - old.size())
 	_props_by_floor[floor] = []
@@ -163,14 +158,13 @@ func _populate(_m: GreyboxMap, floor: int, cells: Array, archetype: int) -> Arra
 	return spawned
 
 
-func apply_room_culling(focus_world: Vector3, cull_radius_units: float = 42.0) -> int:
+func apply_room_culling(focus_world: Vector3, cull_radius_units: float = 42.0, active_floor: int = -1) -> int:
 	var visible_props := 0
-	for center_key in rooms.keys():
-		var room_center := center_key as Vector2
-		var room_dict: Dictionary = rooms[center_key]
+	for room_dict: Dictionary in rooms.values():
+		var room_center: Vector2 = room_dict.center + Vector2(0.5, 0.5)
 		var fl := int(room_dict.get("floor", 0))
 		var rw := Vector3(room_center.x * CELL_UNITS, float(fl) * FLOOR_RISE, room_center.y * CELL_UNITS)
-		var show := Vector2(rw.x - focus_world.x, rw.z - focus_world.z).length() <= cull_radius_units
+		var show := (active_floor < 0 or fl == active_floor) and Vector2(rw.x - focus_world.x, rw.z - focus_world.z).length_squared() <= cull_radius_units * cull_radius_units
 		for p in room_dict.get("props", []):
 			var mi := p as MeshInstance3D
 			if mi != null:
@@ -191,5 +185,5 @@ static func make_brightmap_material(albedo: Color, glow: Color, energy: float = 
 
 
 static func cell_to_world(c: Vector2i, floor: int) -> Vector3:
-	return Vector3(float(c.x) * CELL_UNITS, float(floor) * FLOOR_RISE, float(c.y) * CELL_UNITS)
+	return TouchRaycaster3D.cell_center(c, floor)
 

@@ -29,18 +29,19 @@ func _ready() -> void:
 	_mat_ground.metallic = 0.4
 
 
-func sync(w: SimWorld, floor: int) -> void:
+func sync(w: SimWorld, floor: int, faction: int = 0) -> void:
 	if w == null:
 		return
 	var seen := {}
 	for d in w.drones:
-		var drone_floor := int(d.get("floor_idx"))
-		if drone_floor != floor:
+		var owner := w._find_operative_by_id(d.owner_op)
+		if floor != 0 or owner == null or owner.faction_id != faction:
 			continue
 		seen[d.id] = true
 		if not _nodes.has(d.id):
 			_spawn(d)
 		var n: Node3D = _nodes[d.id]
+		n.visible = true
 		var bob := sin(Time.get_ticks_msec() * 0.004 + float(d.id)) * 0.12
 		var base := Vector3(d.pos.x * CELL_UNITS, float(floor) * FLOOR_RISE, d.pos.y * CELL_UNITS)
 		if d.kind == int(SimDrone.Class.MICRO_UAV):
