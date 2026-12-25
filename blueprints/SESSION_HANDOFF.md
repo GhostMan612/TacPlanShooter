@@ -6,8 +6,8 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-12-24 (PR #94 & PR #95 open & CI-green against `main`; Phase GT-2 / CP-121 `PlanningRoot` 5-controller split verified & staged on `feat/gt2-planning-root-split` at commit gate)
-**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` @ `a0861d9` (PR #94 & PR #95 open & green; `feat/gt2-planning-root-split` staged at commit gate)
+**Last updated:** 2026-12-24 (PR #94, PR #95 & PR #96 open & CI-green against `main`; Phase GT-3 / CP-122 Rust GDExtension `TacPlanNativeSim` + `SimBackend` verified & staged on `feat/gt3-rust-sim-gdext` at commit gate)
+**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` @ `a0861d9` (PR #94/#95/#96 open & green; `feat/gt3-rust-sim-gdext` staged at commit gate)
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.8.stable (`C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe`, `4.8.stable.official.6b1d9928d`) for headless gates & Route A export.
 
@@ -21,7 +21,7 @@
 
 All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-**All gates PASSED**: CP-110 (Godot 4.7.2), CP-104D (USER replay QA), CP-115–CP-119 (PR #94 `7aa5515`, CI green), CP-120 (PR #95 `1a45d2a`, Godot **4.8-stable** + Rust `tacplan-sim`, CI green, arm64 APK `50,139,459` B `PT_LOAD = 0x4000`), and **CP-121** (`GT-2` `PlanningRoot` 5-controller split: `2,744 -> 453` LOC, **34/34** Godot `4.8-stable` headless gates + **5/5** two-process LAN PASS with bit-exact state hashes, OP-09 p50 **1576 µs**). Gold Master is clear for the USER-owned signed `.aab` via `tools/build_release.ps1`; `feat/gt2-planning-root-split` is paused at the commit gate awaiting Glenn's explicit commit/push word.
+**All gates PASSED**: CP-110 (Godot 4.7.2), CP-104D (USER replay QA), CP-115–CP-119 (PR #94 `7aa5515`, CI green), CP-120 (PR #95 `1a45d2a`, Godot **4.8-stable** + Rust `tacplan-sim`, CI green), CP-121 (PR #96 `274cd49`, `PlanningRoot` `2,744 -> 453` LOC split, CI green), and **CP-122** (`GT-3` zero-crate Raw-C Rust GDExtension `TacPlanNativeSim` + dual-path `SimBackend`: **35/35** Godot `4.8-stable` headless gates + **5/5** bit-exact LAN PASS, **`229.9×`–`407.8×` speedup**, OP-09 p50 **`821 µs`**). `feat/gt3-rust-sim-gdext` is paused at the commit gate awaiting Glenn's explicit commit/push word.
 
 **Glenn is the only merge authority:** work lands as ready PRs; nothing commits, pushes, or merges without his explicit word (RULES.md §1.1, §5.2).
 
@@ -30,9 +30,9 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 ## Immediate next actions
 
-1. **Glenn (Commit / Merge Gates):** Approve committing/pushing & opening PR for `feat/gt2-planning-root-split` (`CP-121`), and merge CI-green PR #94 (`fix/patrol-replay-audio`) followed by PR #95 (`feat/godot-48-turbo`) when ready. Nothing commits, pushes, or merges without explicit approval.
+1. **Glenn (Commit / Merge Gates):** Approve committing/pushing & opening PR #97 for `feat/gt3-rust-sim-gdext` (`CP-122`, which also triggers Linux Android `arm64-v8a` `libtacplan_sim_android_arm64.so` `0x4000` ELF audit in CI), and merge CI-green PR #94 → PR #95 → PR #96 when ready. Nothing commits, pushes, or merges without explicit approval.
 2. **USER (On-Device QA of `4.8-stable` APK):** Install `builds\TacPlan-debug.apk` (`50,139,459` B, `4.8-stable`, `PT_LOAD = 0x4000`) on **Moto G (2025)** (`ZT4222BMWN`) and **BLU `B160V`** (`7040016025040287`) and verify: touch route drawing/tapping, AUTO on multi-floor maps, Tap-In near stairs/doors, follow/manual cameras, `CLEAR` (`CLR`) / `WAIT A` SquadHud pills, campaign retry after KIA/defeat, and 2-device Wi-Fi LAN match over UDP `7600`.
-3. **Next Engineering Phase (`GT-3` / `CP-122`):** Follow `blueprints\MASTER-PLAN-GODOT48-TURBO.md` Phase `GT-3` to bind `native/tacplan-sim` into Godot `4.8-stable` via a dual-path `SimBackend` adapter + `tests/native_parity_harness.gd` and Android `0x4000` `.so` CI build.
+3. **Next Engineering Phase (`GT-4` / `CP-123`):** Follow `blueprints\MASTER-PLAN-GODOT48-TURBO.md` Phase `GT-4` for Godot `4.8` native `gl_compatibility` `Decal` upgrades (`CombatDecals3D`), Route B real Android `PowerManager.getCurrentThermalStatus()` Stage-2 thermal plugin (`PF-G`), and AccessKit / Perfetto profiling.
 - *Dual-device visual & replay QA baseline:* CP-104D (Moto G `ZT4222BMWN` + BLU `B160V` `7040016025040287`) closed 2026-12-06/07 (`0` `godot:E`/`AndroidRuntime:E`); close-follow 42° execution camera screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
 - *Optional:* 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`) with the `4.8-stable` APK.
 

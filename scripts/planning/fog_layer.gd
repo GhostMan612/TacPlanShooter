@@ -12,6 +12,7 @@ var _material: ShaderMaterial = null
 var _map: GreyboxMap = null
 var _door_open: Dictionary = {}
 var _wall_segments: Array = []
+var _flat_wall_segments: PackedFloat32Array = PackedFloat32Array()
 var _live_origins: Array[Vector2] = []
 var _polygons: Dictionary = {}
 var _live_shapes: Array[Polygon2D] = []
@@ -89,6 +90,7 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 		_wall_segments = _map.get_wall_segments()
 		for edge in world.ai.influence_for_floor(view_floor).smoke_edges:
 			_wall_segments.append(edge)
+		_flat_wall_segments = SimBackend.pack_segments(_wall_segments)
 		_polygons.clear()
 
 	var origins: Array[Vector2] = []
@@ -113,7 +115,7 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 		if _polygons.has(origin):
 			poly = _polygons[origin]
 		else:
-			poly = Visibility.compute_polygon(origin, _wall_segments, SimConstants.LOS_VERTEX_EPSILON_RAD)
+			poly = SimBackend.compute_polygon_flat(origin, _flat_wall_segments, _wall_segments, SimConstants.LOS_VERTEX_EPSILON_RAD)
 			if poly.size() >= 3:
 				_write_shape(memory_vp, _memory_shapes, _pending_memory, poly)
 				_pending_memory += 1
@@ -160,6 +162,7 @@ func reset_fog() -> void:
 	_smoke_sig = 0
 	_door_open.clear()
 	_wall_segments.clear()
+	_flat_wall_segments = PackedFloat32Array()
 	_live_origins.clear()
 	_polygons.clear()
 	_retire_memory_shapes()

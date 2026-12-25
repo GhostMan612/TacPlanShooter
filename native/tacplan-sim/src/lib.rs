@@ -1,4 +1,5 @@
 pub mod fp32;
+pub mod gdext;
 pub mod grid_astar;
 pub mod rng;
 pub mod visibility;
@@ -168,6 +169,35 @@ mod tests {
         assert!(poly.len() >= 12);
         assert!(!line_clear(obs, FpVec2::from_ints(12, 3), &box_segs));
         assert!(line_clear(obs, FpVec2::from_ints(12, 8), &box_segs));
+    }
+
+    #[test]
+    fn west_corner_wrap_and_door_occlusion() {
+        let segs = vec![
+            Segment::new(FpVec2::from_ints(0, 0), FpVec2::from_ints(10, 0)),
+            Segment::new(FpVec2::from_ints(10, 0), FpVec2::from_ints(10, 10)),
+            Segment::new(FpVec2::from_ints(10, 10), FpVec2::from_ints(0, 10)),
+            Segment::new(FpVec2::from_ints(0, 10), FpVec2::from_ints(0, 0)),
+            Segment::new(FpVec2::from_ints(2, 5), FpVec2::from_ints(2, 2)),
+        ];
+        let obs = FpVec2::from_ints(5, 5);
+        let poly = compute_polygon(obs, &segs, 1);
+        assert!(poly.len() >= 3);
+        let mut vertex_hit = false;
+        let mut graze_t = -1.0f64;
+        for pt in &poly {
+            let x = (pt.x.raw() as f64) / (Fp32::ONE_RAW as f64);
+            let y = (pt.y.raw() as f64) / (Fp32::ONE_RAW as f64);
+            assert!(x >= -0.001 && y >= -0.001 && x <= 10.001 && y <= 10.001);
+            if ((x - 2.0).hypot(y - 5.0)) < 0.001 {
+                vertex_hit = true;
+            }
+            if x.abs() < 0.001 && (y - 5.0).abs() < 0.001 {
+                graze_t = (x - 5.0).hypot(y - 5.0);
+            }
+        }
+        assert!(vertex_hit, "must hit West corner (2, 5)");
+        assert!((graze_t - 5.0).abs() < 0.001, "graze_t={graze_t} must be ~5.0");
     }
 
     #[test]

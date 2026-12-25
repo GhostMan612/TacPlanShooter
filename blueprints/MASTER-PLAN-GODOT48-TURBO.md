@@ -84,7 +84,7 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 
 ---
 
-### Phase `GT-3` (`CP-122`): `native/tacplan-sim` Rust Fixed-Point Core & Godot `4.8+` GDExtension Bridge
+### Phase `GT-3` (`CP-122`): `native/tacplan-sim` Rust Fixed-Point Core & Godot `4.8+` GDExtension Bridge — ✅ COMPLETE
 - **Goal:** Compile and bind the pure Rust `tacplan-sim` library (`native/tacplan-sim/`, already scaffolded and `cargo test` green!) into Godot `4.8-stable` via a dual-path `SimBackend` adapter.
 - **Directory Layout (Protected by `native/.gdignore` so Godot ignores `target/`):**
   ```text
@@ -155,7 +155,7 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 |---|---|---|---|
 | `CP-120` | `GT-1` | Godot `4.8-stable` local + CI green (40+ harnesses), fresh 4.8 APK `PT_LOAD = 0x4000`, dual-device boot `0` errors | Agent + USER device |
 | `CP-121` | `GT-2` | `planning_root.gd <= 550 LOC` (453 LOC), `PlanningContext` + 5 zero-cycle controllers, `planning_decomposition_harness` + 34/34 headless + 5/5 LAN green | Agent |
-| `CP-122` | `GT-3` | `native/tacplan-sim` `cargo test` green, `native_parity_harness` PASS, Android `libtacplan_sim.so` `0x4000` aligned | Agent |
+| `CP-122` | `GT-3` | Zero-crate Raw-C `TacPlanNativeSim` GDExtension (`gdext.rs`), `SimBackend` dual-path adapter, `native_parity_harness` PASS (`229.9×–407.8×` speedup, `OP-09` `821 µs`), Android `libtacplan_sim_android_arm64.so` `0x4000` CI audit | Agent |
 | `CP-123` | `GT-4` | Godot `4.8` `gl_compatibility` `Decal` + Route B real Android `ThermalStatus` plugin + Perfetto trace | Agent + USER device |
 | `CP-124` | `GT-5` | All 47 sim float sites on `Q16.16` `Fp32`, `x86_64 ↔ arm64-v8a` LAN `state_hash()` exact match | Agent + USER Wi-Fi |
 | `CP-125` | `GT-6` | `OP-09` `<= 250 µs/tick`, signed `v1.1.0` `.aab` audited, Moto G + BLU B160V Gold Master QA closed | USER sign-off |

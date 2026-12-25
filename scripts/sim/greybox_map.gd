@@ -27,6 +27,10 @@ var stair_links := []
 var floor_slices := []
 var _wall_segments_cache: Array = []
 var _wall_segments_dirty: bool = true
+var _flat_segments_cache: PackedFloat32Array = PackedFloat32Array()
+var _packed_flags_cache: PackedByteArray = PackedByteArray()
+var _packed_flags_sig: Vector4i = Vector4i(-1, -1, -1, -1)
+var _packed_flags_door_sig: int = -1
 var victory_rules := []
 var defeat_rules := []
 var switches := []
@@ -69,6 +73,8 @@ func is_solid(cell: Vector2i) -> bool:
 func open_door(cell: Vector2i) -> void:
 	if door_cells.has(cell):
 		_wall_segments_dirty = true
+		_flat_segments_cache = PackedFloat32Array()
+		_packed_flags_door_sig = -1
 		door_open[cell] = true
 		if door_states.has(cell) and door_states[cell] != &"BREACHED_DESTROYED":
 			door_states[cell] = &"OPEN"
@@ -81,6 +87,8 @@ func open_door(cell: Vector2i) -> void:
 func close_door(cell: Vector2i, state: StringName = &"LOCKED") -> void:
 	if door_cells.has(cell) and door_states.get(cell, &"") != &"BREACHED_DESTROYED":
 		_wall_segments_dirty = true
+		_flat_segments_cache = PackedFloat32Array()
+		_packed_flags_door_sig = -1
 		door_open[cell] = false
 		door_states[cell] = state
 
@@ -138,7 +146,54 @@ func get_wall_segments() -> Array:
 	segs.append([Vector2(0, h), Vector2(0, 0)])
 	_wall_segments_cache = segs.duplicate(false)
 	_wall_segments_dirty = false
+	_flat_segments_cache = PackedFloat32Array()
 	return segs
+
+
+func get_flat_wall_segments() -> PackedFloat32Array:
+	var segs := get_wall_segments()
+	var needed := segs.size() * 4
+	if _flat_segments_cache.size() != needed:
+		var flat := PackedFloat32Array()
+		flat.resize(needed)
+		var idx := 0
+		for s in segs:
+			var a: Vector2 = s[0]
+			var b: Vector2 = s[1]
+			flat[idx] = a.x
+			flat[idx + 1] = a.y
+			flat[idx + 2] = b.x
+			flat[idx + 3] = b.y
+			idx += 4
+		_flat_segments_cache = flat
+	return _flat_segments_cache
+
+
+func get_packed_cell_flags() -> PackedByteArray:
+	var door_sig := 0
+	for k in door_cells.keys():
+		if bool(door_open.get(k, false)):
+			var c: Vector2i = k as Vector2i
+			door_sig = door_sig * 131 + c.x * 31 + c.y + 1
+	var sig := Vector4i(width_cells, height_cells, solid_cells.size(), door_cells.size())
+	if sig == _packed_flags_sig and door_sig == _packed_flags_door_sig and _packed_flags_cache.size() == width_cells * height_cells:
+		return _packed_flags_cache
+	var total := maxi(0, width_cells * height_cells)
+	var flags := PackedByteArray()
+	flags.resize(total)
+	for k in solid_cells.keys():
+		var c: Vector2i = k as Vector2i
+		if c.x >= 0 and c.y >= 0 and c.x < width_cells and c.y < height_cells:
+			flags[c.y * width_cells + c.x] |= 1
+	for k in door_cells.keys():
+		var c: Vector2i = k as Vector2i
+		if c.x >= 0 and c.y >= 0 and c.x < width_cells and c.y < height_cells:
+			var bit := 2 | (4 if bool(door_open.get(k, false)) else 0)
+			flags[c.y * width_cells + c.x] |= bit
+	_packed_flags_cache = flags
+	_packed_flags_sig = sig
+	_packed_flags_door_sig = door_sig
+	return _packed_flags_cache
 
 
 static func load_from_json(path: String) -> GreyboxMap:

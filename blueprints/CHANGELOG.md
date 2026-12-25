@@ -3,6 +3,21 @@ Newest first. One entry per work session.
 
 ---
 
+## 2026-12-24 — Phase GT-3 (CP-122): Zero-crate Rust GDExtension bridge (TacPlanNativeSim), dual-path SimBackend & 230x-408x native speedup
+- **PR #96 Opened & CI Green (No Merge):** Committed `feat/gt2-planning-root-split` (`274cd49`), pushed, and opened Ready PR #96 against `main` (`headless` + `mp-lobby` green on GitHub Actions).
+- **Zero-Crate Raw-C Godot `4.8` GDExtension (`native/tacplan-sim/src/gdext.rs`):** Implemented `tacplan_gdext_init` targeting Godot `4.8` `classdb_register_extension_class6` / `classdb_construct_object3` (with `class4`/`construct2` fallback) exposing `TacPlanNativeSim` (`abi_version`, `rng_preview`, `rng_step_batch`, `astar_find_path`, `visibility_polygon`, `visibility_line_clear`) with **zero external Cargo crates**.
+- **Exact Integer Cross-Product Visibility Sweep (`native/tacplan-sim/src/visibility.rs`):** Replaced CORDIC-quantized ray sweeps with exact 64-bit integer half-plane + cross-product angular sorting and `1/65536`-rad perpendicular tangent grazing (`u_tol = det >> 20`), achieving `min_iou=1.0000` across all 10 campaign maps and West-corner `graze_t=5.00000` (`west_corner_wrap_and_door_occlusion` unit test added; `6/6` `cargo test --release` PASS, `0` warnings).
+- **Dual-Path `SimBackend` & Zero-Copy Map Caches:** Added `scripts/sim/sim_backend.gd` (pure `scripts/sim/`, zero autoload refs per D-018, automatic pure-GDScript fallback when native library is absent), cached `get_packed_cell_flags()` & `get_flat_wall_segments()` on `scripts/sim/greybox_map.gd`, and wired `GridPathfinder.find_path()`, `Visibility.compute_polygon()`, and `FogLayer` cached flat-segment sweeps.
+- **Tooling, ELF Audit & CI:** Added `addons/tacplan_native/tacplan_sim.gdextension` (`addons/tacplan_native/bin/` gitignored), `tools/build_native_sim.py` (host + `--android` NDK cross-compile), `--elf <path.so>` mode + self-test in `tools/audit_android_artifact.py`, and `tests/native_parity_harness.gd`; updated `.github/workflows/headless-ci.yml` & `mp-lobby-ci.yml` to build `libtacplan_sim.so` before import and audit cross-compiled `libtacplan_sim_android_arm64.so` for `PT_LOAD = 0x4000`.
+- **Observed `4.8-stable` Verification Evidence:**
+  - `cargo test --release`: **6/6 PASS**, `0` warnings; `python tools/build_native_sim.py` → `tacplan_sim.dll` (`165,376` B, gitignored).
+  - Two-pass `--headless --path . --import`: `0` `ERROR|SCRIPT ERROR|Parse Error|Compile Error` lines (`TacPlanNativeSim` loaded cleanly).
+  - `tests/native_parity_harness.gd`: `[NATIVE_PARITY] RESULT PASS failures=0` — `1,000`-draw RNG bit-exact, `112/112` multi-floor A* exact matches (`mismatches=0`), `10/10` campaign maps visibility `min_iou=1.0000`, `line_clear` `mismatches=0`, West-corner `graze_t=5.00000`, fallback toggle verified, and **`229.9×`–`407.8×` speedup** on `op09_signal_tower.json`.
+  - **35/35** Godot `4.8-stable` headless gates PASS (`parse_all` `scripts=178 scenes=17 failures=0`, total suite runtime halved from `7m13s` → `3m47s`).
+  - **OP-09 `perf_stress_harness`:** **`median_usec=821`, `median_b_usec=826`** (down from `2,789 µs` on `4.7.2` and `1,576 µs` on `GT-2`), `orphans=0`, `mem_mb=63.6`, `mem_delta_mb=0.00`, `time_process_p50_ms=0.35`.
+  - **Two-process LAN (`tools/test_lan.py`):** **5/5 PASS** (`failures=0`) with bit-for-bit identical terminal state and journal hashes.
+  - Route A Android debug APK export (`builds\TacPlan-debug.apk`): `PT_LOAD = 0x4000`, `AUDIT_ANDROID PASS failures=0`, `[APK_AUDIT] RESULT PASS`; `AUDIT_ANDROID_SELF_TEST PASS`; `VERIFY_ASSETS PASS failures=0 warnings=0`.
+
 ## 2026-12-24 — Phase GT-2 (CP-121): PlanningRoot 5-controller decomposition (2,744 -> 453 LOC) & PR #94/#95 CI green
 - **PRs Opened (No Merge):** Pushed `fix/patrol-replay-audio` (`7aa5515`) → PR #94 and `feat/godot-48-turbo` (`1a45d2a`) → PR #95 against `main`. Both `Headless CI` (Godot `4.8-stable` Linux + Rust `cargo test --release`) and `MP Lobby CI` passed 100% green on GitHub Actions.
 - **GT-2 (`CP-121`) `PlanningRoot` Decomposition on `feat/gt2-planning-root-split`:**
