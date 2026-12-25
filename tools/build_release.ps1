@@ -1,4 +1,4 @@
-param([ValidateSet("android-aab","android-apk","windows","all")][string]$Target = "all")
+﻿param([ValidateSet("android-aab","android-apk","windows","all")][string]$Target = "all")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -9,7 +9,7 @@ if ($LASTEXITCODE -ne 0) { throw "asset integrity gate failed" }
 foreach ($test in @("parse_all", "scene_smoke", "determinism_harness", "campaign_balance_harness", "release_readiness_harness")) {
     $script = "res://tests/$test.gd"
     if ($test -in @("parse_all", "scene_smoke")) { $script = "res://tests/$test.tscn" }
-    & "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe" --headless --path . $script > "builds/$test.log" 2>&1
+    & "C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe" --headless --path . $script > "builds/$test.log" 2>&1
 }
 New-Item -ItemType Directory -Path builds -Force | Out-Null
 New-Item -ItemType Directory -Path dist -Force | Out-Null
@@ -21,7 +21,7 @@ function SigningVars {
 }
 
 function Build($preset, $out) {
-    & "C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe" --headless --path . --export-release $preset $out
+    & "C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe" --headless --path . --export-release $preset $out
     if (-not (Test-Path $out)) { throw "build failed: $out" }
     $hash = (Get-FileHash $out -Algorithm SHA256).Hash
     Write-Output "$out $((Get-Item $out).Length) bytes SHA256=$hash"

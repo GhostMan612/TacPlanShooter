@@ -2,36 +2,25 @@
 # As Above, So Below. As Within, So Without.
 # The Future Dictates the Past and the Past is Always Present.
 # ============================================================
-# PF-G (P-M9) stage 1 — thermal-signal source, PROXY ONLY.
-# There is no OS thermal signal in Godot and no Android bridge in this
-# repo, so stage 1 infers heat from sustained frame-time pressure and
-# reports a latched WARNING state. The real signal (Android
-# PowerManager.getCurrentThermalStatus() via a Godot Android plugin /
-# Java singleton bridge) is stage 2 — specced in the PF-G PR body, not
-# built here.
+# PF-G (P-M9) stage 1 + stage 2 — hardware & proxy thermal-signal source.
 #
-# Signal priority (PF-A plan contract):
-#  1. GPU: rolling average of PF-A FrameTelemetry's 1 Hz gpu_ms snapshot
-#     > 13.0 ms over >= 5 snapshots (10 s window). The snapshot is read
-#     duck-typed (node named "FrameTelemetry" exposing a float `gpu_ms`
-#     var, negative = n/a) so this file parses and runs with PF-A absent.
-#     Until PF-A lands there is no such node and this path is inert.
-#  2. CPU fallback (live today): sustained TIME_PROCESS pressure —
-#     rolling average over 120 frames > 12.0 ms, read from the child
-#     CpuProcessSampler (scripts/debug/cpu_process_sampler.gd) so the
-#     Performance. call lives in scripts/debug/ per PF-A acceptance (5)
-#     while the leg still works in release builds, where FrameTelemetry
-#     never runs. TIME_PROCESS is a 1 Hz rolling max, so a sustained
-#     average above the 12 ms spike/red line means every recent second
-#     contained an over-budget frame. The 12 ms line (not 13) is
-#     deliberate: it is the book's CPU-side red line, the same line
-#     PF-A's HUD uses for spikes.
-# Hysteresis: enter on sustained heat, exit only after 30 s of sustained
-# cool-down (COOL_DOWN_SECONDS), so the cap never flaps every few
-# seconds. The proxy only ever reports WARNING, never CRITICAL — the
-# CRITICAL state is reserved for the stage-2 OS signal.
+# Signal priority:
+#  1. Stage 2 Android OS hardware thermal (Android 10+ / API 29+):
+#     reads PowerManager.getCurrentThermalStatus() (0..6) at 1 Hz via:
+#       a) injected test provider (set_os_thermal_provider),
+#       b) optional Route B Godot Android plugin singleton ("TacPlanThermal"),
+#       c) Godot 4.8 built-in "AndroidRuntime" singleton (Route A compatible).
+#     Maps OS status 0->NORMAL, 1->ELEVATED, 2->WARNING, >=3->CRITICAL,
+#     setting active_source = "android_os" and triggering immediate
+#     SimClock.reevaluate_fps_cap() on state transitions.
+#  2. Stage 1 GPU proxy fallback (when OS thermal is unavailable, i.e. -1):
+#     rolling average of PF-A FrameTelemetry's 1 Hz gpu_ms snapshot
+#     > 13.0 ms over >= 5 snapshots (10 s window).
+#  3. Stage 1 CPU proxy fallback: sustained TIME_PROCESS pressure —
+#     rolling average over 120 frames > 12.0 ms from child CpuProcessSampler.
+#
 # Registered in project.godot BEFORE SimClock so SimClock._ready() can
-# read the state on its first _apply_fps_cap().
+# read the initial thermal state on its first _apply_fps_cap().
 extends Node
 
 
@@ -41,6 +30,18 @@ const STATE_ELEVATED := 1
 const STATE_WARNING := 2
 const STATE_CRITICAL := 3
 
+# Android PowerManager.THERMAL_STATUS_* constants (API 29+).
+const ANDROID_THERMAL_NONE := 0
+const ANDROID_THERMAL_LIGHT := 1
+const ANDROID_THERMAL_MODERATE := 2
+const ANDROID_THERMAL_SEVERE := 3
+const ANDROID_THERMAL_CRITICAL := 4
+const ANDROID_THERMAL_EMERGENCY := 5
+const ANDROID_THERMAL_SHUTDOWN := 6
+
+# Stage-2 OS thermal poll cadence (1 Hz).
+const OS_POLL_INTERVAL_SECONDS := 1.0
+
 # PF-A plan, §9 PF-G change sketch: gpu_ms sustained > 13.0 ms.
 const GPU_SUSTAINED_MS := 13.0
 const GPU_WINDOW_SAMPLES := 10
@@ -48,7 +49,7 @@ const GPU_MIN_SAMPLES := 5
 # CPU fallback: sustained TIME_PROCESS average above the 12 ms red line.
 const CPU_SUSTAINED_MS := 12.0
 const CPU_WINDOW_FRAMES := 120
-# Hysteresis: sustained cool-down required before leaving thermal.
+# Hysteresis: sustained cool-down required before leaving thermal proxy.
 const COOL_DOWN_SECONDS := 30.0
 # A gpu_ms snapshot older than this is stale — fall back to the CPU path.
 const GPU_STALE_SECONDS := 5.0
@@ -58,38 +59,59 @@ const GPU_SAMPLE_INTERVAL_SECONDS := 1.0
 const FRAME_TELEMETRY_PATH := "res://scripts/debug/frame_telemetry.gd"
 const CPU_SAMPLER_PATH := "res://scripts/debug/cpu_process_sampler.gd"
 
-# Which signal is driving the current state: "gpu" or "cpu".
+# Which signal is driving the current state: "android_os", "gpu", or "cpu".
 var active_source: String = "cpu"
 
 var _gpu_samples: Array[float] = []
 var _cpu_samples: Array[float] = []
 var _gpu_sample_timer: float = 0.0
 var _gpu_sample_age: float = 0.0
+var _os_poll_timer: float = 0.0
 var _telemetry_node: Node = null
 var _cpu_sampler: Node = null
 var _latched_thermal: bool = false
 var _cool_timer: float = 0.0
 # Test / harness injection. -1 = no override; otherwise forces the
-# reported state (SimClock re-evaluation test, device QA). The latch
-# keeps updating underneath; clearing the override restores it.
+# reported state (SimClock re-evaluation test, device QA). The OS / proxy
+# state keeps updating underneath; clearing the override restores it.
 var _override_state: int = -1
+# Stage-2 OS thermal state (-1 = unavailable / desktop / older Android).
+var _os_thermal_provider: Callable = Callable()
+var _os_raw_status: int = -1
+var _os_thermal_state: int = -1
+var _last_reported_state: int = STATE_NORMAL
+var _plugin_singleton: Object = null
+var _android_power_manager: Variant = null
+var _android_bridge_checked: bool = false
+
+
+static func map_android_thermal_status(raw_status: int) -> int:
+	if raw_status < 0:
+		return -1
+	if raw_status == ANDROID_THERMAL_NONE:
+		return STATE_NORMAL
+	if raw_status == ANDROID_THERMAL_LIGHT:
+		return STATE_ELEVATED
+	if raw_status == ANDROID_THERMAL_MODERATE:
+		return STATE_WARNING
+	return STATE_CRITICAL
 
 
 func _ready() -> void:
-	# Own the CPU sampler as a child (see file header): the TIME_PROCESS
-	# read lives in scripts/debug/ while the CPU thermal leg stays live
-	# in release builds, where FrameTelemetry never runs. If the sampler
-	# file is ever absent, the leg degrades to 0.0 instead of failing
-	# to load — same duck-typed posture as the FrameTelemetry lookup.
 	if ResourceLoader.exists(CPU_SAMPLER_PATH):
 		var sampler_script: GDScript = load(CPU_SAMPLER_PATH) as GDScript
 		if sampler_script != null:
 			_cpu_sampler = sampler_script.new() as Node
 			if _cpu_sampler != null:
 				add_child(_cpu_sampler)
+	poll_os_thermal()
 
 
 func _process(delta: float) -> void:
+	_os_poll_timer += delta
+	if _os_poll_timer >= OS_POLL_INTERVAL_SECONDS:
+		_os_poll_timer = 0.0
+		poll_os_thermal()
 	var cpu_ms := _read_cpu_ms()
 	var gpu_ms := -1.0
 	_gpu_sample_timer += delta
@@ -99,30 +121,55 @@ func _process(delta: float) -> void:
 	record_sample(gpu_ms, cpu_ms, delta)
 
 
-# Reported thermal state: the injected override wins, else the latched
-# proxy state. Never reports CRITICAL — the proxy cannot distinguish it.
+# Reported thermal state: injected override wins, then Stage-2 OS thermal,
+# else the Stage-1 latched proxy state (WARNING or NORMAL).
 func current_state() -> int:
 	if _override_state >= 0:
 		return clampi(_override_state, STATE_NORMAL, STATE_CRITICAL)
+	if _os_thermal_state >= 0:
+		return clampi(_os_thermal_state, STATE_NORMAL, STATE_CRITICAL)
 	return STATE_WARNING if _latched_thermal else STATE_NORMAL
 
 
 func set_override(state: int) -> void:
 	_override_state = clampi(state, STATE_NORMAL, STATE_CRITICAL)
+	_last_reported_state = current_state()
 
 
 func clear_override() -> void:
 	_override_state = -1
+	_last_reported_state = current_state()
+
+
+func set_os_thermal_provider(provider: Callable) -> void:
+	_os_thermal_provider = provider
+	poll_os_thermal()
+
+
+func clear_os_thermal_provider() -> void:
+	_os_thermal_provider = Callable()
+	_os_raw_status = -1
+	_os_thermal_state = -1
+	_update_active_source()
+	_notify_sim_clock_if_changed()
+
+
+func poll_os_thermal() -> int:
+	var raw := _read_android_os_thermal_status()
+	_os_raw_status = raw
+	_os_thermal_state = map_android_thermal_status(raw)
+	_update_active_source()
+	_notify_sim_clock_if_changed()
+	return _os_thermal_state
 
 
 func gpu_available() -> bool:
 	return _gpu_samples.size() >= GPU_MIN_SAMPLES and _gpu_sample_age < GPU_STALE_SECONDS
 
 
-# One frame of signal. gpu_ms < 0 means "no GPU snapshot this frame"
-# (PF-A absent, timer n/a, or not a snapshot second). delta is the real
-# frame delta in production; tests pass synthetic deltas to simulate
-# sustained heat / cool-down without waiting wall-clock time.
+# One frame of Stage-1 proxy signal. gpu_ms < 0 means "no GPU snapshot this
+# frame". delta is the real frame delta in production; tests pass synthetic
+# deltas to simulate sustained heat / cool-down without waiting wall-clock time.
 func record_sample(gpu_ms: float, cpu_ms: float, delta: float) -> void:
 	_cpu_samples.append(cpu_ms)
 	if _cpu_samples.size() > CPU_WINDOW_FRAMES:
@@ -134,7 +181,7 @@ func record_sample(gpu_ms: float, cpu_ms: float, delta: float) -> void:
 		_gpu_sample_age = 0.0
 	else:
 		_gpu_sample_age += delta
-	active_source = "gpu" if gpu_available() else "cpu"
+	_update_active_source()
 	if not _latched_thermal:
 		if _sustained_hot():
 			_latched_thermal = true
@@ -146,18 +193,64 @@ func record_sample(gpu_ms: float, cpu_ms: float, delta: float) -> void:
 		if _cool_timer >= COOL_DOWN_SECONDS:
 			_latched_thermal = false
 			_cool_timer = 0.0
+	_notify_sim_clock_if_changed()
 
 
 func get_debug_status() -> Dictionary:
 	return {
 		"state": current_state(),
 		"active_source": active_source,
+		"os_thermal_state": _os_thermal_state,
+		"os_raw_status": _os_raw_status,
 		"gpu_available": gpu_available(),
 		"gpu_avg_ms": _average(_gpu_samples),
 		"cpu_avg_ms": _average(_cpu_samples),
 		"latched": _latched_thermal,
 		"cool_timer_s": _cool_timer,
 	}
+
+
+func _update_active_source() -> void:
+	if _os_thermal_state >= 0:
+		active_source = "android_os"
+	else:
+		active_source = "gpu" if gpu_available() else "cpu"
+
+
+func _notify_sim_clock_if_changed() -> void:
+	var cur := current_state()
+	if cur == _last_reported_state:
+		return
+	_last_reported_state = cur
+	var clock := get_node_or_null("/root/SimClock")
+	if clock != null and clock.has_method("reevaluate_fps_cap"):
+		clock.call("reevaluate_fps_cap")
+
+
+func _read_android_os_thermal_status() -> int:
+	if _os_thermal_provider.is_valid():
+		return int(_os_thermal_provider.call())
+	if Engine.has_singleton("TacPlanThermal"):
+		if _plugin_singleton == null:
+			_plugin_singleton = Engine.get_singleton("TacPlanThermal")
+		if _plugin_singleton != null and _plugin_singleton.has_method("getCurrentThermalStatus"):
+			return int(_plugin_singleton.call("getCurrentThermalStatus"))
+	if OS.get_name() != "Android":
+		return -1
+	if not Engine.has_singleton("AndroidRuntime"):
+		return -1
+	if not _android_bridge_checked:
+		_android_bridge_checked = true
+		var version_cls: Variant = JavaClassWrapper.wrap("android.os.Build$VERSION")
+		if version_cls != null and int(version_cls.get("SDK_INT")) >= 29:
+			var runtime: Object = Engine.get_singleton("AndroidRuntime")
+			if runtime != null and runtime.has_method("getApplicationContext"):
+				var ctx: Variant = runtime.call("getApplicationContext")
+				if ctx != null:
+					_android_power_manager = ctx.call("getSystemService", "power")
+	if _android_power_manager != null:
+		return int(_android_power_manager.call("getCurrentThermalStatus"))
+	return -1
 
 
 func _sustained_hot() -> bool:
@@ -178,11 +271,6 @@ func _average(values: Array[float]) -> float:
 
 
 func _read_cpu_ms() -> float:
-	# Recursion FAIL 2 (wave 2): the Performance. read used to live here.
-	# PF-A acceptance (5) requires the only runtime sampler in
-	# scripts/debug/, so the TIME_PROCESS value now comes from the child
-	# CpuProcessSampler (see _ready). Returns 0.0 when no sample exists
-	# yet — headless tests drive the proxy via record_sample().
 	if _cpu_sampler != null and is_instance_valid(_cpu_sampler):
 		var v: Variant = _cpu_sampler.get("cpu_ms")
 		if (v is float or v is int) and float(v) >= 0.0:
@@ -191,10 +279,6 @@ func _read_cpu_ms() -> float:
 
 
 func _read_gpu_ms() -> float:
-	# PF-A not merged yet: no scripts/debug/ at all, so there is nothing
-	# to look up. When PF-A lands, its FrameTelemetry node exposes the
-	# 1 Hz gpu_ms snapshot; negative means the GPU timer returned no
-	# real values under gl_compatibility (C11 n/a fallback).
 	if not ResourceLoader.exists(FRAME_TELEMETRY_PATH):
 		return -1.0
 	if _telemetry_node != null and not is_instance_valid(_telemetry_node):

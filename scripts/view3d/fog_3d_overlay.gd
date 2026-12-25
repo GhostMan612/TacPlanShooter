@@ -50,6 +50,6 @@ func configure(fog: FogLayer, m: GreyboxMap, floor: int) -> void:
 	material.set_shader_parameter("memory_tex", fog.memory_vp.get_texture())
 	var w := float(m.width_cells) * CELL_UNITS
 	var h := float(m.height_cells) * CELL_UNITS
-	plane.scale = Vector3(w, h, 1.0)
-	plane.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	# PlaneMesh lies in XZ by default. Keep its UVs aligned to the map.
+	plane.scale = Vector3(w, 1.0, h)
 	plane.position = Vector3(w * 0.5, float(floor) * FLOOR_RISE + 0.05, h * 0.5)

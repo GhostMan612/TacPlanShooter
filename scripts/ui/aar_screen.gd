@@ -31,7 +31,19 @@ func _ready() -> void:
 		_bg_rect.color = Color(c.r, c.g, c.b, 0.72)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var heading := "NO OPERATION RESULT"
-	if not result.is_empty():
+	var replaying := bool(result.get("replay", false))
+	if replaying:
+		heading = "REPLAY COMPLETE" if bool(result.get("replay_verified", false)) else "REPLAY MISMATCH"
+	elif result.has("winner"):
+		var winner := int(result.winner)
+		var side := int(result.local_side)
+		if winner == PvpMatch.DRAW:
+			heading = "DRAW"
+		elif side >= 0:
+			heading = "VICTORY" if winner == side else "DEFEAT"
+		else:
+			heading = "P%d WINS" % (winner + 1)
+	elif not result.is_empty():
 		heading = "OPERATION COMPLETE" if bool(result["completed"]) else "OPERATION FAILED"
 		if bool(result["practice"]):
 			heading = "PRACTICE COMPLETE" if bool(result["completed"]) else "PRACTICE FAILED"
@@ -49,9 +61,11 @@ func _ready() -> void:
 	# and on a practice / two-player mission nothing is banked at all.
 	var rp_banked := int(result.get("rp_banked", rp_val))
 	var rp_forfeited := int(result.get("rp_forfeited", 0))
-	if grade_str != "" or rp_val > 0:
+	if not replaying and (grade_str != "" or rp_val > 0):
 		col.add_child(UiKit.heading("GRADE %s · +%d RP" % [grade_str if grade_str != "" else "B", rp_banked], pal, 32))
-	if result.has("rp_banked") and (not bool(result.get("completed", false)) or rp_forfeited > 0):
+	if result.get("save_failed", false):
+		col.add_child(UiKit.caption("Could not save campaign progress. Your previous save is unchanged.", pal))
+	if not replaying and not result.get("two_player", false) and result.has("rp_banked") and (not bool(result.get("completed", false)) or rp_forfeited > 0):
 		col.add_child(UiKit.caption("BANKED +%d RP · FORFEITED %d RP" % [rp_banked, rp_forfeited], pal, false))
 	var xp_recipients := int(result.get("xp_recipients", 0))
 	if xp_recipients > 0:
@@ -61,6 +75,8 @@ func _ready() -> void:
 		int(result["reached"]), int(result["checkpoints"]), int(result["alive"]),
 		int(result["operatives"]), float(result["ticks"]) * SimWorld.DT,
 	]
+	if result.has("survivors"):
+		summary = "Standing: P1 %d/2 · P2 %d/2 · %.1f s" % [result.survivors[0], result.survivors[1], float(result.ticks) * SimWorld.DT]
 	col.add_child(UiKit.caption(summary, pal))
 	if result.has("seed"):
 		# PR-C (M9): the mission seed, so a run can be reproduced exactly.
@@ -68,7 +84,8 @@ func _ready() -> void:
 	var next_path := String(result.get("next_map_path", ""))
 	if next_path != "" and bool(result.get("completed", false)):
 		col.add_child(UiKit.button("NEXT OPERATION", _on_next, settings))
-	col.add_child(UiKit.button("REPLAN", _retry, settings))
+	if bool(result.get("can_replan", true)):
+		col.add_child(UiKit.button("REPLAN", _retry, settings))
 	col.add_child(UiKit.button("RETURN", _leave, settings))
 	col.add_child(UiKit.heading("TIMELINE", pal, 28))
 	var timeline_txt := "\n".join(PackedStringArray(_timeline_lines()))

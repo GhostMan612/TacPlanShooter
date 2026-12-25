@@ -64,6 +64,6 @@ static func inspect_cell(
 			lines.append(coord_tag + " · MISSION TARGET CELL")
 			return {"valid": true, "title": "PRIMARY OBJECTIVE", "category": &"objective", "lines": lines, "threat_level": 1}
 	lines.append(coord_tag + " · CLEAR FLOOR")
-	if world != null and floor_idx == 0 and world.overlay_get(&"gas", cell) > 0:
+	if world != null and world.overlay_get(&"gas", cell, floor_idx) > 0:
 		lines.append("HAZARD: CHEMICAL GAS PRESENT")
 	return {"valid": true, "title": "TACTICAL FLOOR", "category": &"floor", "lines": lines, "threat_level": 0}

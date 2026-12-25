@@ -288,7 +288,7 @@ static func compute_range_map(
 	var segs: Array = map.get_wall_segments() if respect_los else []
 	var origin_center := Vector2(origin) + Vector2(0.5, 0.5)
 	var r_sq := radius * radius
-	var max_span := float(radius + 1)
+	var max_span_q16: int = (radius + 1) << 16
 	var y_min := maxi(0, origin.y - radius)
 	var y_max := mini(h - 1, origin.y + radius)
 	var x_min := maxi(0, origin.x - radius)
@@ -305,8 +305,9 @@ static func compute_range_map(
 				var target_center := Vector2(cell) + Vector2(0.5, 0.5)
 				if not _blast_ray_reaches(origin_center, target_center, segs, cell, map):
 					continue
-			var dist := sqrt(float(d_sq))
-			var weight := clampi(int(round((1.0 - dist / max_span) * 255.0)), 1, 255)
+			var dist_q16: int = FpMath.sqrt_int_to_q16(d_sq)
+			@warning_ignore("integer_division")
+			var weight: int = clampi(((max_span_q16 - dist_q16) * 255 + (max_span_q16 >> 1)) / max_span_q16, 1, 255)
 			out[y * w + x] = weight
 	return out
 
@@ -320,8 +321,8 @@ static func _blast_ray_reaches(
 ) -> bool:
 	if not map.is_solid(target_cell) and not map.door_cells.has(target_cell):
 		return CombatSystem.line_clear(origin_center, target_center, segs)
-	var dir := (origin_center - target_center).normalized()
-	var face_point := target_center + dir * 0.52
+	var dir_q16: Vector2i = FpMath.vec_norm_q16(FpMath.vec_to_q16(origin_center - target_center))
+	var face_point: Vector2 = FpMath.vec_from_q16(FpMath.vec_to_q16(target_center) + Vector2i(FpMath.mul_q16(dir_q16.x, 34079), FpMath.mul_q16(dir_q16.y, 34079)))
 	return CombatSystem.line_clear(origin_center, face_point, segs)
 
 

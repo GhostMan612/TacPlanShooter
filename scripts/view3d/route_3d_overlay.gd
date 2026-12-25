@@ -19,6 +19,8 @@ const GO_COLORS: Array[Color] = [Color(1.0, 0.75, 0.1), Color(0.2, 0.9, 0.5), Co
 
 var routes: Dictionary = {}
 var node_modes: Dictionary = {}
+var waits: Dictionary = {}
+var _squads: Dictionary = {}
 var active_floor: int = 0
 var _ribbon: MeshInstance3D = null
 var _nodes: Node3D = null
@@ -38,8 +40,7 @@ var _beacon_materials: Dictionary = {}
 func _ready() -> void:
 	_line_material = StandardMaterial3D.new()
 	_line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_line_material.emission_enabled = true
-	_line_material.emission = Color.WHITE
+	_line_material.vertex_color_use_as_albedo = true
 	_ribbon = MeshInstance3D.new()
 	_ribbon.name = "RouteRibbons"
 	_ribbon.mesh = ImmediateMesh.new()
@@ -91,8 +92,11 @@ func _palette_material(col: Color, palette: Dictionary) -> StandardMaterial3D:
 	return mat
 
 
-func set_routes(src: Dictionary, floor: int) -> void:
+func set_routes(src: Dictionary, floor: int, squads: Dictionary = {}, modes: Dictionary = {}, go_codes: Dictionary = {}) -> void:
 	routes = src.duplicate(true)
+	_squads = squads.duplicate()
+	node_modes = modes.duplicate()
+	waits = go_codes.duplicate()
 	active_floor = floor
 	_rebuild()
 
@@ -106,30 +110,27 @@ func _rebuild() -> void:
 	if _ribbon == null:
 		return
 	_ensure_palettes()
-	for child in _nodes.get_children():
-		child.queue_free()
-	for child in _beacons.get_children():
-		child.queue_free()
-	if _labels != null:
-		for child in _labels.get_children():
+	for group in [_nodes, _beacons, _labels]:
+		for child in group.get_children():
+			child.hide()
 			child.queue_free()
 	var lines := ImmediateMesh.new()
 	var added := false
-	lines.surface_begin(Mesh.PRIMITIVE_LINES)
 	var idx := 0
 	for key in routes.keys():
 		var cells: Array = routes[key]
-		var col: Color = SQUAD_COLORS.get(key if key is StringName else StringName(str(key)), Color.WHITE)
+		var col: Color = SQUAD_COLORS.get(_squads.get(key, key), Color.WHITE)
 		if cells.size() < 2:
 			continue
+		if not added:
+			lines.surface_begin(Mesh.PRIMITIVE_LINES)
 		var i := 0
 		while i < cells.size() - 1:
 			var a: Vector2i = cells[i]
 			var b: Vector2i = cells[i + 1]
-			var y := float(active_floor) * FLOOR_RISE + 0.08
 			lines.surface_set_color(col)
-			lines.surface_add_vertex(Vector3(float(a.x) * CELL_UNITS + 0.75, y, float(a.y) * CELL_UNITS + 0.75))
-			lines.surface_add_vertex(Vector3(float(b.x) * CELL_UNITS + 0.75, y, float(b.y) * CELL_UNITS + 0.75))
+			lines.surface_add_vertex(TouchRaycaster3D.cell_center(a, active_floor) + Vector3.UP * 0.08)
+			lines.surface_add_vertex(TouchRaycaster3D.cell_center(b, active_floor) + Vector3.UP * 0.08)
 			added = true
 			i += 1
 		var last: Vector2i = cells[cells.size() - 1]
@@ -138,9 +139,11 @@ func _rebuild() -> void:
 	if added:
 		lines.surface_end()
 	_ribbon.mesh = lines
-	for g in range(4):
-		var p := Vector3(float(4 + g * 3) * CELL_UNITS, float(active_floor) * FLOOR_RISE + 0.45, float(3 + active_floor) * CELL_UNITS)
-		_add_beacon(p, GO_COLORS[g])
+	for cell in waits:
+		var g := SimConstants.GO_CODES.find(waits[cell])
+		if g >= 0:
+			var p := TouchRaycaster3D.cell_center(cell, active_floor) + Vector3.UP * 0.45
+			_add_beacon(p, GO_COLORS[g])
 	if _labels != null:
 		for cell_key in node_modes.keys():
 			_add_mode_label(cell_key as Vector2i, String(node_modes[cell_key]))
@@ -155,7 +158,7 @@ func _add_mode_label(cell: Vector2i, text: String) -> void:
 	lab.modulate = Color(1.0, 0.92, 0.55)
 	lab.outline_size = 10
 	lab.outline_modulate = Color(0.04, 0.04, 0.07, 0.9)
-	lab.position = Vector3(float(cell.x) * CELL_UNITS + 0.75, float(active_floor) * FLOOR_RISE + 0.62, float(cell.y) * CELL_UNITS + 0.75)
+	lab.position = TouchRaycaster3D.cell_center(cell, active_floor) + Vector3.UP * 0.62
 	lab.name = "Mode_%s_%d_%d" % [text, cell.x, cell.y]
 	_labels.add_child(lab)
 
@@ -164,7 +167,7 @@ func _add_node(cell: Vector2i, col: Color, number: int) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _sphere
 	m.material_override = _palette_material(col, _node_materials)
-	m.position = Vector3(float(cell.x) * CELL_UNITS + 0.75, float(active_floor) * FLOOR_RISE + 0.18, float(cell.y) * CELL_UNITS + 0.75)
+	m.position = TouchRaycaster3D.cell_center(cell, active_floor) + Vector3.UP * 0.18
 	m.name = "WP%d" % number
 	_nodes.add_child(m)
 

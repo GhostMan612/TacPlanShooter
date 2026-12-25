@@ -30,6 +30,19 @@ var _callouts: Array[Label3D] = []
 var _callout_life: Array[float] = []
 var camera: TacticalCamera3D = null
 var hitstop_left: float = 0.0
+var _floor_y := 0.0
+
+
+func clear(floor_y: float) -> void:
+	_floor_y = floor_y
+	hitstop_left = 0.0
+	for life in [_life, _tracer_life, _ring_life, _rubble_life, _glow_life, _callout_life]:
+		life.fill(0.0)
+	for light in _lights:
+		light.light_energy = 0.0
+	for pool in [_tracers, _rings, _rubble, _glows, _callouts]:
+		for item in pool:
+			item.visible = false
 
 
 func impact(punch: float = 0.28) -> void:
@@ -222,6 +235,8 @@ func spawn_breach_rubble(pos: Vector3) -> void:
 
 
 func tracer(from: Vector3, to: Vector3) -> void:
+	if from.is_equal_approx(to):
+		return
 	var idx := _oldest_tracer()
 	var m := _tracers[idx]
 	var mid := (from + to) * 0.5
@@ -304,8 +319,8 @@ func _process(delta: float) -> void:
 		_rubble_vel[i].y -= 7.8 * visual_delta
 		_rubble[i].position += _rubble_vel[i] * visual_delta
 		_rubble[i].rotation += _rubble_vel[i] * visual_delta * 0.35
-		if _rubble[i].position.y < 0.1:
-			_rubble[i].position.y = 0.1
+		if _rubble[i].position.y < _floor_y + 0.1:
+			_rubble[i].position.y = _floor_y + 0.1
 			_rubble_vel[i].y = absf(_rubble_vel[i].y) * 0.34
 			_rubble_vel[i].x *= 0.7
 			_rubble_vel[i].z *= 0.7

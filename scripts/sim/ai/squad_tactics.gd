@@ -103,12 +103,8 @@ static func assign_crossfire_cells(map: GreyboxMap, funnel_cell: Vector2i, appro
 	if map == null or count <= 0:
 		return out
 	var funnel_center := Vector2(float(funnel_cell.x) + 0.5, float(funnel_cell.y) + 0.5)
-	var fwd := Vector2(float(approach_dir.x), float(approach_dir.y))
-	if fwd.length_squared() < 0.01:
-		fwd = Vector2.RIGHT
-	else:
-		fwd = fwd.normalized()
-	var left_v := Vector2(-fwd.y, fwd.x)
+	var fwd_q16: Vector2i = Vector2i(FpMath.ONE, 0) if approach_dir == Vector2i.ZERO else FpMath.vec_norm_q16(Vector2i(approach_dir.x << 16, approach_dir.y << 16))
+	var left_q16: Vector2i = Vector2i(-fwd_q16.y, fwd_q16.x)
 	var left_cands: Array[Dictionary] = []
 	var right_cands: Array[Dictionary] = []
 	var min_x: int = maxi(1, funnel_cell.x - 6)
@@ -128,17 +124,17 @@ static func assign_crossfire_cells(map: GreyboxMap, funnel_cell: Vector2i, appro
 			var cc := Vector2(float(c.x) + 0.5, float(c.y) + 0.5)
 			if not _line_clear(cc, funnel_center, segs):
 				continue
-			var rel: Vector2 = (cc - funnel_center).normalized()
-			var lat: float = rel.dot(left_v)
-			var fwd_dot: float = rel.dot(fwd)
+			var rel_q16: Vector2i = FpMath.vec_norm_q16(FpMath.vec_to_q16(cc - funnel_center))
+			var lat_q16: int = FpMath.dot_q16(rel_q16, left_q16)
+			var fwd_dot_q16: int = FpMath.dot_q16(rel_q16, fwd_q16)
 			var wall_adj: int = 0
 			for d in InfluenceMap.ORTHO:
 				if map.is_solid(c + d):
 					wall_adj += 1
-			var score: int = wall_adj * 12 - absi(d_cells - 3) * 6 + (15 if fwd_dot >= -0.1 else 0)
-			var bearing: int = int(round(rad_to_deg((funnel_center - cc).angle())))
-			var item: Dictionary = {"cell": c, "bearing_deg": bearing, "score": score, "side": 1 if lat >= 0.0 else -1}
-			if lat >= 0.0:
+			var score: int = wall_adj * 12 - absi(d_cells - 3) * 6 + (15 if fwd_dot_q16 >= -6554 else 0)
+			var bearing: int = FpMath.angle_to_deg_int(cc, funnel_center)
+			var item: Dictionary = {"cell": c, "bearing_deg": bearing, "score": score, "side": 1 if lat_q16 >= 0 else -1}
+			if lat_q16 >= 0:
 				left_cands.append(item)
 			else:
 				right_cands.append(item)

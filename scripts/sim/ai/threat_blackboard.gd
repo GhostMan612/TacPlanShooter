@@ -60,8 +60,8 @@ func target_of(ai_id: int) -> int:
 	return -1
 
 
-func record_acoustic(cell: Vector2i, kind: StringName, tick: int) -> void:
-	acoustic.append({"cell": cell, "kind": kind, "t": tick})
+func record_acoustic(cell: Vector2i, kind: StringName, tick: int, floor_idx: int = 0) -> void:
+	acoustic.append({"cell": cell, "kind": kind, "t": tick, "floor": floor_idx})
 
 
 func hearing_attenuation(walls: int) -> float:
@@ -109,13 +109,8 @@ func _cone_visible_with_limit(observer: Vector2, target: Vector2, facing_deg: fl
 	var d := target - observer
 	if d.length_squared() < 0.0001:
 		return true
-	var dist := d.length()
-	var rel := wrapf(atan2(d.y, d.x) - facing_deg * PI / 180.0, -PI, PI)
-	if abs(rel) > limit * PI / 180.0:
-		return false
-	if focal and dist > FOCAL_MAX_RANGE:
-		return false
-	if not focal and dist > FOCAL_MAX_RANGE * PERIPHERAL_RANGE_MULT:
+	var max_r: float = FOCAL_MAX_RANGE if focal else (FOCAL_MAX_RANGE * PERIPHERAL_RANGE_MULT)
+	if not FpMath.cone_check(observer, target, facing_deg, limit, max_r):
 		return false
 	var lo_x := minf(observer.x, target.x) - 0.001
 	var hi_x := maxf(observer.x, target.x) + 0.001
@@ -149,7 +144,10 @@ func to_dict() -> Dictionary:
 	var acoustic_events: Array = []
 	for event in acoustic:
 		var cell: Vector2i = event["cell"]
-		acoustic_events.append([cell.x, cell.y, String(event["kind"]), int(event["t"])])
+		var row := [cell.x, cell.y, String(event["kind"]), int(event["t"])]
+		if int(event.get("floor", 0)) != 0:
+			row.append(int(event.floor))
+		acoustic_events.append(row)
 	return {
 		"threats": positions,
 		"alerts": alert_states,
@@ -168,6 +166,6 @@ static func from_dict(d: Dictionary) -> ThreatBlackboard:
 	for id in alert_states:
 		board.set_alert(int(id), int(alert_states[id]))
 	for event in d.get("acoustic", []):
-		board.record_acoustic(Vector2i(int(event[0]), int(event[1])), StringName(event[2]), int(event[3]))
+		board.record_acoustic(Vector2i(int(event[0]), int(event[1])), StringName(event[2]), int(event[3]), int(event[4]) if event.size() >= 5 else 0)
 	board.alert_level = int(d.get("alert_level", int(Alert.UNAWARE)))
 	return board

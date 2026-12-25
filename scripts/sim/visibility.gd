@@ -7,6 +7,12 @@ extends RefCounted
 
 
 static func compute_polygon(observer: Vector2, segments: Array, eps: float = 0.00001) -> PackedVector2Array:
+	if SimBackend.is_using_native():
+		return SimBackend.compute_polygon(observer, segments, eps)
+	return _compute_polygon_gd(observer, segments, eps)
+
+
+static func _compute_polygon_gd(observer: Vector2, segments: Array, eps: float = 0.00001) -> PackedVector2Array:
 	var rays := []
 	for s in segments:
 		for v in s:

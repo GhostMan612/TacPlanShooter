@@ -83,6 +83,9 @@ func evaluate(world: SimWorld) -> Dictionary:
 		if _hostage_evacuated(world, hc):
 			hostages_extracted += 1
 	var hostages_kia := 0
+	for h in world.hostages:
+		if h != null and h.state == int(SimHostage.State.KIA):
+			hostages_kia += 1
 	var defeat_rules: Array = world.map.defeat_rules
 	if defeat_rules.is_empty():
 		if not world.operatives.is_empty() and ops_alive == 0:

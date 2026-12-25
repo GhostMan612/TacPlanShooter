@@ -13,6 +13,7 @@ const GRENADE_STEPBACK_TICKS := 45
 const THINK_TICKS_COMBAT_LOS := 3
 const THINK_TICKS_ALERT := 6
 const THINK_TICKS_IDLE := 30
+const DIR_NOISE_THRESHOLD_Q16 := 22938
 
 
 static func ai_think_interval_ticks(alert_state: int, in_los: bool) -> int:
@@ -24,14 +25,16 @@ static func ai_think_interval_ticks(alert_state: int, in_los: bool) -> int:
 
 
 static func directional_movement_noise_mult(move_vec: Vector2, facing_deg: float) -> float:
-	if move_vec.length_squared() <= 0.0001:
+	var mv_q16: Vector2i = FpMath.vec_to_q16(move_vec)
+	if FpMath.vec_len_sq_q16(mv_q16) <= 6:
 		return 1.0
-	var dir := move_vec.normalized()
-	var fwd := Vector2(cos(deg_to_rad(facing_deg)), sin(deg_to_rad(facing_deg)))
-	var d := dir.dot(fwd)
-	if d >= 0.35:
+	var dir_q16: Vector2i = FpMath.vec_norm_q16(mv_q16)
+	var sc: Vector2i = FpMath.sin_cos_deg_q16(FpMath.to_q16(facing_deg))
+	var fwd_q16: Vector2i = Vector2i(sc.y, sc.x)
+	var d_q16: int = FpMath.dot_q16(dir_q16, fwd_q16)
+	if d_q16 >= DIR_NOISE_THRESHOLD_Q16:
 		return 1.0
-	if d <= -0.35:
+	if d_q16 <= -DIR_NOISE_THRESHOLD_Q16:
 		return 1.25
 	return 1.15
 
@@ -51,6 +54,7 @@ static func attenuated_radius(
 	best_gain[source_cell] = 1.0
 	best_closed[source_cell] = 0
 	var max_cells := clampi(int(ceilf(base_radius * 2.5)), 4, 48)
+	var max_cells_sq: int = max_cells * max_cells
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	while not queue.is_empty():
 		var cur: Vector2i = queue.pop_front()
@@ -69,7 +73,8 @@ static func attenuated_radius(
 			var nxt: Vector2i = cur + d
 			if not map.in_bounds(nxt):
 				continue
-			if Vector2(nxt - source_cell).length() > float(max_cells):
+			var off: Vector2i = nxt - source_cell
+			if off.x * off.x + off.y * off.y > max_cells_sq:
 				continue
 			var is_door := map.door_cells.has(nxt)
 			if not is_door and map.is_solid(nxt):

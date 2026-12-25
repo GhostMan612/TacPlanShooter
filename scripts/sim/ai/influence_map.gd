@@ -16,6 +16,7 @@ var danger: PackedInt32Array = PackedInt32Array()
 var cover: PackedInt32Array = PackedInt32Array()
 var smoke: PackedInt32Array = PackedInt32Array()
 var smoke_zones: Array[Dictionary] = []
+var smoke_edges: Array = []
 var _cone_cache: Dictionary = {}
 var _cone_sig: int = -1
 
@@ -30,6 +31,8 @@ func setup(w: int, h: int) -> void:
 	danger.fill(0)
 	cover.fill(0)
 	smoke.fill(0)
+	smoke_zones.clear()
+	smoke_edges.clear()
 
 
 func ensure_size(map: GreyboxMap) -> void:
@@ -49,6 +52,10 @@ func _in_grid(cell: Vector2i) -> bool:
 
 func clear_dynamic(current_tick: int) -> void:
 	danger.fill(0)
+	if smoke_zones.is_empty():
+		smoke.fill(0)
+		smoke_edges.clear()
+		return
 	smoke.fill(0)
 	var keep: Array[Dictionary] = []
 	for z in smoke_zones:
@@ -66,14 +73,17 @@ func clear_dynamic(current_tick: int) -> void:
 				var dy: int = y - cy
 				if dx * dx + dy * dy <= r2:
 					smoke[y * width + x] = 1
-	smoke_zones = keep
+	if keep.size() != smoke_zones.size():
+		smoke_zones = keep
+		_rebuild_smoke_edges()
 
 
 func add_smoke_zone(cell: Vector2i, radius_cells: int, until_tick: int) -> void:
+	radius_cells = maxi(radius_cells, 1)
 	smoke_zones.append({
 		"cx": cell.x,
 		"cy": cell.y,
-		"radius": maxi(radius_cells, 1),
+		"radius": radius_cells,
 		"until_tick": until_tick,
 	})
 	var r2: int = radius_cells * radius_cells
@@ -85,6 +95,28 @@ func add_smoke_zone(cell: Vector2i, radius_cells: int, until_tick: int) -> void:
 				var idx: int = y * width + x
 				if idx >= 0 and idx < smoke.size():
 					smoke[idx] = 1
+	_rebuild_smoke_edges()
+
+
+# Both direct target selection and the visibility sweep use the same boundary.
+# Only rebuild when a cloud is added or expires.
+func _rebuild_smoke_edges() -> void:
+	smoke_edges.clear()
+	var seen := {}
+	for zone in smoke_zones:
+		var r: int = zone.radius
+		for y in range(maxi(0, zone.cy - r), mini(height, zone.cy + r + 1)):
+			for x in range(maxi(0, zone.cx - r), mini(width, zone.cx + r + 1)):
+				var cell := Vector2i(x, y)
+				if seen.has(cell) or not is_smoked(cell):
+					continue
+				seen[cell] = true
+				for dir in ORTHO:
+					if is_smoked(cell + dir):
+						continue
+					var mid := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(dir) * 0.5
+					var side := Vector2(dir).orthogonal() * 0.5
+					smoke_edges.append([mid - side, mid + side])
 
 
 func is_smoked(cell: Vector2i) -> bool:
@@ -148,16 +180,10 @@ func stamp_cone_danger(map: GreyboxMap, origin: Vector2, facing_deg: float, rang
 				if map.is_solid(c):
 					continue
 				var center := Vector2(float(x) + 0.5, float(y) + 0.5)
-				var delta: Vector2 = center - origin
-				var dist: float = delta.length()
-				if dist > range_cells:
+				if not FpMath.cone_check(origin, center, facing_deg, half_angle_deg, range_cells):
 					continue
-				if dist > 0.001:
-					var ang_deg: float = rad_to_deg(delta.angle())
-					if absf(_angle_diff(ang_deg, facing_deg)) > half_angle_deg:
-						continue
-					if not _line_clear(origin, center, segs):
-						continue
+				if (center - origin).length_squared() > 0.000001 and not _line_clear(origin, center, segs):
+					continue
 				cells.append(c)
 		_cone_cache[key] = cells
 	for c in cells:
@@ -168,11 +194,11 @@ func stamp_cone_danger(map: GreyboxMap, origin: Vector2, facing_deg: float, rang
 func stamp_lane_danger(map: GreyboxMap, from_pos: Vector2, to_pos: Vector2, penalty: int, segs: Array) -> void:
 	ensure_size(map)
 	var delta: Vector2 = to_pos - from_pos
-	var dist: float = delta.length()
-	if dist < 0.05:
+	var dist_q16: int = FpMath.dist_q16(from_pos, to_pos)
+	if dist_q16 < 3277:
 		add_cell_danger(Vector2i(int(floor(from_pos.x)), int(floor(from_pos.y))), penalty)
 		return
-	var steps: int = int(ceil(dist * 4.0))
+	var steps: int = ((dist_q16 * 4) + 65535) >> 16
 	var stamped := {}
 	for i in range(steps + 1):
 		var t: float = float(i) / float(maxi(steps, 1))
@@ -194,12 +220,12 @@ func cover_score_at(map: GreyboxMap, cell: Vector2i, threat_pos: Vector2, segs: 
 	var dir_wall_bonus: int = 0
 	var peek_bonus: int = 0
 	var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
-	var to_threat: Vector2 = (threat_pos - center)
-	var to_threat_n: Vector2 = to_threat.normalized() if to_threat.length_squared() > 0.0001 else Vector2.RIGHT
+	var to_threat_q16: Vector2i = FpMath.vec_to_q16(threat_pos - center)
+	var to_threat_n: Vector2i = FpMath.vec_norm_q16(to_threat_q16) if FpMath.vec_len_sq_q16(to_threat_q16) > 6 else Vector2i(FpMath.ONE, 0)
 	for d in ORTHO:
 		var nb: Vector2i = cell + d
 		if map.is_solid(nb):
-			if Vector2(d).dot(to_threat_n) > 0.3:
+			if FpMath.dot_q16(Vector2i(d.x << 16, d.y << 16), to_threat_n) > 19661:
 				dir_wall_bonus = 30
 		else:
 			exits += 1
@@ -316,7 +342,7 @@ func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cel
 				continue
 			if not _line_clear(cc, target_center, segs):
 				continue
-			var score: float = cc.distance_to(target_center) * 10.0 + thrower_pos.distance_to(cc)
+			var score: float = float(FpMath.dist_q16(cc, target_center) * 10 + FpMath.dist_q16(thrower_pos, cc))
 			if score < best_dist:
 				best_dist = score
 				best_cell = c
@@ -446,6 +472,7 @@ static func from_dict(d: Dictionary) -> InfluenceMap:
 			"radius": int(z.get("radius", 1)),
 			"until_tick": int(z.get("until_tick", 0)),
 		})
+	m._rebuild_smoke_edges()
 	return m
 
 

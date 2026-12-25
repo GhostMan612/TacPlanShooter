@@ -73,6 +73,14 @@ func speed_cells_per_sec() -> float:
 	return SimConstants.BASE_SPEED_CELLS_PER_SEC * float(SimConstants.STANCE_SPEED_MULTIPLIERS.get(stance, 1.0))
 
 
+func speed_q16_per_tick() -> int:
+	if stance == &"blitz":
+		return 6990
+	if stance == &"cautious":
+		return 2184
+	return 4369
+
+
 func acoustic_multiplier() -> float:
 	var base: float = float(SimConstants.STANCE_ACOUSTIC_RADIUS_MULTIPLIERS.get(stance, 1.0))
 	var armor: float = float(ARMOR_ACOUSTIC_MULTIPLIERS.get(armor_class, 1.0))
@@ -84,6 +92,13 @@ func firearms_accuracy_bonus() -> float:
 	if not skills.has(&"firearms"):
 		return 0.0
 	return clampf(float(int(skills[&"firearms"]) - 50) * 0.002, -0.06, 0.10)
+
+
+@warning_ignore("integer_division")
+func firearms_accuracy_bonus_q16() -> int:
+	if not skills.has(&"firearms"):
+		return 0
+	return clampi(((int(skills[&"firearms"]) - 50) * 65536) / 500, -3932, 6554)
 
 
 func demolitions_fuse_ticks(base_fuse: int) -> int:
