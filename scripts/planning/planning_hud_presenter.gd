@@ -29,15 +29,21 @@ func setup_hud() -> void:
 	_ctx.tool_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ctx.hud_canvas.add_child(_ctx.tool_bar)
 	_ctx.menu_button = UiKit.button("< MENU", _ctx.cb_go_back, settings)
+	UiKit.set_accessibility(_ctx.menu_button, "Return to menu", "Leave mission planning and return to the previous screen")
 	_ctx.mode_button = UiKit.button("DRAW", _ctx.cb_toggle_input_mode, settings)
+	UiKit.set_accessibility(_ctx.mode_button, "Draw route mode", "Toggle between drag-to-draw and tap-to-cell route authoring")
 	_ctx.floor_button = UiKit.button("F1/%d" % _ctx.map.floor_count, _ctx.cb_cycle_floor, settings)
+	UiKit.set_accessibility(_ctx.floor_button, "Active floor 1 of %d" % _ctx.map.floor_count, "Cycle the active building floor")
 	_ctx.floor_button.visible = _ctx.map.floor_count > 1
 	_ctx.auto_button = UiKit.button("AUTO", _ctx.cb_apply_auto_plan, settings)
 	_ctx.auto_button.name = "AutoPlanButton"
+	UiKit.set_accessibility(_ctx.auto_button, "Auto-plan routes", "Generate tactical routes automatically for all squads")
 	_ctx.ghost_button = UiKit.button("GHOST", _ctx.cb_run_ghost_preview, settings)
 	_ctx.ghost_button.name = "GhostPreviewButton"
+	UiKit.set_accessibility(_ctx.ghost_button, "Ghost preview", "Run a fast preview of the current tactical plan")
 	_ctx.landmark_button = UiKit.button("LM", _ctx.cb_cycle_landmark.bind(1), settings)
 	_ctx.landmark_button.name = "LandmarkButton"
+	UiKit.set_accessibility(_ctx.landmark_button, "Cycle landmark", "Focus camera on the next mission objective or landmark")
 	for b in [_ctx.menu_button, _ctx.mode_button, _ctx.floor_button, _ctx.auto_button, _ctx.ghost_button, _ctx.landmark_button]:
 		b.add_theme_font_size_override("font_size", 24)
 		_ctx.tool_bar.add_child(b)
@@ -48,6 +54,7 @@ func setup_hud() -> void:
 	_ctx.cpu_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ctx.cpu_label.add_theme_color_override("font_color", Color(0.3, 0.9, 0.6))
 	_ctx.cpu_label.add_theme_font_size_override("font_size", 22)
+	UiKit.set_accessibility(_ctx.cpu_label, "Command points", "Available Tap-In command points and cooldown")
 	_ctx.tool_bar.add_child(_ctx.cpu_label)
 	_ctx.view_bar = null
 	_ctx.hud = HBoxContainer.new()
@@ -56,14 +63,21 @@ func setup_hud() -> void:
 	_ctx.hud.add_theme_constant_override("separation", 6)
 	_ctx.hud_canvas.add_child(_ctx.hud)
 	_ctx.execute_button = UiKit.button("EXECUTE", _ctx.cb_on_execute_button_pressed, settings)
+	UiKit.set_accessibility(_ctx.execute_button, "Execute plan", "Start deterministic mission execution")
 	_ctx.execute_button.button_down.connect(_ctx.cb_record_execute_press)
 	_ctx.alpha_button = UiKit.button("ALPHA", _ctx.cb_select_go_code.bind(&"alpha"), settings)
+	UiKit.set_accessibility(_ctx.alpha_button, "Alpha go-code", "Assign or trigger the Alpha synchronized go-code")
 	_ctx.bravo_button = UiKit.button("BRAVO", _ctx.cb_select_go_code.bind(&"bravo"), settings)
+	UiKit.set_accessibility(_ctx.bravo_button, "Bravo go-code", "Assign or trigger the Bravo synchronized go-code")
 	_ctx.charlie_button = UiKit.button("CHARLIE", _ctx.cb_select_go_code.bind(&"charlie"), settings)
+	UiKit.set_accessibility(_ctx.charlie_button, "Charlie go-code", "Assign or trigger the Charlie synchronized go-code")
 	_ctx.delta_button = UiKit.button("DELTA", _ctx.cb_select_go_code.bind(&"delta"), settings)
+	UiKit.set_accessibility(_ctx.delta_button, "Delta go-code", "Assign or trigger the Delta synchronized go-code")
 	_ctx.reset_button = UiKit.button("RESET", _ctx.cb_on_reset_pressed, settings)
+	UiKit.set_accessibility(_ctx.reset_button, "Reset mission", "Reset operatives and return to planning phase")
 	_ctx.view_button = UiKit.button("2D", _ctx.cb_toggle_view3d, settings)
 	_ctx.view_button.name = "ViewModeButton"
+	UiKit.set_accessibility(_ctx.view_button, "Switch to 2.5D tactical view", "Toggle between classic 2D blueprint and 2.5D tactical camera")
 	_ctx.view_button.size_flags_stretch_ratio = 0.7
 	_ctx.execute_button.size_flags_stretch_ratio = 1.6
 	_ctx.reset_button.size_flags_stretch_ratio = 1.1
@@ -86,6 +100,8 @@ func setup_hud() -> void:
 	_ctx.status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ctx.status_label.add_theme_font_size_override("font_size", 23)
 	_ctx.status_label.text = _ctx.planning_hint()
+	UiKit.set_accessibility(_ctx.status_label, "Tactical status", "Live mission phase and planning status announcements")
+	_ctx.status_label.accessibility_live = AccessibilityServer.LIVE_POLITE
 	_ctx.hud_canvas.add_child(_ctx.status_label)
 	# PR-C (M9): the mission seed, shown so a run can be reproduced.
 	_ctx.seed_label = Label.new()
@@ -93,6 +109,7 @@ func setup_hud() -> void:
 	_ctx.seed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_ctx.seed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ctx.seed_label.add_theme_font_size_override("font_size", 20)
+	UiKit.set_accessibility(_ctx.seed_label, "Mission seed", "Deterministic simulation seed for replay reproduction")
 	_ctx.hud_canvas.add_child(_ctx.seed_label)
 	refresh_seed_label()
 	build_node_menu(settings)
@@ -140,6 +157,7 @@ func build_node_menu(settings: Dictionary) -> void:
 			b.add_theme_font_size_override("font_size", 18)
 			b.clip_text = true
 			b.name = "Node_%s_%s" % [String(row[1]), String(opt[0])]
+			UiKit.set_accessibility(b, "%s %s" % [String(row[0]), String(opt[0])], "Set waypoint %s to %s" % [String(row[0]).to_lower(), String(opt[0]).to_lower()])
 			_ctx.node_buttons[b.name] = [String(row[1]), opt[1], b]
 			line.add_child(b)
 		col.add_child(line)
@@ -150,18 +168,21 @@ func build_node_menu(settings: Dictionary) -> void:
 	_ctx.aim_button.toggle_mode = true
 	_ctx.aim_button.custom_minimum_size = Vector2(0, PlanningContext.NODE_BUTTON_PX)
 	_ctx.aim_button.add_theme_font_size_override("font_size", 18)
+	UiKit.set_accessibility(_ctx.aim_button, "Aim at node", "Drag or tap to set custom facing angle at this waypoint")
 	bottom_row.add_child(_ctx.aim_button)
 	var clear_btn := UiKit.button("CLEAR NODE", _ctx.cb_clear_node, settings)
 	clear_btn.name = "Node_clear"
 	clear_btn.custom_minimum_size = Vector2(0, PlanningContext.NODE_BUTTON_PX)
 	clear_btn.add_theme_font_size_override("font_size", 18)
 	clear_btn.clip_text = true
+	UiKit.set_accessibility(clear_btn, "Clear waypoint", "Remove tactical orders from the selected waypoint")
 	bottom_row.add_child(clear_btn)
 	var done_btn := UiKit.button("DONE", _ctx.cb_dismiss_node_menu, settings)
 	done_btn.name = "Node_done"
 	done_btn.custom_minimum_size = Vector2(0, PlanningContext.NODE_BUTTON_PX)
 	done_btn.add_theme_font_size_override("font_size", 18)
 	done_btn.clip_text = true
+	UiKit.set_accessibility(done_btn, "Close node menu", "Dismiss the waypoint order menu")
 	bottom_row.add_child(done_btn)
 	col.add_child(bottom_row)
 	_ctx.hud_canvas.add_child(_ctx.node_menu)
@@ -236,21 +257,38 @@ func set_phase_controls(executing: bool) -> void:
 	if _ctx.execute_button != null:
 		_ctx.execute_button.disabled = executing or result_visible or waiting
 		if _ctx.is_pass_play() and _ctx.is_pvp() and executing and not replaying:
-			_ctx.execute_button.text = "TO P%d" % (2 - _ctx.local_faction_id)
+			var next_p := 2 - _ctx.local_faction_id
+			_ctx.execute_button.text = "TO P%d" % next_p
+			UiKit.set_accessibility(_ctx.execute_button, "Pass to player %d" % next_p, "Hand control to player %d during execution" % next_p)
 			_ctx.execute_button.disabled = result_visible
 		elif _ctx.is_pass_play() and not executing:
 			_ctx.execute_button.text = "COMMIT P1" if _ctx.pass_play_stage == 0 else "EXEC P2"
+			UiKit.set_accessibility(
+				_ctx.execute_button,
+				"Commit player 1 plan" if _ctx.pass_play_stage == 0 else "Execute player 2 plan",
+				"Lock in player 1 orders and pass device" if _ctx.pass_play_stage == 0 else "Start simultaneous two-player mission execution"
+			)
 		else:
 			_ctx.execute_button.text = "EXECUTE"
+			UiKit.set_accessibility(_ctx.execute_button, "Execute plan", "Start deterministic mission execution")
 	if _ctx.mode_button != null:
 		_ctx.mode_button.visible = not result_visible
 		_ctx.mode_button.disabled = result_visible or replaying or waiting
 		if executing:
 			_ctx.mode_button.text = "REL AI"
+			UiKit.set_accessibility(_ctx.mode_button, "Release AI control", "Return the active Tap-In operative to its planned route")
 		elif _ctx.controller != null:
-			_ctx.mode_button.text = "TAP" if _ctx.controller.tap_to_cell_mode or _ctx.view3d.is_active() else "DRAW"
+			var is_tap := _ctx.controller.tap_to_cell_mode or _ctx.view3d.is_active()
+			_ctx.mode_button.text = "TAP" if is_tap else "DRAW"
+			UiKit.set_accessibility(
+				_ctx.mode_button,
+				"Tap-to-cell mode" if is_tap else "Draw route mode",
+				"Tap cells to extend operative routes" if is_tap else "Drag on the blueprint to draw operative routes"
+			)
 	if _ctx.floor_button != null:
 		_ctx.floor_button.visible = (_ctx.map != null and _ctx.map.floor_count > 1) and not result_visible
+		if _ctx.map != null:
+			UiKit.set_accessibility(_ctx.floor_button, "Active floor %d of %d" % [_ctx.active_floor + 1, _ctx.map.floor_count], "Cycle the active building floor")
 	if _ctx.auto_button != null:
 		_ctx.auto_button.visible = not executing and not result_visible and not waiting
 	if _ctx.ghost_button != null:
@@ -262,7 +300,13 @@ func set_phase_controls(executing: bool) -> void:
 	if _ctx.view_button != null:
 		_ctx.view_button.visible = not result_visible
 		_ctx.view_button.disabled = result_visible
-		_ctx.view_button.text = "2D" if _ctx.view3d.is_active() else "2.5D"
+		var in_3d := _ctx.view3d.is_active()
+		_ctx.view_button.text = "2D" if in_3d else "2.5D"
+		UiKit.set_accessibility(
+			_ctx.view_button,
+			"Switch to 2D blueprint view" if in_3d else "Switch to 2.5D tactical view",
+			"Toggle between classic 2D blueprint and 2.5D tactical camera"
+		)
 	var code_buttons: Array[Button] = [_ctx.alpha_button, _ctx.bravo_button, _ctx.charlie_button, _ctx.delta_button]
 	for i in range(code_buttons.size()):
 		var b: Button = code_buttons[i]
@@ -475,6 +519,7 @@ func set_active_floor(fl: int) -> void:
 		_ctx.controller.map = _ctx.world.map_on_floor(_ctx.active_floor) if _ctx.world != null else _ctx.map.slice_map(_ctx.active_floor)
 	if _ctx.floor_button != null:
 		_ctx.floor_button.text = "F%d/%d" % [_ctx.active_floor + 1, _ctx.map.floor_count]
+		UiKit.set_accessibility(_ctx.floor_button, "Active floor %d of %d" % [_ctx.active_floor + 1, _ctx.map.floor_count], "Cycle the active building floor")
 	refresh_floor_visuals()
 	if SimClock.phase == SimClock.Phase.PLANNING:
 		set_phase_controls(false)

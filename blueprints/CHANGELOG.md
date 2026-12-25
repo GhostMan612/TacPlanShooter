@@ -3,6 +3,26 @@ Newest first. One entry per work session.
 
 ---
 
+## 2026-12-24 — Phase GT-4 (CP-123): Godot 4.8 gl_compatibility Decal pool, Stage-2 Android hardware thermal, AccessKit metadata & Perfetto runbook
+- **PR #97 Opened & CI Green (No Merge):** Committed `feat/gt3-rust-sim-gdext` (`ee1ba21`), pushed, and opened Ready PR #97 against `main` (`headless` incl. Android `arm64-v8a` `libtacplan_sim_android_arm64.so` `0x4000` ELF audit + `mp-lobby` green on GitHub Actions). Cut `feat/gt4-godot48-native-features` from `ee1ba21`.
+- **Native `gl_compatibility` `Decal` Pool & Floor Isolation (`scripts/view3d/combat_decals_3d.gd`, `scripts/view3d/world_view_3d.gd`, `scripts/ui/theme_manager.gd`):**
+  - Pre-allocated `PROJECTED_POOL_CAP = 24` native Godot `4.8` `Decal` nodes sharing a single procedural `64x64` radial scorch `ImageTexture` (`0` extra `StandardMaterial3D` allocations, `0` new PNG/import files, `rebuild()` node/material count strictly constant).
+  - Isolated per-floor decal projection via `floor_decal_mask(floor_idx) = 1 << (clampi(floor_idx, 0, 7) + 1)` and `floor_geometry_layers(floor_idx) = 1 | floor_decal_mask(floor_idx)` across `FloorPlates`, `Walls`, `RoomProps`, `WallAO`, and `Door3D` instances, passing explicit `floor` from `WorldView3D.show_breach()`.
+  - Added `use_projected_decals` (`default: true`) in `ThemeManager` and runtime `CombatDecals3D.set_use_projected_decals()` seamlessly toggling between projected `Decal`s and the synchronized fallback `ScorchAndBrass` `MultiMeshInstance3D`.
+- **Stage-2 Android Hardware Thermal (`scripts/autoload/thermal_source.gd`, `android_plugin/tacplan_thermal/`, `.gitignore`):**
+  - Wired 1 Hz `PowerManager.getCurrentThermalStatus()` (`0..6`) polling via injected test provider → optional Route B `TacPlanThermal` singleton → Godot `4.8` built-in `AndroidRuntime` singleton (API 29+, Route A compatible), mapping `0->NORMAL`, `1->ELEVATED`, `2->WARNING`, `>=3->CRITICAL`, setting `active_source = "android_os"`, and immediately triggering `/root/SimClock.reevaluate_fps_cap()` on transitions with automatic fallback to Stage-1 GPU/CPU proxy when unavailable (`-1`).
+  - Added text-only Route B Kotlin plugin sources (`android_plugin/tacplan_thermal/src/main/java/com/tacplan/thermal/TacPlanThermalPlugin.kt`, `build.gradle.kts`, `AndroidManifest.xml`) and gitignored `android_plugin/**/build/` and `*.aar`.
+- **Android AccessKit Metadata & Perfetto Profiling (`scripts/ui/ui_kit.gd`, `scripts/planning/planning_hud_presenter.gd`, `scripts/planning/squad_hud.gd`, `docs/PERFETTO-ANDROID-PROFILING.md`):**
+  - Added `UiKit.set_accessibility()` and populated `accessibility_name`, `accessibility_description`, and Godot `4.8` `AccessibilityServer.LIVE_POLITE` live regions across `PlanningTools`, `ActionBar` (dynamic phase updates), `NodeMenu`, `Status`, `Seed`, and `SquadHud` operative buttons & status pills.
+  - Added `docs/PERFETTO-ANDROID-PROFILING.md` covering `android_debug.perfetto.apk`, `adb shell perfetto` 60 Hz frame traces on BLU B160V / Moto G 2025, and live `adb shell cmd thermalservice override-status` verification.
+- **Harness, CI & Observed `4.8-stable` Verification Evidence:**
+  - Added `tests/godot48_features_harness.gd` (`[GT4_FEATURES] RESULT PASS failures=0`, 57/57 assertions) and wired it into `.github/workflows/headless-ci.yml`.
+  - Two-pass `--headless --path . --import`: `0` `ERROR|SCRIPT ERROR|Parse Error|Compile Error` lines.
+  - **36/36** Godot `4.8-stable` headless gates PASS (`parse_all` `scripts=179 scenes=17 failures=0`; `view3d_combat`, `view3d_fof`, `w2_phase_e`, `native_parity`, `gt4_features` all `failures=0`).
+  - **OP-09 `perf_stress_harness`:** `median_usec=1492`, `median_b_usec=1442`, `orphans=0`, `mem_mb=63.7`, `mem_delta_mb=0.00`, `time_process_p50_ms=0.33`.
+  - **Two-process LAN (`tools/test_lan.py`):** **5/5 PASS** (`failures=0`) with bit-identical state and journal hashes.
+  - Route A debug APK export (`builds\TacPlan-debug.apk`): `libc++_shared.so` & `libgodot_android.so` `PT_LOAD = 0x4000`, `AUDIT_ANDROID PASS failures=0`, `[APK_AUDIT] RESULT PASS`; `VERIFY_ASSETS PASS failures=0 warnings=0`. Physical handset visual/thermal/Perfetto QA remains a USER gate.
+
 ## 2026-12-24 — Phase GT-3 (CP-122): Zero-crate Rust GDExtension bridge (TacPlanNativeSim), dual-path SimBackend & 230x-408x native speedup
 - **PR #96 Opened & CI Green (No Merge):** Committed `feat/gt2-planning-root-split` (`274cd49`), pushed, and opened Ready PR #96 against `main` (`headless` + `mp-lobby` green on GitHub Actions).
 - **Zero-Crate Raw-C Godot `4.8` GDExtension (`native/tacplan-sim/src/gdext.rs`):** Implemented `tacplan_gdext_init` targeting Godot `4.8` `classdb_register_extension_class6` / `classdb_construct_object3` (with `class4`/`construct2` fallback) exposing `TacPlanNativeSim` (`abi_version`, `rng_preview`, `rng_step_batch`, `astar_find_path`, `visibility_polygon`, `visibility_line_clear`) with **zero external Cargo crates**.

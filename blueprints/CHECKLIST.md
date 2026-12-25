@@ -128,7 +128,7 @@ Legend: ⬜ todo · 🔄 doing · ✅ done (gate passed) · ⏸️ blocked
 - ✅ GT-1: Godot `4.8-stable` upgrade, CI/workflow bump (`m65`), 33/33 headless + 5/5 LAN gates, 16 KB APK re-cert (`PT_LOAD = 0x4000`), OP-09 `2517 µs` median, and verified pure Rust `tacplan-sim` Q16.16 seed core (CP-120).
 - ✅ GT-2: `PlanningRoot` modular 5-controller split (`2,744 -> 453` LOC orchestrator + `PlanningContext` / `MissionBootstrapper` / `RouteAuthoringController` / `PlanningHudPresenter` / `MultiplayerMatchCoordinator` / `ReplayPlaybackController`, CP-121) — `[GT2_SPLIT] RESULT PASS failures=0`, 34/34 headless + 5/5 LAN PASS.
 - ✅ GT-3: Zero-crate Rust GDExtension drop-in acceleration (`TacPlanNativeSim` + `SimBackend` dual-path adapter + `native_parity_harness` `229.9×–407.8×` speedup + OP-09 `821 µs` + Android `.so` `0x4000` CI audit, CP-122) — `[NATIVE_PARITY] RESULT PASS failures=0`, 35/35 headless + 5/5 LAN PASS.
-- ⬜ GT-4: Godot 4.8 `gl_compatibility` `Decal` upgrades & Route B Android `ThermalStatus` plugin (CP-123).
+- ✅ GT-4: Godot 4.8 `gl_compatibility` 24-slot `Decal` pool + floor `cull_mask` isolation, Stage-2 Android hardware `PowerManager` thermal (`AndroidRuntime` + Route B `TacPlanThermalPlugin.kt`), AccessKit HUD metadata & Perfetto runbook (CP-123) — `[GT4_FEATURES] RESULT PASS failures=0`, 36/36 headless + 5/5 LAN + Route A `0x4000` APK PASS (USER device QA pending).
 - ⬜ GT-5: Full 47-site sim float purge & Q16.16 fixed-point cross-ISA (`x86_64 <-> arm64`) LAN parity (CP-124).
 - ⬜ GT-6: Dual-handset (`Moto G 2025` + `BLU B160V`) 60 Hz & Wi-Fi lockstep certification (CP-125 USER).
 

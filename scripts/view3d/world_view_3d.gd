@@ -283,7 +283,7 @@ func show_breach(cell: Vector2i, floor: int) -> void:
 	if vfx != null:
 		vfx.breach(wp)
 	if decals != null:
-		decals.stamp_breach(wp)
+		decals.stamp_breach(wp, floor)
 	if camera != null:
 		camera.shake(0.45)
 	# PF-D (P-m11): the ad-hoc breach flash lived here — one OmniLight3D
@@ -515,6 +515,7 @@ func _build_floor(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 		mm.set_instance_custom_data(i, Color(shade, 0.0, 0.0, 1.0))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "FloorPlates%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	if _floor_material != null:
 		inst.material_override = _floor_material
@@ -538,6 +539,7 @@ func _build_walls(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 		mm.set_instance_custom_data(i, Color(1.0, 0.0, 0.0, 1.0))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "Walls%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	if _wall_material != null:
 		inst.material_override = _wall_material
@@ -561,6 +563,7 @@ func _build_props(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 		mm.set_instance_transform(i, cell_transform(c, floor, 0.35, Vector3(0.55, 0.7, 0.55)))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "RoomProps%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	# PF-D: one shared prop material for all floors/rebuilds (was a new
 	# StandardMaterial3D per floor per rebuild).
@@ -587,6 +590,7 @@ func _build_ao(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 		mm.set_instance_transform(i, cell_transform(c, floor, 0.02, Vector3(CELL_UNITS, 0.02, CELL_UNITS)))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "WallAO%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	# PF-D: one shared AO material for all floors/rebuilds (was a new
 	# StandardMaterial3D per floor per rebuild).
@@ -600,6 +604,7 @@ func _build_doors(fm: GreyboxMap, floor: int, group: Node3D) -> void:
 		var c := Vector2i(key)
 		var box := MeshInstance3D.new()
 		box.name = "Door3D_%d_%d_f%d" % [c.x, c.y, floor]
+		box.layers = CombatDecals3D.floor_geometry_layers(floor)
 		# PF-D: one shared BoxMesh + one shared material per door state
 		# (was a new BoxMesh + new StandardMaterial3D per door per rebuild).
 		box.mesh = _door_mesh

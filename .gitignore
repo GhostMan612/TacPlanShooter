@@ -20,6 +20,8 @@ builds/
 dist/
 native/tacplan-sim/target/
 addons/tacplan_native/bin/
+android_plugin/**/build/
+*.aar
 *.apk
 *.apk.idsig
 *.aab

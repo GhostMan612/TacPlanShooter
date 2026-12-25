@@ -6,8 +6,8 @@
 - Contains: working-directory and signing rules, technical laws, and verification gates.
 - **If any document contradicts RULES.md, RULES.md wins.**
 
-**Last updated:** 2026-12-24 (PR #94, PR #95 & PR #96 open & CI-green against `main`; Phase GT-3 / CP-122 Rust GDExtension `TacPlanNativeSim` + `SimBackend` verified & staged on `feat/gt3-rust-sim-gdext` at commit gate)
-**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` @ `a0861d9` (PR #94/#95/#96 open & green; `feat/gt3-rust-sim-gdext` staged at commit gate)
+**Last updated:** 2026-12-24 (PR #94, PR #95, PR #96 & PR #97 open & CI-green against `main`; Phase GT-4 / CP-123 Godot 4.8 `Decal` pool, Stage-2 Android thermal, AccessKit & Perfetto guide verified & staged on `feat/gt4-godot48-native-features` at commit gate)
+**Repo:** [GhostMan612/TacPlanShooter](https://github.com/GhostMan612/TacPlanShooter) · `main` @ `a0861d9` (PR #94/#95/#96/#97 open & green; `feat/gt4-godot48-native-features` staged at commit gate)
 **Source document:** `blueprints\Tactical Android Game Development.rtf` → canonical text at `blueprints\architecture-blueprint-source.txt`
 **Godot:** 4.8.stable (`C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe`, `4.8.stable.official.6b1d9928d`) for headless gates & Route A export.
 
@@ -21,7 +21,7 @@
 
 All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-109) and GOD-TIER P2–P5 (CP-111–CP-114). The app now includes live hostage rescue/ROE, CQB door tools and ghost preview, squad doctrine with a full loadout-to-sim bridge, 8-dir sprites with 3D hostages and a touch FoF cone, replay portability, Campaign/Armory/Prep, 2-Player, and Android 16 release auditing. The full Section 5 headless battery plus every phase harness passes; `ci_gate.sh` gates are green on combined UTF-8 logs.
 
-**All gates PASSED**: CP-110 (Godot 4.7.2), CP-104D (USER replay QA), CP-115–CP-119 (PR #94 `7aa5515`, CI green), CP-120 (PR #95 `1a45d2a`, Godot **4.8-stable** + Rust `tacplan-sim`, CI green), CP-121 (PR #96 `274cd49`, `PlanningRoot` `2,744 -> 453` LOC split, CI green), and **CP-122** (`GT-3` zero-crate Raw-C Rust GDExtension `TacPlanNativeSim` + dual-path `SimBackend`: **35/35** Godot `4.8-stable` headless gates + **5/5** bit-exact LAN PASS, **`229.9×`–`407.8×` speedup**, OP-09 p50 **`821 µs`**). `feat/gt3-rust-sim-gdext` is paused at the commit gate awaiting Glenn's explicit commit/push word.
+**All gates PASSED**: CP-110 (Godot 4.7.2), CP-104D (USER replay QA), CP-115–CP-119 (PR #94 `7aa5515`, CI green), CP-120 (PR #95 `1a45d2a`, Godot **4.8-stable** + Rust `tacplan-sim`, CI green), CP-121 (PR #96 `274cd49`, `PlanningRoot` `2,744 -> 453` LOC split, CI green), CP-122 (PR #97 `ee1ba21`, zero-crate Rust GDExtension `TacPlanNativeSim` + `SimBackend` + Android `0x4000` `.so` CI green), and **CP-123** (`GT-4` Godot `4.8` `gl_compatibility` 24-slot `Decal` pool + floor `cull_mask`, Stage-2 Android hardware `PowerManager` thermal + Route B `TacPlanThermalPlugin.kt`, AccessKit HUD metadata & Perfetto runbook: **36/36** headless + **5/5** LAN + Route A `0x4000` APK PASS). `feat/gt4-godot48-native-features` is paused at the commit gate awaiting Glenn's explicit commit/push word.
 
 **Glenn is the only merge authority:** work lands as ready PRs; nothing commits, pushes, or merges without his explicit word (RULES.md §1.1, §5.2).
 
@@ -30,9 +30,9 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 
 ## Immediate next actions
 
-1. **Glenn (Commit / Merge Gates):** Approve committing/pushing & opening PR #97 for `feat/gt3-rust-sim-gdext` (`CP-122`, which also triggers Linux Android `arm64-v8a` `libtacplan_sim_android_arm64.so` `0x4000` ELF audit in CI), and merge CI-green PR #94 → PR #95 → PR #96 when ready. Nothing commits, pushes, or merges without explicit approval.
+1. **Glenn (Commit / Merge Gates):** Approve committing/pushing & opening PR #98 for `feat/gt4-godot48-native-features` (`CP-123`), and merge CI-green PR #94 → PR #95 → PR #96 → PR #97 when ready. Nothing commits, pushes, or merges without explicit approval.
 2. **USER (On-Device QA of `4.8-stable` APK):** Install `builds\TacPlan-debug.apk` (`50,139,459` B, `4.8-stable`, `PT_LOAD = 0x4000`) on **Moto G (2025)** (`ZT4222BMWN`) and **BLU `B160V`** (`7040016025040287`) and verify: touch route drawing/tapping, AUTO on multi-floor maps, Tap-In near stairs/doors, follow/manual cameras, `CLEAR` (`CLR`) / `WAIT A` SquadHud pills, campaign retry after KIA/defeat, and 2-device Wi-Fi LAN match over UDP `7600`.
-3. **Next Engineering Phase (`GT-4` / `CP-123`):** Follow `blueprints\MASTER-PLAN-GODOT48-TURBO.md` Phase `GT-4` for Godot `4.8` native `gl_compatibility` `Decal` upgrades (`CombatDecals3D`), Route B real Android `PowerManager.getCurrentThermalStatus()` Stage-2 thermal plugin (`PF-G`), and AccessKit / Perfetto profiling.
+3. **Next Engineering Phase (`GT-5` / `CP-124`):** Follow `blueprints\MASTER-PLAN-GODOT48-TURBO.md` Phase `GT-5` to port the remaining 47 float trig/sqrt/normalize sim sites to Q16.16 `Fp32` in `native/tacplan-sim/` and certify cross-ISA (`x86_64 <-> arm64`) LAN `state_hash()` parity.
 - *Dual-device visual & replay QA baseline:* CP-104D (Moto G `ZT4222BMWN` + BLU `B160V` `7040016025040287`) closed 2026-12-06/07 (`0` `godot:E`/`AndroidRuntime:E`); close-follow 42° execution camera screenshots at `screenshots\v110_plan_blu.png` and `screenshots\v110_exec_spacegrunts_blu.png`.
 - *Optional:* 2-device live Wi-Fi match playthrough (`Moto G` <-> `BLU B160V` over UDP `7600`) with the `4.8-stable` APK.
 
@@ -48,7 +48,7 @@ All shipped plans are implemented and green: Wave 2 phases A–E (CP-105–CP-10
 | G6 | MSAA off EVERYWHERE incl. every SubViewport (`msaa_2d=0` in `project.godot`); Line2D `antialiased=false`; smooth lines via alpha-gradient UV textures. |
 | G7 | LOS = rotational sweep-line polygons: 3 rays/vertex (±0.00001 rad), intersection valid iff T1>0 and 0<T2<1, angular sort. Naive 360-ray casting is banned (perf + jagged edges). |
 | G8 | Fog via GPU mask (SubViewport high-contrast render + Light2D/shader). Per-tile CPU fog arrays banned. Memory buffer = additive texture @50% opacity. |
-| G9 | FPS caps: `Engine.max_fps=30` planning, 60 execution (45 eco / 30 critical-saver / 30 thermal-proxy), restore on exit. Battery law + stage-1 thermal-proxy tier (PF-G); real Android thermal signal is stage 2, pending. |
+| G9 | FPS caps: `Engine.max_fps=30` planning, 60 execution (45 eco / 30 critical-saver / 30 thermal), restore on exit. Battery law + Stage-2 Android `PowerManager` hardware thermal (`AndroidRuntime` / Route B `TacPlanThermalPlugin`, CP-123) with automatic Stage-1 GPU/CPU proxy fallback. |
 | G10 | Touch pipeline: decimation threshold (tail preserved) → Catmull-Rom Curve2D Bezier → `get_baked_points()` → Line2D. Raw touch coords never hit pathfinding or rendering directly. |
 | G11 | External dirs READ-ONLY: `pathfinder_god`, `Recovery for All`, `Sovereign Nodes`, `sovereign_mantle`, `sovereign_tagger*`. venv-hub ask-first. C:\android & C:\src are tool homes — never restructure. |
 | G12 | Agent binary builds are permitted under RULES.md §2 via direct Godot export or Gradle APK assembly in Android Studio; the USER tests artifacts on devices. Never commit binaries. |

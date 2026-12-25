@@ -262,6 +262,19 @@ func _update_live() -> void:
 		elif o.done:
 			status = " DONE"
 		b.text = "   " + callsign(o.id) + status
+		var a11y_status := "active"
+		if not o.is_alive():
+			a11y_status = "killed in action"
+		elif o.halted:
+			a11y_status = "halted"
+		elif o.done:
+			a11y_status = "route complete"
+		var sel_note := ", selected" if selected_op == o.id else ""
+		UiKit.set_accessibility(
+			b,
+			"%s squad operative %s" % [String(squad_of(o.id)).capitalize(), callsign(o.id)],
+			"Status: %s, stance: %s%s" % [a11y_status, String(o.stance), sel_note]
+		)
 		dot.color = health_color(o)
 		var stance_tex: TextureRect = _op_stance_icons.get(o.id, null)
 		if stance_tex != null:
@@ -287,3 +300,5 @@ func _update_live() -> void:
 			pill_color = PlanBoard.squad_color(sq)
 		pill.text = pill_text
 		pill.add_theme_color_override("font_color", pill_color)
+		UiKit.set_accessibility(pill, "%s squad status" % String(sq).capitalize(), pill_text)
+		pill.accessibility_live = AccessibilityServer.LIVE_POLITE
