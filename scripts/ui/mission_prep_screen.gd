@@ -142,7 +142,8 @@ func _refresh_tab() -> void:
 	for i in range(tab_buttons.size()):
 		tab_buttons[i].set_pressed_no_signal(i == active_tab)
 	if deploy_button != null:
-		deploy_button.text = "DEPLOY TO PLANNING  (%d OPS)" % selected_ids.size()
+		deploy_button.disabled = selected_ids.size() < 2
+		deploy_button.text = "REINSTATE OPS IN ROSTER" if deploy_button.disabled else "DEPLOY TO PLANNING  (%d OPS)" % selected_ids.size()
 	if body_box == null:
 		return
 	for child in body_box.get_children():
@@ -518,16 +519,18 @@ func _cycle_squad(op_idx: int) -> void:
 
 func build_loadout() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var state := ProgressionSave.load_from_disk().campaign_state
+	var hb_extra := SquadDoctrine.extra_heartbeat_radius(state)
+	var aim_extra := SquadDoctrine.bonus_firearms_stat(state)
+	var cp_bonus := SquadDoctrine.bonus_tapin_cp(state)
 	for idx in selected_ids:
 		var prof := roster[idx]
+		if prof.status == &"kia":
+			continue
 		var kc: Dictionary = kit_choices.get(idx, {"weapon_idx": 0, "armor_idx": 0, "tool_idx": 0})
 		var w_opt: Dictionary = WEAPON_OPTIONS[int(kc["weapon_idx"]) % WEAPON_OPTIONS.size()]
 		var a_opt: Dictionary = ARMOR_OPTIONS[int(kc["armor_idx"]) % ARMOR_OPTIONS.size()]
 		var t_opt: Dictionary = TOOL_OPTIONS[int(kc["tool_idx"]) % TOOL_OPTIONS.size()]
-		var ps2 := ProgressionSave.load_from_disk()
-		var hb_extra := SquadDoctrine.extra_heartbeat_radius(ps2.campaign_state)
-		var aim_extra := SquadDoctrine.bonus_firearms_stat(ps2.campaign_state)
-		var cp_bonus := SquadDoctrine.bonus_tapin_cp(ps2.campaign_state)
 		out.append({
 			"roster_id": idx,
 			"operative_id": prof.operative_id,
@@ -550,15 +553,23 @@ func build_loadout() -> Array[Dictionary]:
 
 
 func deploy_to_planning() -> void:
+	var deployment := build_loadout()
+	if deployment.size() < 2:
+		_select_tab(2)
+		return
 	ScreenRouter.clear_param("two_player_config")
 	ScreenRouter.set_param("map_path", map_path)
-	ScreenRouter.set_param("mission_loadout", build_loadout())
+	ScreenRouter.set_param("mission_loadout", deployment)
 	ScreenRouter.set_param("mission_difficulty", difficulty)
 	ScreenRouter.set_param("return_stage", int(ScreenRouter.Stage.CAMPAIGN))
 	ScreenRouter.goto_stage(ScreenRouter.Stage.IN_MISSION)
 
 
 func quick_deploy() -> void:
+	if selected_ids.size() >= 2:
+		deploy_to_planning()
+		return
+	# A depleted roster can still earn reinstatement RP in a quick operation.
 	ScreenRouter.clear_param("mission_loadout")
 	ScreenRouter.clear_param("two_player_config")
 	ScreenRouter.set_param("map_path", map_path)

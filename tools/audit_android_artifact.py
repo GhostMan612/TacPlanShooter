@@ -88,6 +88,16 @@ def _synthetic_elf64(align: int) -> bytes:
     return bytes(buf)
 
 
+def audit_elf(path: Path) -> int:
+    if not path.is_file():
+        print(f"MISSING_ELF {path}")
+        return 1
+    ok, aligns = check_elf_16kb(path.read_bytes())
+    print(f"ELF {'PASS' if ok else 'FAIL'} {path} pt_load_aligns={[hex(a) for a in aligns]}")
+    print(f"AUDIT_ANDROID {'PASS' if ok else 'FAIL'} failures={0 if ok else 1}")
+    return 0 if ok else 1
+
+
 def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         good_apk = Path(tmp) / "good.apk"
@@ -98,9 +108,17 @@ def self_test() -> int:
         with zipfile.ZipFile(bad_apk, "w") as zf:
             zf.writestr("AndroidManifest.xml", b"manifest")
             zf.writestr("lib/arm64-v8a/libgodot_android.so", _synthetic_elf64(0x1000))
+        good_so = Path(tmp) / "good.so"
+        good_so.write_bytes(_synthetic_elf64(0x4000))
+        bad_so = Path(tmp) / "bad.so"
+        bad_so.write_bytes(_synthetic_elf64(0x1000))
         if audit_archive(good_apk) != 0:
             return 1
         if audit_archive(bad_apk) == 0:
+            return 1
+        if audit_elf(good_so) != 0:
+            return 1
+        if audit_elf(bad_so) == 0:
             return 1
     print("AUDIT_ANDROID_SELF_TEST PASS")
     return 0
@@ -109,12 +127,15 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("archive", nargs="?")
+    ap.add_argument("--elf", dest="elf_path", help="Audit a standalone ELF .so for 16 KB PT_LOAD alignment")
     ap.add_argument("--self-test", action="store_true")
     ns = ap.parse_args()
     if ns.self_test:
         return self_test()
+    if ns.elf_path:
+        return audit_elf(Path(ns.elf_path))
     if not ns.archive:
-        ap.error("provide archive path or --self-test")
+        ap.error("provide archive path, --elf, or --self-test")
     return audit_archive(Path(ns.archive))
 
 

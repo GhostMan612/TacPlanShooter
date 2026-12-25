@@ -16,6 +16,10 @@ var active_floor: int = 0
 var camera: TacticalCamera3D = null
 var route_overlay: Route3DOverlay = null
 var fog_overlay: Fog3DOverlay = null
+var _fog: FogLayer
+var _contacts: TacticalOverlay
+var _local_faction := 0
+var _sensor_marks: Dictionary[int, Label3D] = {}
 var vfx: Vfx3D = null
 var drone_layer: Drone3DLayer = null
 var vehicle_layer: Vehicle3DLayer = null
@@ -87,11 +91,10 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 	add_child(decals)
 	var bus := get_node_or_null("/root/EventBus")
 	if bus != null:
-		if not bus.breach_detonated.is_connected(_on_breach_3d):
-			bus.breach_detonated.connect(_on_breach_3d)
 		if not bus.operative_damaged.is_connected(_on_op_damaged_3d):
 			bus.operative_damaged.connect(_on_op_damaged_3d)
 	camera = TacticalCamera3D.new()
+	camera.configure_map(Vector2(map.width_cells, map.height_cells) * CELL_UNITS, floor * FLOOR_RISE)
 	camera.name = "TacticalCamera3D"
 	add_child(camera)
 	_sun = DirectionalLight3D.new()
@@ -190,7 +193,6 @@ func setup(w: SimWorld, m: GreyboxMap, floor: int, viewport: Vector2) -> void:
 				_dir_textures[key] = tex
 	rebuild()
 	apply_lighting_preset(map.lighting if map != null else &"DAY")
-	camera.focus(cell_to_world(Vector2i(map.width_cells / 2, map.height_cells / 2), floor))
 	camera.on_resize(viewport)
 
 
@@ -198,7 +200,9 @@ func is_active() -> bool:
 	return _active
 
 
-func set_fog(f: FogLayer) -> void:
+func set_fog(f: FogLayer, contacts: TacticalOverlay = null) -> void:
+	_fog = f
+	_contacts = contacts
 	if f != null and fog_overlay != null and map != null:
 		fog_overlay.configure(f, map, active_floor)
 
@@ -272,12 +276,14 @@ static func world_pos_to_3d(p: Vector2, floor: int) -> Vector3:
 	return Vector3(p.x * CELL_UNITS, float(floor) * FLOOR_RISE + 0.6, p.y * CELL_UNITS)
 
 
-func _on_breach_3d(p: Vector2) -> void:
-	var wp := world_pos_to_3d(p, active_floor)
+func show_breach(cell: Vector2i, floor: int) -> void:
+	if floor != active_floor:
+		return
+	var wp := TouchRaycaster3D.cell_center(cell, floor)
 	if vfx != null:
 		vfx.breach(wp)
 	if decals != null:
-		decals.stamp_breach(wp)
+		decals.stamp_breach(wp, floor)
 	if camera != null:
 		camera.shake(0.45)
 	# PF-D (P-m11): the ad-hoc breach flash lived here — one OmniLight3D
@@ -294,13 +300,13 @@ func _on_op_damaged_3d(_id: int, _hp: int) -> void:
 		camera.shake(0.18)
 
 
-func set_active(value: bool) -> void:
+func set_active(value: bool, faction: int = 0) -> void:
 	_active = value
 	visible = value
 	if camera != null:
 		camera.set_active(value)
 	if value:
-		sync_from_world(world, active_floor, 0)
+		sync_from_world(world, active_floor, faction)
 
 
 func on_resize(size: Vector2) -> void:
@@ -317,10 +323,16 @@ static func actor_to_world(o: SimOperative) -> Vector3:
 
 
 func set_active_floor(f: int) -> void:
+	var changed := active_floor != f
 	active_floor = f
 	_apply_floor_visibility()
-	if camera != null:
-		camera.focus(cell_to_world(Vector2i(map.width_cells / 2, map.height_cells / 2), f))
+	if _fog != null:
+		fog_overlay.configure(_fog, map, f)
+	if changed and camera != null:
+		decals.clear()
+		vfx.clear(f * FLOOR_RISE)
+		camera.change_floor(f * FLOOR_RISE)
+		ecosystem.apply_room_culling(camera.focus_point, 42.0, active_floor)
 
 
 func snap_yaw(direction: int) -> void:
@@ -367,6 +379,7 @@ func rebuild() -> void:
 	if world == null or map == null or _floor_root == null:
 		return
 	for child in _floor_root.get_children():
+		child.visible = false
 		child.queue_free()
 	_floor_meshes.clear()
 	var count: int = maxi(1, map.floor_count)
@@ -376,20 +389,26 @@ func rebuild() -> void:
 			fm = map.slice_map(f)
 		if fm == null:
 			continue
+		var group := Node3D.new()
+		group.name = "Level%d" % f
+		_floor_root.add_child(group)
 		var plate := _build_floor(fm, f)
 		var walls := _build_walls(fm, f)
 		var props := _build_props(fm, f)
-		_floor_root.add_child(plate)
-		_floor_root.add_child(walls)
-		_floor_root.add_child(props)
+		group.add_child(plate)
+		group.add_child(walls)
+		group.add_child(props)
 		var ao := _build_ao(fm, f)
-		_floor_root.add_child(ao)
-		_build_doors(fm, f)
+		group.add_child(ao)
+		_build_doors(fm, f, group)
+		_build_markers(fm, f, group)
 		if ecosystem != null:
 			ecosystem.build(fm, f)
-		_floor_meshes[f] = {"floor": plate, "walls": walls, "ao": ao}
+		_floor_meshes[f] = {"group": group, "floor": plate, "walls": walls, "ao": ao, "props": props}
 	_door_signature = _signature()
 	_apply_floor_visibility()
+	if ecosystem != null and camera != null:
+		ecosystem.apply_room_culling(camera.focus_point, 42.0, active_floor)
 	if map != null:
 		apply_lighting_preset(map.lighting)
 
@@ -464,13 +483,19 @@ func apply_lighting_preset(preset: StringName) -> Dictionary:
 			lamp.light_color = lamp_color
 			lamp.light_energy = lamp_energy if i < spots.size() else 0.0
 			if i < spots.size():
-				lamp.position = cell_to_world(spots[i], active_floor) + Vector3(0.0, 2.1, 0.0)
+				lamp.position = TouchRaycaster3D.cell_center(spots[i], active_floor) + Vector3(0.0, 2.1, 0.0)
 	return {
 		"preset": active_lighting,
 		"sun_energy": sun_energy,
 		"ambient_energy": ambient_energy,
 		"lamp_energy": lamp_energy,
 	}
+
+
+static func cell_transform(cell: Vector2i, floor: int, height: float, size: Vector3) -> Transform3D:
+	# Scaling a translated transform scales its origin too, separating the
+	# floor, walls and props from the cells used for routes and raycasts.
+	return Transform3D(Basis.from_scale(size), TouchRaycaster3D.cell_center(cell, floor) + Vector3.UP * height)
 
 
 func _build_floor(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
@@ -485,12 +510,12 @@ func _build_floor(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	mm.instance_count = cells.size()
 	for i in range(cells.size()):
 		var c: Vector2i = cells[i]
-		var p: Vector3 = cell_to_world(c, floor) + Vector3(0.0, -0.06, 0.0)
-		mm.set_instance_transform(i, Transform3D().translated(p).scaled(Vector3(CELL_UNITS, 0.1, CELL_UNITS)))
+		mm.set_instance_transform(i, cell_transform(c, floor, -0.06, Vector3(CELL_UNITS, 0.1, CELL_UNITS)))
 		var shade: float = 0.0 if ((c.x + c.y) & 1) == 0 else 0.35
 		mm.set_instance_custom_data(i, Color(shade, 0.0, 0.0, 1.0))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "FloorPlates%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	if _floor_material != null:
 		inst.material_override = _floor_material
@@ -504,17 +529,17 @@ func _build_walls(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	mm.use_custom_data = true
 	var cells: Array[Vector2i] = []
 	for key in fm.solid_cells.keys():
-		cells.append(Vector2i(key))
+		if not fm.door_cells.has(key):
+			cells.append(Vector2i(key))
 	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
 	mm.instance_count = cells.size()
 	for i in range(cells.size()):
 		var c: Vector2i = cells[i]
-		var base: Vector3 = cell_to_world(c, floor)
-		var p := Vector3(base.x, base.y + WALL_HEIGHT * 0.5, base.z)
-		mm.set_instance_transform(i, Transform3D().translated(p).scaled(Vector3(CELL_UNITS, WALL_HEIGHT, CELL_UNITS)))
+		mm.set_instance_transform(i, cell_transform(c, floor, WALL_HEIGHT * 0.5, Vector3(CELL_UNITS, WALL_HEIGHT, CELL_UNITS)))
 		mm.set_instance_custom_data(i, Color(1.0, 0.0, 0.0, 1.0))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "Walls%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	if _wall_material != null:
 		inst.material_override = _wall_material
@@ -535,10 +560,10 @@ func _build_props(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	mm.instance_count = spots.size()
 	for i in range(spots.size()):
 		var c: Vector2i = spots[i]
-		var p: Vector3 = cell_to_world(c, floor) + Vector3(0.0, 0.35, 0.0)
-		mm.set_instance_transform(i, Transform3D().translated(p).scaled(Vector3(0.55, 0.7, 0.55)))
+		mm.set_instance_transform(i, cell_transform(c, floor, 0.35, Vector3(0.55, 0.7, 0.55)))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "RoomProps%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	# PF-D: one shared prop material for all floors/rebuilds (was a new
 	# StandardMaterial3D per floor per rebuild).
@@ -562,10 +587,10 @@ func _build_ao(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	mm.instance_count = spots.size()
 	for i in range(spots.size()):
 		var c: Vector2i = spots[i]
-		var p: Vector3 = cell_to_world(c, floor) + Vector3(0.0, 0.02, 0.0)
-		mm.set_instance_transform(i, Transform3D().translated(p).scaled(Vector3(CELL_UNITS, 0.02, CELL_UNITS)))
+		mm.set_instance_transform(i, cell_transform(c, floor, 0.02, Vector3(CELL_UNITS, 0.02, CELL_UNITS)))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "WallAO%d" % floor
+	inst.layers = CombatDecals3D.floor_geometry_layers(floor)
 	inst.multimesh = mm
 	# PF-D: one shared AO material for all floors/rebuilds (was a new
 	# StandardMaterial3D per floor per rebuild).
@@ -574,60 +599,86 @@ func _build_ao(fm: GreyboxMap, floor: int) -> MultiMeshInstance3D:
 	return inst
 
 
-func _build_doors(fm: GreyboxMap, floor: int) -> void:
+func _build_doors(fm: GreyboxMap, floor: int, group: Node3D) -> void:
 	for key in fm.door_cells.keys():
 		var c := Vector2i(key)
 		var box := MeshInstance3D.new()
 		box.name = "Door3D_%d_%d_f%d" % [c.x, c.y, floor]
+		box.layers = CombatDecals3D.floor_geometry_layers(floor)
 		# PF-D: one shared BoxMesh + one shared material per door state
 		# (was a new BoxMesh + new StandardMaterial3D per door per rebuild).
 		box.mesh = _door_mesh
 		var state := fm.door_state(c)
 		box.material_override = _door_material_for(state)
-		box.position = cell_to_world(c, floor) + Vector3(0.0, 1.1, 0.0)
-		box.scale = Vector3(0.45, 0.55, 0.25) if state == &"BREACHED_DESTROYED" else Vector3(1.35, 2.2, 0.25)
-		_floor_root.add_child(box)
+		var open := not fm.is_solid(c)
+		box.scale = Vector3(1.35, 0.08 if open else 2.2, 0.25)
+		box.position = TouchRaycaster3D.cell_center(c, floor) + Vector3.UP * box.scale.y * 0.5
+		if fm.solid_cells.has(c + Vector2i.UP) or fm.solid_cells.has(c + Vector2i.DOWN):
+			box.rotation.y = PI * 0.5
+		group.add_child(box)
+
+
+func _build_markers(fm: GreyboxMap, floor: int, group: Node3D) -> void:
+	for target in fm.objectives:
+		_add_marker(group, MapEditorValidator.cell_of(target), floor, "OBJ", Color("55e5ff"))
+	for zone in fm.extraction_zones:
+		for cell in zone.get("cells", []):
+			_add_marker(group, MapEditorValidator.cell_of(cell), floor, "EX", Color("ffc354"))
+	for stair in fm.stairs_from_floor(floor):
+		_add_marker(group, MapEditorValidator.cell_of(stair.from_cell), floor, "F%d" % (int(stair.to_floor) + 1), Color("c1b6ff"))
+
+
+func _add_marker(group: Node3D, cell: Vector2i, floor: int, text: String, tint: Color) -> void:
+	if not world.map_on_floor(floor).in_bounds(cell):
+		return
+	var marker := Label3D.new()
+	marker.name = "Site_%s_%d_%d" % [text, cell.x, cell.y]
+	marker.text = text
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.modulate = tint
+	marker.no_depth_test = true
+	marker.font_size = 72
+	marker.pixel_size = 0.006
+	marker.outline_size = 14
+	marker.position = TouchRaycaster3D.cell_center(cell, floor) + Vector3.UP * 0.22
+	group.add_child(marker)
 
 
 func _apply_floor_visibility() -> void:
 	for f in _floor_meshes.keys():
 		var entry: Dictionary = _floor_meshes[f]
-		var shown: bool = int(f) == active_floor
-		(entry.get("floor") as Node3D).visible = shown
-		(entry.get("walls") as Node3D).visible = shown
-		if entry.has("ao"):
-			(entry.get("ao") as Node3D).visible = shown
+		(entry.group as Node3D).visible = int(f) == active_floor
 
 
 func _signature() -> String:
 	if world == null:
 		return ""
 	var out := PackedStringArray()
-	var doors: Dictionary = world.door_system.doors
-	for key in doors.keys():
-		out.append("%s:%d" % [str(key), int(world.door_system.state(key))])
+	for fm in world.floor_maps:
+		for key in fm.door_cells:
+			out.append("%d:%s:%s" % [fm.floor_index, str(key), fm.door_state(key)])
 	out.sort()
 	return "|".join(out)
-
-
-func _emit_breach_rubble() -> void:
-	if world == null or vfx == null:
-		return
-	for key in world.door_system.doors.keys():
-		if world.door_system.state(key) == int(DoorSystem.State.BREACHED_DESTROYED):
-			var cell := Vector2i(key)
-			vfx.spawn_breach_rubble(cell_to_world(cell, active_floor))
-			return
 
 
 func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 	if w == null:
 		return
 	world = w
-	active_floor = floor
+	if local_faction != _local_faction:
+		vfx.clear(active_floor * FLOOR_RISE)
+		decals.clear()
+		# Friendly and hostile rigs have different sprites and ground rings.
+		for actor in _actors.values():
+			if is_instance_valid(actor):
+				actor.hide()
+				actor.queue_free()
+		_actors.clear()
+		_local_faction = local_faction
+	if active_floor != floor:
+		set_active_floor(floor)
 	var sig := _signature()
 	if sig != _door_signature:
-		_emit_breach_rubble()
 		rebuild()
 	else:
 		_apply_floor_visibility()
@@ -635,27 +686,32 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 	for o in w.operatives:
 		_sync_actor(o, seen, local_faction)
 	if drone_layer != null:
-		drone_layer.sync(w, active_floor)
+		drone_layer.sync(w, active_floor, local_faction)
 	if vehicle_layer != null:
 		vehicle_layer.sync(w, active_floor)
-	if not w.operatives.is_empty() and _wall_material != null:
-		var lead: SimOperative = w.operatives[0]
-		_wall_material.set_shader_parameter("focus_pos", actor_to_world(lead))
+	if _wall_material != null:
+		for lead in w.operatives:
+			if lead.faction_id == local_faction and lead.floor_idx == active_floor and lead.is_alive():
+				_wall_material.set_shader_parameter("focus_pos", actor_to_world(lead))
+				break
 	for id in w.enemy_actors.keys():
 		var enemy: Variant = w.enemy_actors[id]
 		if enemy is SimOperative:
 			_sync_actor(enemy as SimOperative, seen, local_faction)
 	for h in w.hostages:
 		_sync_hostage(h, seen)
+	_sync_sensor_marks()
 	if w.special_objects != null and w.special_objects.any_detonated():
 		if active_lighting != &"ALERT":
 			apply_lighting_preset(&"ALERT")
+	elif active_lighting == &"ALERT" and map != null:
+		apply_lighting_preset(map.lighting)
 	_update_lamps(w)
 	# PF-D: apply_room_culling() had zero game-code callers (only the
 	# phase-C harness exercised it). Wire it into the camera sync path so
 	# distant room props hide around the camera focus (42-unit radius).
 	if ecosystem != null and camera != null:
-		ecosystem.apply_room_culling(camera.focus_point)
+		ecosystem.apply_room_culling(camera.focus_point, 42.0, active_floor)
 	for id in _actors.keys():
 		if not is_instance_valid(_actors[id]):
 			_actors.erase(id)
@@ -664,6 +720,28 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 			var stale := _actors[id] as Node3D
 			if stale != null:
 				stale.visible = false
+
+
+func _sync_sensor_marks() -> void:
+	for mark in _sensor_marks.values():
+		mark.visible = false
+	if _contacts == null:
+		return
+	for id in _contacts.contacts:
+		var point: Dictionary = _contacts.contacts[id]
+		if not point.get("sensor", false) or not point.visible or point.floor != active_floor:
+			continue
+		if not _sensor_marks.has(id):
+			var blip := Label3D.new()
+			blip.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			blip.no_depth_test = true
+			blip.text = "●"
+			blip.modulate = Color(1.0, 0.7, 0.0)
+			blip.font_size = 96
+			_actor_root.add_child(blip)
+			_sensor_marks[id] = blip
+		_sensor_marks[id].position = world_pos_to_3d(point.pos, active_floor)
+		_sensor_marks[id].visible = true
 
 
 func _sync_hostage(h: SimHostage, seen: Dictionary) -> void:
@@ -696,19 +774,20 @@ func _update_lamps(w: SimWorld) -> void:
 		return
 	var focus := camera.focus_point
 	var candidates: Array = []
-	for raw in w.map.door_cells.keys():
+	var fm := w.map_on_floor(active_floor)
+	for raw in fm.door_cells.keys():
 		var cell: Variant = raw
 		if not (cell is Vector2i):
 			continue
 		var c := cell as Vector2i
-		if c.y >= w.map.height_cells or c.x >= w.map.width_cells:
+		if not fm.in_bounds(c):
 			continue
-		var pos := cell_to_world(c, 0)
+		var pos := TouchRaycaster3D.cell_center(c, active_floor)
 		candidates.append({"pos": pos, "warm": true, "d": pos.distance_to(focus)})
-	for raw in w.map.jammer_nodes:
+	for raw in fm.jammer_nodes:
 		var cell_data: Variant = raw.get("cell", []) if raw is Dictionary else raw
 		var jc := MapEditorValidator.cell_of(cell_data)
-		var pos := cell_to_world(jc, 0)
+		var pos := TouchRaycaster3D.cell_center(jc, active_floor)
 		candidates.append({"pos": pos, "warm": false, "d": pos.distance_to(focus)})
 	candidates.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
 	for i in range(_lamps.size()):
@@ -734,15 +813,13 @@ func _add_ground_decals(node: Node3D, friendly: bool) -> void:
 	shadow.name = "FootShadow"
 	shadow.mesh = _shadow_mesh
 	shadow.material_override = _shadow_material
-	shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	shadow.position = Vector3(0.0, -0.9, 0.0)
+	shadow.position = Vector3(0.0, -ACTOR_LIFT + 0.06, 0.0)
 	node.add_child(shadow)
 	var ring := MeshInstance3D.new()
 	ring.name = "SquadRing"
 	ring.mesh = _ring_mesh
 	ring.material_override = _ring_friendly_material if friendly else _ring_hostile_material
-	ring.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	ring.position = Vector3(0.0, -0.88, 0.0)
+	ring.position = Vector3(0.0, -ACTOR_LIFT + 0.09, 0.0)
 	node.add_child(ring)
 
 
@@ -781,8 +858,12 @@ func _sync_actor(o: SimOperative, seen: Dictionary, local_faction: int) -> void:
 	if not is_instance_valid(node):
 		return
 	seen[o.id] = true
-	node.visible = o.floor_idx == active_floor and o.is_alive()
-	node.scale = Vector3.ONE * (1.35 if camera != null and camera.follow_active else 1.0)
+	node.visible = o.floor_idx == active_floor and o.is_alive() and (_contacts == null or _contacts.in_sight(o))
+	var actor_scale := 1.35 if camera != null and camera.follow_active else 1.0
+	if not is_equal_approx(node.scale.y, actor_scale):
+		node.scale = Vector3.ONE * actor_scale
+		node.get_node("FootShadow").position.y = (-ACTOR_LIFT + 0.06) / actor_scale
+		node.get_node("SquadRing").position.y = (-ACTOR_LIFT + 0.09) / actor_scale
 	if node is Unit8DirSpriteRig:
 		node.update_from_sim(actor_to_world(o), deg_to_rad(o.facing_deg), camera)
 	elif node is Sprite3D:

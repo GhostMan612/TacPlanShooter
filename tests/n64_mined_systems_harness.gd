@@ -138,6 +138,13 @@ func _test_patrol_routes_and_goap_interrupt() -> void:
 	var h1 := _run_rand_patrol_hash(op02, 1337)
 	var h2 := _run_rand_patrol_hash(op02, 1337)
 	_check("patrol_seeded_randroutedef_deterministic", h1["moved"] and h1["hash"] == h2["hash"] and h1["rng_ok"], "moved=%s eq=%s rng=%s pts=%d start=%s end=%s" % [str(h1["moved"]), str(h1["hash"] == h2["hash"]), str(h1["rng_ok"]), int(h1["pts_count"]), str(h1["start"]), str(h1["end"])])
+	var seeded := SimWorld.new()
+	seeded.setup(m, 555)
+	seeded.add_enemy(10, start_cell, &"patrol_sentry")
+	var before := seeded.rng.to_state()
+	var route := seeded.configure_enemy_patrol(10, [], true)
+	_check("patrol_deterministic_rng_route", route == [Vector2i(10, 5), Vector2i(11, 1), start_cell])
+	_check("patrol_local_rng_repeatable", route == seeded.configure_enemy_patrol(10, [], true) and seeded.rng.to_state() == before)
 
 	var w_int := SimWorld.new()
 	w_int.setup(m, 202)

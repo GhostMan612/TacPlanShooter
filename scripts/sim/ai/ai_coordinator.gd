@@ -8,6 +8,7 @@ extends RefCounted
 var blackboard := ThreatBlackboard.new()
 var enemies: Dictionary = {}
 var influence := InfluenceMap.new()
+var _upper_influences: Array[InfluenceMap] = []
 var tactics := SquadTactics.new()
 var commander := CpuCommander.new()
 var squad := SquadCoordinator.new()
@@ -29,6 +30,21 @@ var last_acoustic_idx: int = 0
 # Facts built on a due tick are cached and reused on off ticks; the cache
 # is part of to_dict/from_dict so snapshot/restore stays hash-exact.
 var _facts_cache: Dictionary = {}
+
+
+func setup_floors(floors: Array[GreyboxMap]) -> void:
+	influence.ensure_size(floors[0])
+	_upper_influences.clear()
+	for floor_idx in range(1, floors.size()):
+		var upper := InfluenceMap.new()
+		upper.ensure_size(floors[floor_idx])
+		_upper_influences.append(upper)
+
+
+func influence_for_floor(floor_idx: int) -> InfluenceMap:
+	if floor_idx > 0 and floor_idx <= _upper_influences.size():
+		return _upper_influences[floor_idx - 1]
+	return influence
 
 
 func step_all() -> void:
@@ -77,7 +93,9 @@ func update_threats(world: SimWorld, segs_override: Array = []) -> void:
 			if not target.is_alive() or target.faction_id == observer.faction_id or target.floor_idx != observer.floor_idx:
 				continue
 			var tcell: Vector2i = GridUtil.cell_of(target.pos)
-			if influence.is_smoked(tcell) or influence.is_smoked(GridUtil.cell_of(observer.pos)):
+			if world.smoke_blocks_sight(observer.pos, target.pos, observer.floor_idx):
+				continue
+			if world.rules_revision < 2 and (influence.is_smoked(tcell) or influence.is_smoked(GridUtil.cell_of(observer.pos))):
 				continue
 			if blackboard.cone_visible_for_ai(id, observer.pos, target.pos, observer.facing_deg, true, segs):
 				var prev_target: int = blackboard.target_of(id)
@@ -98,7 +116,7 @@ func update_threats(world: SimWorld, segs_override: Array = []) -> void:
 		for d in world.drones:
 			if d.destroyed or d.signal_strength <= 0 or observer.floor_idx != 0:
 				continue
-			if d.pos.distance_squared_to(observer.pos) <= 7.0 * 7.0 and CombatSystem.line_clear(d.pos, observer.pos, segs):
+			if d.pos.distance_squared_to(observer.pos) <= 7.0 * 7.0 and not world.smoke_blocks_sight(d.pos, observer.pos, 0) and CombatSystem.line_clear(d.pos, observer.pos, segs):
 				if brain.spotted_by_drone_id != d.id:
 					brain.spotted_by_drone_id = d.id
 					brain.spotted_cell = GridUtil.cell_of(observer.pos)
@@ -126,6 +144,8 @@ func step_world(world: SimWorld) -> void:
 			brain.ai_tick()
 	influence.ensure_size(world.map)
 	influence.clear_dynamic(world.tick)
+	for upper in _upper_influences:
+		upper.clear_dynamic(world.tick)
 	# M17: wall segments are per floor, filled lazily via _segs_for_floor.
 	# The old code hard-coded floor-0 segments for the influence-danger
 	# refresh and the bounding/flank assignment, so upstairs cover, cone
@@ -141,7 +161,14 @@ func step_world(world: SimWorld) -> void:
 		# shared LKP belongs to — the engagement floor — not floor 0.
 		var lkp_floor := _first_known_lkp_floor(world, ids)
 		var lkp_map := world.map_on_floor(lkp_floor)
-		tactics.assign_bounding_roles(lkp_map, world.enemy_actors, enemies, squad, shared_lkp, influence, _segs_for_floor(world, segs_by_floor, lkp_floor))
+		var participants := world.enemy_actors
+		if not _upper_influences.is_empty():
+			participants = {}
+			for id in ids:
+				var member: SimOperative = world.enemy_actors.get(id)
+				if member != null and member.floor_idx == lkp_floor:
+					participants[id] = member
+		tactics.assign_bounding_roles(lkp_map, participants, enemies, squad, shared_lkp, influence_for_floor(lkp_floor), _segs_for_floor(world, segs_by_floor, lkp_floor))
 	var any_suppressing := false
 	for id in ids:
 		var b: EnemyAi = enemies[id]
@@ -165,6 +192,7 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 	for i in range(last_acoustic_idx, count):
 		var ev: Dictionary = blackboard.acoustic[i]
 		var ev_cell: Vector2i = ev["cell"]
+		var floor_idx := int(ev.get("floor", 0))
 		var kind: StringName = StringName(String(ev.get("kind", "")))
 		var ev_pos := Vector2(float(ev_cell.x) + 0.5, float(ev_cell.y) + 0.5)
 		var base_range := 0.0
@@ -182,6 +210,8 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 		for id in ids:
 			var actor: SimOperative = world.enemy_actors.get(id)
 			if actor == null or not actor.is_alive():
+				continue
+			if world.rules_revision >= 2 and actor.floor_idx != floor_idx:
 				continue
 			var mult: float = ThreatBlackboard.hearing_multiplier_for_alert(blackboard.alert_of(id))
 			var dist: float = actor.pos.distance_to(ev_pos)
@@ -205,7 +235,7 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 				if not blackboard.has_threat(id):
 					var is_enemy_shot := false
 					for op in world.operatives:
-						if op.is_alive() and GridUtil.cell_of(op.pos) == ev_cell:
+						if op.is_alive() and (world.rules_revision < 2 or op.floor_idx == floor_idx) and GridUtil.cell_of(op.pos) == ev_cell:
 							is_enemy_shot = true
 							blackboard.set_threat(id, op.id, op.pos)
 							break
@@ -248,10 +278,10 @@ func _refresh_influence_danger(world: SimWorld, segs_by_floor: Dictionary) -> vo
 		var facing: float = CombatSystem.angle_to(lkp, actor.pos)
 		for op in world.operatives:
 			if op.id == t_id and op.is_alive():
-				if CombatSystem.line_clear(actor.pos, op.pos, segs):
+				if (world.rules_revision < 2 or op.floor_idx == actor.floor_idx) and not world.smoke_blocks_sight(actor.pos, op.pos, actor.floor_idx) and CombatSystem.line_clear(actor.pos, op.pos, segs):
 					facing = op.facing_deg
 				break
-		influence.stamp_cone_danger(world.map_on_floor(actor.floor_idx), lkp, facing, CombatSystem.ENGAGE_RANGE_CELLS, CombatSystem.ENGAGE_HALF_ANGLE_DEG, 90, segs)
+		influence_for_floor(actor.floor_idx).stamp_cone_danger(world.map_on_floor(actor.floor_idx), lkp, facing, CombatSystem.ENGAGE_RANGE_CELLS, CombatSystem.ENGAGE_HALF_ANGLE_DEG, 90, segs)
 
 
 # Lazily fetch (and cache for this tick) the wall segments of one floor.
@@ -366,6 +396,7 @@ func _step_enemy_patrol(world: SimWorld, actor: SimOperative, brain: EnemyAi) ->
 
 
 func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_suppressing: bool, segs: Array) -> Dictionary:
+	var field := influence_for_floor(actor.floor_idx)
 	var actor_cell: Vector2i = GridUtil.cell_of(actor.pos)
 	var has_lkp: bool = blackboard.has_threat(actor.id)
 	var lkp_pos: Vector2 = blackboard.lkp_of(actor.id) if has_lkp else Vector2.ZERO
@@ -374,13 +405,13 @@ func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_supp
 	if has_lkp:
 		var t_id: int = blackboard.target_of(actor.id)
 		for op in world.operatives:
-			if op.id == t_id and op.is_alive():
-				target_vis = blackboard.cone_visible_for_ai(actor.id, actor.pos, op.pos, actor.facing_deg, true, segs)
+			if op.id == t_id and op.is_alive() and (world.rules_revision < 2 or op.floor_idx == actor.floor_idx):
+				target_vis = not world.smoke_blocks_sight(actor.pos, op.pos, actor.floor_idx) and blackboard.cone_visible_for_ai(actor.id, actor.pos, op.pos, actor.facing_deg, true, segs)
 				break
 	var fmap := world.map_on_floor(actor.floor_idx)
 	var in_cover := false
 	if has_lkp:
-		in_cover = influence.is_hard_cover_from(fmap, actor_cell, lkp_pos, segs)
+		in_cover = field.is_hard_cover_from(fmap, actor_cell, lkp_pos, segs)
 	var under_sup: bool = world.ballistics.suppressed_ticks(actor.id) > 0 or brain.suppression >= 30
 	var ammo_low: bool = brain.ammo <= EnemyAi.LOW_AMMO_THRESHOLD
 	var hostage_near := false
@@ -395,11 +426,11 @@ func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_supp
 		target_in_cover = true
 	var throw_ready := false
 	if has_lkp and (brain.has_flashbang or brain.has_frag):
-		throw_ready = influence.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs) != InfluenceMap.NO_CELL
+		throw_ready = field.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs) != InfluenceMap.NO_CELL
 	var drone_shootable := false
 	if brain.spotted_by_drone_id >= 0:
 		var d: SimDrone = _find_drone(world, brain.spotted_by_drone_id)
-		if d != null and not d.destroyed and d.pos.distance_squared_to(actor.pos) <= CombatSystem.ENGAGE_RANGE_CELLS * CombatSystem.ENGAGE_RANGE_CELLS and CombatSystem.line_clear(actor.pos, d.pos, segs):
+		if d != null and not d.destroyed and d.pos.distance_squared_to(actor.pos) <= CombatSystem.ENGAGE_RANGE_CELLS * CombatSystem.ENGAGE_RANGE_CELLS and not world.smoke_blocks_sight(actor.pos, d.pos, 0) and CombatSystem.line_clear(actor.pos, d.pos, segs):
 			drone_shootable = true
 	var flank_open := false
 	if has_lkp and squad.role(actor.id) == int(SquadCoordinator.Role.FLANKER) and tactics.flank_target_cell != Vector2i(-1, -1):
@@ -428,6 +459,7 @@ func _build_facts(world: SimWorld, actor: SimOperative, brain: EnemyAi, any_supp
 
 func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, facts: Dictionary, segs: Array) -> void:
 	var fmap := world.map_on_floor(actor.floor_idx)
+	var field := influence_for_floor(actor.floor_idx)
 	var action: StringName = brain.goap_plan[brain.goap_index]
 	var actor_cell: Vector2i = GridUtil.cell_of(actor.pos)
 	var lkp_pos: Vector2 = blackboard.lkp_of(actor.id) if blackboard.has_threat(actor.id) else actor.pos + Vector2.RIGHT
@@ -436,14 +468,14 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 		tactics.emit_callout(world.journal, world.tick, actor.id, "RELOADING_COVER_ME", actor_cell)
 		brain.goap_index += 1
 	elif action == &"StepBehindHardCover" or action == &"TakeHardCover":
-		if influence.is_hard_cover_from(fmap, actor_cell, lkp_pos, segs):
+		if field.is_hard_cover_from(fmap, actor_cell, lkp_pos, segs):
 			brain.target_cell = Vector2i(-1, -1)
 			brain.goap_index += 1
 			return
 		if brain.target_cell == Vector2i(-1, -1):
-			brain.target_cell = influence.best_cover_cell(fmap, actor_cell, lkp_pos, 6, {}, true, segs)
+			brain.target_cell = field.best_cover_cell(fmap, actor_cell, lkp_pos, 6, {}, true, segs)
 		if brain.target_cell == Vector2i(-1, -1):
-			brain.target_cell = influence.best_cover_cell(fmap, actor_cell, lkp_pos, 6, {}, false, segs)
+			brain.target_cell = field.best_cover_cell(fmap, actor_cell, lkp_pos, 6, {}, false, segs)
 		if brain.target_cell == Vector2i(-1, -1):
 			brain.goap_index += 1
 			return
@@ -457,7 +489,7 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 			brain.goap_index += 1
 	elif action == &"RePeek":
 		if brain.peek_cell == Vector2i(-1, -1):
-			brain.peek_cell = influence.best_peek_cell(fmap, actor_cell, lkp_pos, {}, segs)
+			brain.peek_cell = field.best_peek_cell(fmap, actor_cell, lkp_pos, {}, segs)
 		if brain.peek_cell != Vector2i(-1, -1):
 			if _follow_tactical_path(world, actor, brain.peek_cell, 1):
 				actor.facing_deg = CombatSystem.angle_to(actor.pos, lkp_pos)
@@ -467,12 +499,12 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 			actor.facing_deg = CombatSystem.angle_to(actor.pos, lkp_pos)
 			brain.goap_index += 1
 	elif action == &"MoveToThrowAngle":
-		if influence.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs) != InfluenceMap.NO_CELL:
+		if field.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs) != InfluenceMap.NO_CELL:
 			brain.target_cell = Vector2i(-1, -1)
 			brain.goap_index += 1
 			return
 		if brain.target_cell == Vector2i(-1, -1):
-			brain.target_cell = influence.best_throw_cell(fmap, actor_cell, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), 8, {}, segs)
+			brain.target_cell = field.best_throw_cell(fmap, actor_cell, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), 8, {}, segs)
 		if brain.target_cell == Vector2i(-1, -1):
 			brain.goap_index += 1
 			return
@@ -480,7 +512,7 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 			brain.target_cell = Vector2i(-1, -1)
 			brain.goap_index += 1
 	elif action == &"ThrowFragOrFlash":
-		var landing: Vector2i = influence.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs)
+		var landing: Vector2i = field.pick_grenade_landing_cell(fmap, actor.pos, lkp_cell, float(SimConstants.ACTION_MAX_RANGE_CELLS), segs)
 		if landing == InfluenceMap.NO_CELL:
 			brain.goap_index += 1
 			return
@@ -528,7 +560,7 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 		# (ammo, accuracy roll, damage, journal) instead of being hand-rolled
 		# here; the lane-danger stamp stays the coordinator's job.
 		elif world.combat.suppression_fire(world, actor, lkp_pos, segs):
-			influence.stamp_lane_danger(fmap, actor.pos, lkp_pos, 40, segs)
+			field.stamp_lane_danger(fmap, actor.pos, lkp_pos, 40, segs)
 	elif action == &"DeploySmoke":
 		var se := SimEntity.new()
 		se.id = world.entity_seq
@@ -546,7 +578,7 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 	elif action == &"BoundCoverToCover":
 		var goal: Vector2i = tactics.flank_target_cell
 		if goal == Vector2i(-1, -1):
-			goal = SquadTactics.pick_flank_goal(fmap, actor_cell, lkp_pos, influence, segs)
+			goal = SquadTactics.pick_flank_goal(fmap, actor_cell, lkp_pos, field, segs)
 		if goal == Vector2i(-1, -1):
 			brain.goap_index += 1
 			return
@@ -579,7 +611,7 @@ func _execute_goap_action(world: SimWorld, actor: SimOperative, brain: EnemyAi, 
 		brain.goap_index += 1
 	elif action == &"RepositionCell":
 		if brain.target_cell == Vector2i(-1, -1) or brain.target_cell == brain.spotted_cell:
-			brain.target_cell = _pick_reposition_cell(world, actor_cell, brain.spotted_cell, segs)
+			brain.target_cell = _pick_reposition_cell(fmap, field, actor_cell, brain.spotted_cell, segs)
 		if brain.target_cell == Vector2i(-1, -1):
 			brain.spotted_by_drone_id = -1
 			brain.goap_index += 1
@@ -657,7 +689,7 @@ func _step_enemy_queue(world: SimWorld, actor: SimOperative) -> void:
 func _follow_tactical_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i, danger_weight: int) -> bool:
 	var fmap := world.map_on_floor(actor.floor_idx)
 	if actor.active_path.is_empty():
-		var cells: Array[Vector2i] = influence.find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight, {}, true)
+		var cells: Array[Vector2i] = influence_for_floor(actor.floor_idx).find_tactical_path(fmap, GridUtil.cell_of(actor.pos), goal_cell, danger_weight, {}, true)
 		if cells.size() <= 1:
 			return true
 		var pts := PackedVector2Array()
@@ -714,13 +746,13 @@ func _step_active_path(world: SimWorld, actor: SimOperative) -> bool:
 	return false
 
 
-func _pick_reposition_cell(world: SimWorld, origin: Vector2i, avoid_cell: Vector2i, segs: Array) -> Vector2i:
-	var best: Vector2i = influence.best_cover_cell(world.map, origin, Vector2(avoid_cell) + Vector2(0.5, 0.5), 4, {avoid_cell: true}, true, segs)
+func _pick_reposition_cell(fmap: GreyboxMap, field: InfluenceMap, origin: Vector2i, avoid_cell: Vector2i, segs: Array) -> Vector2i:
+	var best: Vector2i = field.best_cover_cell(fmap, origin, Vector2(avoid_cell) + Vector2(0.5, 0.5), 4, {avoid_cell: true}, true, segs)
 	if best != InfluenceMap.NO_CELL and best != avoid_cell:
 		return best
 	for d in InfluenceMap.ORTHO:
 		var nb: Vector2i = origin + d
-		if world.map.in_bounds(nb) and not world.map.is_solid(nb) and not world.map.door_cells.has(nb) and nb != avoid_cell:
+		if fmap.in_bounds(nb) and not fmap.is_solid(nb) and not fmap.door_cells.has(nb) and nb != avoid_cell:
 			return nb
 	return Vector2i(-1, -1)
 
@@ -732,16 +764,21 @@ func _find_drone(world: SimWorld, drone_id: int) -> SimDrone:
 	return null
 
 
-func acoustic_rings() -> Array:
+func acoustic_rings(floor_idx: int = -1, since_tick: int = -1) -> Array:
 	var rings := []
-	for e in blackboard.acoustic:
-		var kind := String(e["kind"])
-		if kind == &"gunshot_unsuppressed" or kind == &"sprint":
+	for i in range(blackboard.acoustic.size() - 1, -1, -1):
+		var e: Dictionary = blackboard.acoustic[i]
+		if int(e.t) < since_tick:
+			break
+		if floor_idx >= 0 and int(e.get("floor", 0)) != floor_idx:
+			continue
+		if e.kind in [&"gunshot_unsuppressed", &"sprint"]:
 			rings.append({"cell": e["cell"], "tick": int(e["t"])})
+	rings.reverse()
 	return rings
 
 
-func to_dict() -> Dictionary:
+func to_dict(include_roles: bool = true) -> Dictionary:
 	var enemy_states := {}
 	for id in enemies:
 		var enemy: EnemyAi = enemies[id]
@@ -755,7 +792,7 @@ func to_dict() -> Dictionary:
 	var facts_out := {}
 	for k in _facts_cache:
 		facts_out[str(k)] = _facts_cache[k]
-	return {
+	var data := {
 		"blackboard": blackboard.to_dict(),
 		"enemies": enemy_states,
 		"influence": influence.to_dict(),
@@ -764,6 +801,17 @@ func to_dict() -> Dictionary:
 		"last_acoustic_idx": last_acoustic_idx,
 		"facts_cache": facts_out,
 	}
+	if include_roles and not squad.role_of.is_empty():
+		var roles := {}
+		for id in squad.role_of:
+			roles[str(id)] = squad.role(id)
+		data["roles"] = roles
+	if not _upper_influences.is_empty():
+		var upper := []
+		for field in _upper_influences:
+			upper.append(field.to_dict())
+		data["upper_influences"] = upper
+	return data
 
 
 static func from_dict(d: Dictionary) -> AiCoordinator:
@@ -775,6 +823,10 @@ static func from_dict(d: Dictionary) -> AiCoordinator:
 		coordinator.enemies[int(id)] = EnemyAi.from_dict(state)
 	if d.has("influence"):
 		coordinator.influence = InfluenceMap.from_dict(d["influence"])
+	for upper in d.get("upper_influences", []):
+		coordinator._upper_influences.append(InfluenceMap.from_dict(upper))
+	for id in d.get("roles", {}):
+		coordinator.squad.assign_role(int(id), int(d.roles[id]))
 	if d.has("tactics"):
 		coordinator.tactics = SquadTactics.from_dict(d["tactics"])
 	if d.has("commander"):

@@ -64,9 +64,25 @@ static func caption(text: String, pal: Dictionary, muted: bool = true) -> Label:
 	return l
 
 
-static func button(text: String, on_press: Callable, settings: Dictionary) -> Button:
+static func _default_a11y_name(text: String) -> String:
+	var cleaned := text.replace("\n", " ").strip_edges()
+	while cleaned.contains("  "):
+		cleaned = cleaned.replace("  ", " ")
+	return cleaned
+
+
+static func set_accessibility(ctrl: Control, a11y_name: String, a11y_desc: String = "") -> void:
+	if ctrl == null:
+		return
+	ctrl.accessibility_name = _default_a11y_name(a11y_name)
+	if not a11y_desc.is_empty():
+		ctrl.accessibility_description = a11y_desc
+
+
+static func button(text: String, on_press: Callable, settings: Dictionary, a11y_desc: String = "") -> Button:
 	var b := Button.new()
 	b.text = text
+	set_accessibility(b, text, a11y_desc)
 	b.custom_minimum_size = Vector2(0, ThemeManager.touch_min(bool(settings.get("large_touch", false))))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE

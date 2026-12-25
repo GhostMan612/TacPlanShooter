@@ -60,10 +60,9 @@ static func generate_seeded_loop(
 				candidates.append(c)
 	if candidates.is_empty():
 		return out
-	var local_rng := RandomNumberGenerator.new()
 	var mixed := ((seed_val * 1103515245) + (unit_id * 7919) + (floor_idx * 104729) + 12345) & 0x7fffffff
-	local_rng.seed = mixed
-	var first_idx := local_rng.randi_range(0, candidates.size() - 1)
+	var local_rng := DeterministicRng.from_seed(mixed)
+	var first_idx := local_rng.next_int(candidates.size())
 	var wp1 := candidates[first_idx]
 	out.append(wp1)
 	if MAX_GENERATED_WAYPOINTS >= 2 and candidates.size() >= 2:
@@ -76,7 +75,7 @@ static func generate_seeded_loop(
 				if leg.size() >= 3 and _path_clear_for_patrol(map, leg):
 					best_pool.append(c)
 		if not best_pool.is_empty():
-			var second_idx := local_rng.randi_range(0, best_pool.size() - 1)
+			var second_idx := local_rng.next_int(best_pool.size())
 			out.append(best_pool[second_idx])
 	out.append(origin)
 	return out

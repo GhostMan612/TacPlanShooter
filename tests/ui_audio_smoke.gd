@@ -66,12 +66,19 @@ func _run_checks() -> void:
 		ta._setup_buses()
 		var amb := AudioServer.get_bus_index(&"Ambient")
 		_check(amb >= 0 and AudioServer.get_bus_effect_count(amb) >= 1, "Ambient bus has lowpass")
+		BusGraph.set_linear(&"Ambient", 0.25)
 		ta._duck_ambient(0.45)
 		_check(is_equal_approx(ta._duck_factor, 0.45), "duck factor 0.45")
+		var duck := _ambient_gain(amb)
+		_check(is_equal_approx(duck, 0.25 * 0.45), "ducking scales the user's Ambient level")
+		ta._duck_ambient(0.45)
+		_check(is_equal_approx(_ambient_gain(amb), duck), "a second breach extends ducking without stacking")
+		BusGraph.set_linear(&"Ambient", 0.5)
 		ta._on_operative_damaged(0, 40)
 		_check(ta._heartbeat_time_left > 0.0, "heartbeat starts")
 		ta._unduck()
 		_check(is_equal_approx(ta._duck_factor, 1.0), "unduck restores 1.0")
+		_check(is_equal_approx(_ambient_gain(amb), 0.5), "unduck respects the latest volume selection")
 		# PR-K (m1): one-shot samples play through an AudioStreamRandomizer
 		# with the handbook random_pitch = 1.12, one stream per Randomizer.
 		var rz: AudioStream = ta._randomized_stream("res://assets/audio/sfx_gun_loud.wav")
@@ -85,6 +92,14 @@ func _run_checks() -> void:
 		# no-op until the node is inside it (see _run_checks note above).
 		root.add_child(ta)
 		await process_frame
+		var bgm := ta.bgm as AdaptiveBgm
+		_check(bgm != null and bgm._players.size() == AdaptiveBgm.TRACKS.size(), "all music cues have players")
+		for player in bgm._players:
+			_check(player.stream is AudioStreamWAV and player.bus == &"Music", "loaded music cue on Music bus")
+			var music := player.stream as AudioStreamWAV
+			_check(music != null and music.loop_mode == AudioStreamWAV.LOOP_FORWARD and music.loop_end > music.loop_begin, "music loops until the next cue")
+			if DisplayServer.get_name() == "headless":
+				_check(not player.playing, "headless music never starts a voice")
 		ta.play_blip()
 		ta.play_gun(true)
 		if not (ta._sfx_pool.has(&"UI") and ta._sfx_pool.has(&"SFX")):
@@ -103,8 +118,10 @@ func _run_checks() -> void:
 			for p in sfx_pool:
 				if p.bus == "SFX" and p.stream is AudioStreamRandomizer:
 					sfx_ok = true
+					_check(p.playing == (DisplayServer.get_name() != "headless"), "SFX playback follows display mode")
 			_check(sfx_pool.size() == 3 and sfx_ok, "gun on SFX bus via Randomizer")
-		ta.free()
+		ta.queue_free()
+		await process_frame
 	var ok := _ok
 	print("[HARNESS] ui_audio_smoke %s" % ("PASS" if ok else "FAIL"))
 	# m34: exit non-zero on failure, like every other harness. Bare quit()
@@ -113,3 +130,12 @@ func _run_checks() -> void:
 	# bare-"PASS" gates (M23): without it a harness killed mid-run passes.
 	print("[HARNESS] RESULT %s failures=%d" % ["PASS" if ok else "FAIL", 0 if ok else 1])
 	quit(1 if not ok else 0)
+
+
+func _ambient_gain(index: int) -> float:
+	var gain_db := AudioServer.get_bus_volume_db(index)
+	for i in range(AudioServer.get_bus_effect_count(index)):
+		var amp := AudioServer.get_bus_effect(index, i) as AudioEffectAmplify
+		if amp != null:
+			gain_db += amp.volume_db
+	return db_to_linear(gain_db)
