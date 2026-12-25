@@ -109,13 +109,8 @@ func _cone_visible_with_limit(observer: Vector2, target: Vector2, facing_deg: fl
 	var d := target - observer
 	if d.length_squared() < 0.0001:
 		return true
-	var dist := d.length()
-	var rel := wrapf(atan2(d.y, d.x) - facing_deg * PI / 180.0, -PI, PI)
-	if abs(rel) > limit * PI / 180.0:
-		return false
-	if focal and dist > FOCAL_MAX_RANGE:
-		return false
-	if not focal and dist > FOCAL_MAX_RANGE * PERIPHERAL_RANGE_MULT:
+	var max_r: float = FOCAL_MAX_RANGE if focal else (FOCAL_MAX_RANGE * PERIPHERAL_RANGE_MULT)
+	if not FpMath.cone_check(observer, target, facing_deg, limit, max_r):
 		return false
 	var lo_x := minf(observer.x, target.x) - 0.001
 	var hi_x := maxf(observer.x, target.x) + 0.001

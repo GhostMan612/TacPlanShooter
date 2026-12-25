@@ -42,3 +42,6 @@ jobs:
       - name: Two independent games over loopback
         if: ${{ !cancelled() }}
         run: python3 tools/test_lan.py --godot ./bin/godot
+      - name: Asymmetric native-Rust vs GDScript fixed-point lockstep over loopback (CP-124)
+        if: ${{ !cancelled() }}
+        run: python3 tools/test_lan.py --godot ./bin/godot --asymmetric-backend

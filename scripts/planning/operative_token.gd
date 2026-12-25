@@ -62,6 +62,18 @@ func configure(color: Color, sign_text: String, ink_color: Color) -> void:
 	queue_redraw()
 
 
+static func status_from_flags(flags: int) -> StringName:
+	if (flags & RenderSnapshot.FLAG_ALIVE) == 0:
+		return &"kia"
+	if (flags & RenderSnapshot.FLAG_HALTED) != 0:
+		return &"halted"
+	if (flags & RenderSnapshot.FLAG_BLOCKED) != 0:
+		return &"blocked"
+	if (flags & RenderSnapshot.FLAG_DONE) != 0:
+		return &"done"
+	return &"ready"
+
+
 func sync_from(o: SimOperative, px_pos: Vector2) -> bool:
 	var st := status_of(o)
 	var changed := st != status or absf(o.facing_deg - facing_deg) > 0.01
@@ -75,6 +87,20 @@ func sync_from(o: SimOperative, px_pos: Vector2) -> bool:
 	hostile = o.faction_id != 0
 	if changed:
 		queue_redraw()
+	queue_redraw()
+	return changed
+
+
+func sync_from_pod(px_pos: Vector2, p_facing_deg: float, p_flags: int, p_faction_id: int) -> bool:
+	var st := status_from_flags(p_flags)
+	var changed := st != status or absf(p_facing_deg - facing_deg) > 0.01
+	if px_pos.distance_squared_to(_last_pos) > 0.1 * 0.1:
+		bob_phase += 0.35
+		_last_pos = px_pos
+	position = px_pos
+	facing_deg = p_facing_deg
+	status = st
+	hostile = p_faction_id != 0
 	queue_redraw()
 	return changed
 

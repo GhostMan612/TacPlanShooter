@@ -101,7 +101,17 @@ const CORDIC_ATAN_BAM16: [i32; 15] = [
     8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1,
 ];
 
+pub const FULL_CIRCLE_DEG_Q16: i64 = 360 * 65536;
+pub const HALF_CIRCLE_DEG_Q16: i64 = 180 * 65536;
+
 pub fn sin_cos_bam(angle_bam: u16) -> (Fp32, Fp32) {
+    match angle_bam {
+        0 => return (Fp32::ZERO, Fp32::ONE),
+        16384 => return (Fp32::ONE, Fp32::ZERO),
+        32768 => return (Fp32::ZERO, Fp32(-Fp32::ONE_RAW)),
+        49152 => return (Fp32(-Fp32::ONE_RAW), Fp32::ZERO),
+        _ => {}
+    }
     let quad = angle_bam >> 14;
     let local = (angle_bam & 0x3FFF) as i32;
     let mut z: i32 = match quad {
@@ -135,9 +145,18 @@ pub fn sin_cos_bam(angle_bam: u16) -> (Fp32, Fp32) {
     }
 }
 
-pub fn atan2_bam(y: Fp32, x: Fp32) -> i16 {
-    if x.0 == 0 && y.0 == 0 {
-        return 0;
+pub fn atan2_bam_i32(y: Fp32, x: Fp32) -> i32 {
+    if x.0 == 0 {
+        return if y.0 > 0 {
+            16384
+        } else if y.0 < 0 {
+            -16384
+        } else {
+            0
+        };
+    }
+    if y.0 == 0 {
+        return if x.0 >= 0 { 0 } else { 32768 };
     }
     let mut rx: i64 = x.0 as i64;
     let mut ry: i64 = y.0 as i64;
@@ -167,8 +186,98 @@ pub fn atan2_bam(y: Fp32, x: Fp32) -> i16 {
             break;
         }
     }
-    let total = base + z;
-    (total as u16) as i16
+    let mut total = base + z;
+    if total > 32768 {
+        total -= 65536;
+    } else if total < -32768 {
+        total += 65536;
+    }
+    total
+}
+
+pub fn atan2_bam(y: Fp32, x: Fp32) -> i16 {
+    (atan2_bam_i32(y, x) as u16) as i16
+}
+
+#[inline]
+pub fn atan2_deg_q16(dy_q16: i32, dx_q16: i32) -> i32 {
+    atan2_bam_i32(Fp32(dy_q16), Fp32(dx_q16)) * 360
+}
+
+#[inline]
+pub fn deg_q16_to_bam(deg_q16: i32) -> u16 {
+    let wrapped = (((deg_q16 as i64) % FULL_CIRCLE_DEG_Q16) + FULL_CIRCLE_DEG_Q16) % FULL_CIRCLE_DEG_Q16;
+    (((wrapped + 180) / 360) & 0xFFFF) as u16
+}
+
+#[inline]
+pub fn sin_cos_deg_q16(deg_q16: i32) -> (i32, i32) {
+    let (s, c) = sin_cos_bam(deg_q16_to_bam(deg_q16));
+    (s.0, c.0)
+}
+
+#[inline]
+pub fn angle_diff_deg_q16(a_q16: i32, b_q16: i32) -> i32 {
+    let d = ((((a_q16 as i64) - (b_q16 as i64) + HALF_CIRCLE_DEG_Q16) % FULL_CIRCLE_DEG_Q16)
+        + FULL_CIRCLE_DEG_Q16)
+        % FULL_CIRCLE_DEG_Q16
+        - HALF_CIRCLE_DEG_Q16;
+    d as i32
+}
+
+#[inline]
+pub fn mul_div_i64(a: i32, b: i32, den: i32) -> i32 {
+    if den == 0 {
+        return 0;
+    }
+    (((a as i64) * (b as i64)) / (den as i64)) as i32
+}
+
+pub fn vec_metrics_q16(dx_q16: i32, dy_q16: i32) -> [i32; 4] {
+    let v = FpVec2::new(Fp32(dx_q16), Fp32(dy_q16));
+    let len = v.len();
+    let norm = v.normalized();
+    let deg = atan2_deg_q16(dy_q16, dx_q16);
+    [len.0, norm.x.0, norm.y.0, deg]
+}
+
+pub fn step_toward_q16(px: i32, py: i32, tx: i32, ty: i32, step_q16: i32) -> [i32; 5] {
+    let dx = tx.saturating_sub(px);
+    let dy = ty.saturating_sub(py);
+    let dist = FpVec2::new(Fp32(dx), Fp32(dy)).len().0;
+    if dist <= 0 {
+        return [tx, ty, step_q16, 0, 1];
+    }
+    let deg = atan2_deg_q16(dy, dx);
+    if dist <= step_q16 {
+        return [tx, ty, step_q16 - dist, deg, 1];
+    }
+    let nx = px.saturating_add(mul_div_i64(dx, step_q16, dist));
+    let ny = py.saturating_add(mul_div_i64(dy, step_q16, dist));
+    [nx, ny, 0, deg, 0]
+}
+
+pub fn cone_check_q16(
+    ox: i32,
+    oy: i32,
+    tx: i32,
+    ty: i32,
+    facing_deg_q16: i32,
+    half_limit_deg_q16: i32,
+    max_range_q16: i32,
+) -> bool {
+    let dx = tx.saturating_sub(ox);
+    let dy = ty.saturating_sub(oy);
+    let v = FpVec2::new(Fp32(dx), Fp32(dy));
+    if v.len_sq_q16() <= 6 {
+        return true;
+    }
+    let dist = v.len().0;
+    if dist > max_range_q16 {
+        return false;
+    }
+    let bearing = atan2_deg_q16(dy, dx);
+    angle_diff_deg_q16(bearing, facing_deg_q16).abs() <= half_limit_deg_q16
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -233,11 +342,13 @@ impl FpVec2 {
 
     #[inline]
     pub fn len(self) -> Fp32 {
-        let lsq = self.len_sq_q16();
-        if lsq <= 0 {
+        let x = self.x.0 as i64;
+        let y = self.y.0 as i64;
+        let sum_sq = (x * x + y * y) as u64;
+        if sum_sq == 0 {
             return Fp32::ZERO;
         }
-        Fp32(isqrt_u64((lsq as u64) << Fp32::SHIFT) as i32)
+        Fp32(isqrt_u64(sum_sq) as i32)
     }
 
     #[inline]

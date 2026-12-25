@@ -41,6 +41,11 @@ var theme_light: Color = Color(1, 1, 1, 1)
 # every _draw() via _is_planning_phase(). A null cache keeps the existing
 # behaviour (_is_planning_phase returns true when the lookup fails).
 var _sim_clock: Node = null
+var last_render_snapshot: PackedInt32Array = PackedInt32Array()
+
+
+func set_render_snapshot(buf: PackedInt32Array) -> void:
+	last_render_snapshot = buf
 
 
 func _ready() -> void:

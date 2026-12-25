@@ -130,13 +130,13 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 
 ---
 
-### Phase `GT-5` (`CP-124`): Full 47-Site Fixed-Point Cutover & Cross-ISA LAN Certification
-- **Goal:** Port the remaining simulation hot-loop (`SimWorld.step()`, `CombatSystem`, `AiCoordinator`/`GoapPlanner`/`InfluenceMap`/`ThreatBlackboard`, `BallisticsSuppression`) into `native/tacplan-sim/` using `Fp32` (`Q16.16`) so zero raw IEEE-754 trig/sqrt nondeterminism remains in gameplay state.
-- **Tasks:**
-  1. Migrate all 47 audited trig/sqrt/normalize call sites across the 14 `scripts/sim/` files to `Fp32` / `BAM16` equivalents in Rust.
-  2. Expose a flat POD `RenderSnapshot` buffer across the GDExtension boundary so `WorldView3D`, `MapRenderer`, and `FogLayer` read live actor positions/facings/visibility polygons with **zero Dictionary boxing per frame**!
-  3. Preserve historical replay backward compatibility via `rules_revision` (`rev 1` / `rev 2` GDScript path vs `rev 3` native fixed-point path) so existing saved replay fixtures remain verifiable.
-- **Exit Gate (`CP-124`):** `cargo test --release` + `determinism_harness` + `replay_manifest_harness` PASS; **Windows `x86_64` ↔ Android `arm64-v8a` live Wi-Fi LAN match** completes with identical tick-by-tick `state_hash()` and terminal journal digest!
+### Phase `GT-5` (`CP-124`): Full 47-Site Fixed-Point Cutover & Cross-ISA LAN Certification — ✅ COMPLETE (headless + asymmetric Native-vs-GDScript LAN verified; physical Wi-Fi LAN USER gate pending)
+- **Goal:** Eliminate all raw IEEE-754 trig/sqrt/normalize/distance nondeterminism across the 47 audited simulation call sites (`RULES_REVISION = 3`) using bit-identical `Q16.16` / `BAM16` 15-step CORDIC integer math in Rust (`native/tacplan-sim`, `ABI v2`) and pure-integer GDScript (`FpMath`), expose a flat POD `RenderSnapshot` buffer (`STRIDE = 8`) with zero per-frame Dictionary boxing, and preserve historical `rules_revision < 3` replay compatibility (`LegacyFloatReplay`).
+- **Shipped:**
+  1. Migrated all 47 audited trig/sqrt/normalize/distance call sites across the live `scripts/sim/` files to `SimBackend` / `FpMath` `Q16.16` + `BAM16` equivalents (`0` remaining float sites verified by `tests/fixed_point_parity_harness.gd`), bumping `SimWorld.RULES_REVISION = 3` while isolating historical `rules_revision < 3` stepping in `scripts/sim/legacy_float_replay.gd` so `tests/fixtures/patrol_op02_a0861d9.json` keeps exact tick-120 and tick-240 SHA-256 hashes.
+  2. Exposed flat POD `RenderSnapshot` (`PackedInt32Array`, `STRIDE = 8`, `native/tacplan-sim/src/render_snapshot.rs` + `scripts/sim/render_snapshot.gd`, `TacPlanNativeSim` `ABI v2`) wired into `FogLayer`, `WorldView3D`, `MapRenderer`, `OperativeToken`, and `PlanningHudPresenter`.
+  3. Added `tests/fixed_point_parity_harness.gd` (`[FP_PARITY] RESULT PASS failures=0`), `TACPLAN_FORCE_GDSCRIPT=1` override in `SimBackend`, `tools/test_lan.py --asymmetric-backend` (Native Rust `host` vs pure-GDScript `FpMath` `client`), and CI gates in `headless-ci.yml` & `mp-lobby-ci.yml`.
+- **Exit Gate (`CP-124`):** `cargo test --release` (`8/8` PASS) + **37/37** Godot `4.8-stable` headless gates PASS (`[FP_PARITY] RESULT PASS failures=0`, `parse_all` `scripts=183 scenes=17`, OP-09 `median_usec=1425`) + **10/10** two-process LAN PASS (5 homogeneous Native Rust + 5 asymmetric Native Rust vs GDScript `FpMath` with bit-identical `state` & `journal` hashes) + Route A `0x4000` APK PASS; physical **Windows `x86_64` ↔ Android `arm64-v8a` live Wi-Fi LAN match** remains a USER gate.
 
 ---
 
@@ -157,5 +157,5 @@ From `https://github.com/godotengine/godot/releases/tag/4.8-stable`:
 | `CP-121` | `GT-2` | `planning_root.gd <= 550 LOC` (453 LOC), `PlanningContext` + 5 zero-cycle controllers, `planning_decomposition_harness` + 34/34 headless + 5/5 LAN green | Agent |
 | `CP-122` | `GT-3` | Zero-crate Raw-C `TacPlanNativeSim` GDExtension (`gdext.rs`), `SimBackend` dual-path adapter, `native_parity_harness` PASS (`229.9×–407.8×` speedup, `OP-09` `821 µs`), Android `libtacplan_sim_android_arm64.so` `0x4000` CI audit | Agent |
 | `CP-123` | `GT-4` | Godot `4.8` `gl_compatibility` 24-slot `Decal` pool + floor `cull_mask` isolation + Stage-2 Android `PowerManager` thermal (`AndroidRuntime` + Route B `TacPlanThermalPlugin.kt`) + `AccessibilityServer` AccessKit HUD metadata + Perfetto runbook (`36/36` headless + `5/5` LAN + `0x4000` APK PASS; USER device QA pending) | Agent + USER device |
-| `CP-124` | `GT-5` | All 47 sim float sites on `Q16.16` `Fp32`, `x86_64 ↔ arm64-v8a` LAN `state_hash()` exact match | Agent + USER Wi-Fi |
+| `CP-124` | `GT-5` | All 47 live `scripts/sim/` float sites purged to `Q16.16`/`BAM16` (`RULES_REVISION = 3`, `ABI v2`, `LegacyFloatReplay` rev<3 compat), flat POD `RenderSnapshot` (`STRIDE = 8`) wired, `37/37` headless + `10/10` LAN (5 homogeneous + 5 asymmetric Native vs GDScript bit-exact) + `0x4000` APK PASS; physical Wi-Fi `x86_64 ↔ arm64-v8a` LAN USER gate pending | Agent + USER Wi-Fi |
 | `CP-125` | `GT-6` | `OP-09` `<= 250 µs/tick`, signed `v1.1.0` `.aab` audited, Moto G + BLU B160V Gold Master QA closed | USER sign-off |

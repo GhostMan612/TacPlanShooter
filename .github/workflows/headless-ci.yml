@@ -227,6 +227,11 @@ jobs:
         run: |
           timeout 120 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/godot48_features_harness.gd 2>&1 | tee gt4_features.log || true
           bash tools/ci_gate.sh gt4_features.log "[GT4_FEATURES] RESULT PASS failures=0"
+      - name: Fixed-point Q16.16 cutover & RenderSnapshot POD harness (CP-124)
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 180 stdbuf -oL -eL ./bin/godot --headless --path . --script res://tests/fixed_point_parity_harness.gd 2>&1 | tee fp_parity.log || true
+          bash tools/ci_gate.sh fp_parity.log "[FP_PARITY] RESULT PASS failures=0"
       - name: Rust tacplan-sim fixed-point core test
         if: ${{ !cancelled() }}
         run: |

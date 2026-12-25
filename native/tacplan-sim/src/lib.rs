@@ -1,6 +1,7 @@
 pub mod fp32;
 pub mod gdext;
 pub mod grid_astar;
+pub mod render_snapshot;
 pub mod rng;
 pub mod visibility;
 
@@ -9,7 +10,7 @@ use grid_astar::{find_path, Cell, GridMap};
 use rng::DeterministicRng;
 use visibility::{line_clear, Segment};
 
-pub const TACPLAN_SIM_ABI_VERSION: u32 = 1;
+pub const TACPLAN_SIM_ABI_VERSION: u32 = 2;
 
 #[no_mangle]
 pub extern "C" fn tacplan_sim_abi_version() -> u32 {
@@ -85,7 +86,14 @@ pub extern "C" fn tacplan_visibility_line_clear(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fp32::{atan2_bam, sin_cos_bam};
+    use crate::fp32::{
+        angle_diff_deg_q16, atan2_bam, atan2_deg_q16, cone_check_q16, sin_cos_bam,
+        sin_cos_deg_q16, step_toward_q16, vec_metrics_q16,
+    };
+    use crate::render_snapshot::{
+        pack_render_snapshot, FLAG_ALIVE, FLAG_FOG_ORIGIN, FLAG_LEAD_FOCUS, KIND_DRONE, KIND_ENEMY,
+        KIND_OPERATIVE, RENDER_STRIDE,
+    };
     use crate::visibility::compute_polygon;
 
     #[test]
@@ -97,22 +105,67 @@ mod tests {
         assert!((Fp32::from_int(9).sqrt().raw() - Fp32::from_int(3).raw()).abs() <= 2);
 
         let (s0, c0) = sin_cos_bam(0);
-        assert!(s0.raw().abs() <= 8);
-        assert!((c0.raw() - Fp32::ONE_RAW).abs() <= 8);
+        assert_eq!(s0.raw(), 0);
+        assert_eq!(c0.raw(), Fp32::ONE_RAW);
 
         let (s90, c90) = sin_cos_bam(16384);
-        assert!((s90.raw() - Fp32::ONE_RAW).abs() <= 8);
-        assert!(c90.raw().abs() <= 8);
+        assert_eq!(s90.raw(), Fp32::ONE_RAW);
+        assert_eq!(c90.raw(), 0);
 
         let (s180, c180) = sin_cos_bam(32768);
-        assert!(s180.raw().abs() <= 8);
-        assert!((c180.raw() + Fp32::ONE_RAW).abs() <= 8);
+        assert_eq!(s180.raw(), 0);
+        assert_eq!(c180.raw(), -Fp32::ONE_RAW);
 
         let ang45 = atan2_bam(Fp32::ONE, Fp32::ONE);
-        assert!((ang45 - 8192).abs() <= 4);
+        assert_eq!(ang45, 8192);
 
         let ang_neg90 = atan2_bam(Fp32::ONE.neg(), Fp32::ZERO);
-        assert!((ang_neg90 + 16384).abs() <= 4);
+        assert_eq!(ang_neg90, -16384);
+    }
+
+    #[test]
+    fn fp32_cardinal_bearings_step_and_cone() {
+        assert_eq!(atan2_deg_q16(0, 65536), 0);
+        assert_eq!(atan2_deg_q16(65536, 0), 90 * 65536);
+        assert_eq!(atan2_deg_q16(0, -65536), 180 * 65536);
+        assert_eq!(atan2_deg_q16(-65536, 0), -90 * 65536);
+        assert_eq!(atan2_deg_q16(65536, 65536), 45 * 65536);
+        assert_eq!(sin_cos_deg_q16(90 * 65536), (65536, 0));
+        assert_eq!(angle_diff_deg_q16(10 * 65536, 350 * 65536), 20 * 65536);
+
+        let m = vec_metrics_q16(3 * 65536, 4 * 65536);
+        assert_eq!(m[0], 5 * 65536);
+        assert!((m[1] - (3 * 65536 / 5)).abs() <= 2);
+        assert!((m[2] - (4 * 65536 / 5)).abs() <= 2);
+
+        let s1 = step_toward_q16(0, 0, 65536, 0, 4369);
+        assert_eq!(s1, [4369, 0, 0, 0, 0]);
+        let s2 = step_toward_q16(62000, 0, 65536, 0, 4369);
+        assert_eq!(s2, [65536, 0, 4369 - 3536, 0, 1]);
+
+        assert!(cone_check_q16(0, 0, 4 * 65536, 0, 0, 60 * 65536, 10 * 65536));
+        assert!(!cone_check_q16(0, 0, -4 * 65536, 0, 0, 60 * 65536, 10 * 65536));
+        assert!(!cone_check_q16(0, 0, 12 * 65536, 0, 0, 60 * 65536, 10 * 65536));
+    }
+
+    #[test]
+    fn render_snapshot_packs_flags_and_normalizes_angles() {
+        let raw = vec![
+            KIND_OPERATIVE, 0, 0, 0, 2 * 65536, 3 * 65536, -90 * 65536, FLAG_ALIVE,
+            KIND_OPERATIVE, 1, 0, 0, 4 * 65536, 5 * 65536, 450 * 65536, FLAG_ALIVE,
+            KIND_ENEMY, 10, 1, 0, 8 * 65536, 5 * 65536, 180 * 65536, FLAG_ALIVE,
+            KIND_DRONE, 20, 0, 0, 6 * 65536, 6 * 65536, 0, FLAG_ALIVE,
+        ];
+        let packed = pack_render_snapshot(&raw, 0, 0);
+        assert_eq!(packed.len(), 4 * RENDER_STRIDE);
+        assert_eq!(packed[6], 270 * 65536);
+        assert_ne!(packed[7] & FLAG_FOG_ORIGIN, 0);
+        assert_ne!(packed[7] & FLAG_LEAD_FOCUS, 0);
+        assert_eq!(packed[RENDER_STRIDE + 6], 90 * 65536);
+        assert_ne!(packed[RENDER_STRIDE + 7] & FLAG_FOG_ORIGIN, 0);
+        assert_eq!(packed[RENDER_STRIDE + 7] & FLAG_LEAD_FOCUS, 0);
+        assert_eq!(packed[2 * RENDER_STRIDE + 7] & FLAG_FOG_ORIGIN, 0);
+        assert_ne!(packed[3 * RENDER_STRIDE + 7] & FLAG_FOG_ORIGIN, 0);
     }
 
     #[test]
@@ -202,7 +255,7 @@ mod tests {
 
     #[test]
     fn ffi_exports_round_trip() {
-        assert_eq!(tacplan_sim_abi_version(), 1);
+        assert_eq!(tacplan_sim_abi_version(), 2);
         let mut buf = [0u32; 4];
         let written = tacplan_rng_seed_preview(1337, 4, buf.as_mut_ptr());
         assert_eq!(written, 4);

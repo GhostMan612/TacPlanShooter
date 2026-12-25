@@ -9,8 +9,11 @@ use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 use std::sync::OnceLock;
 
-use crate::fp32::{Fp32, FpVec2};
+use crate::fp32::{
+    cone_check_q16, sin_cos_deg_q16, step_toward_q16, vec_metrics_q16, Fp32, FpVec2,
+};
 use crate::grid_astar::{find_path, Cell, GridMap};
+use crate::render_snapshot::pack_render_snapshot;
 use crate::rng::DeterministicRng;
 use crate::visibility::{compute_polygon, line_clear, Segment};
 use crate::TACPLAN_SIM_ABI_VERSION;
@@ -50,6 +53,7 @@ type GetVariantToTypeFn = unsafe extern "C" fn(i32) -> TypeFromVariantFn;
 
 type PackedByteIdxConstFn = unsafe extern "C" fn(*const c_void, i64) -> *const u8;
 type PackedInt32IdxFn = unsafe extern "C" fn(*mut c_void, i64) -> *mut i32;
+type PackedInt32IdxConstFn = unsafe extern "C" fn(*const c_void, i64) -> *const i32;
 type PackedInt64IdxFn = unsafe extern "C" fn(*mut c_void, i64) -> *mut i64;
 type PackedFloat32IdxConstFn = unsafe extern "C" fn(*const c_void, i64) -> *const f32;
 type PackedVec2IdxFn = unsafe extern "C" fn(*mut c_void, i64) -> *mut GdVec2;
@@ -182,12 +186,14 @@ struct GdApi {
     pv2_ctor: PtrConstructorFn,
     pv2_destroy: PtrDestructorFn,
     pba_size: PtrBuiltinMethodFn,
+    pi32_size: PtrBuiltinMethodFn,
     pf32_size: PtrBuiltinMethodFn,
     pi32_resize: PtrBuiltinMethodFn,
     pi64_resize: PtrBuiltinMethodFn,
     pv2_resize: PtrBuiltinMethodFn,
     pba_idx_const: PackedByteIdxConstFn,
     pi32_idx: PackedInt32IdxFn,
+    pi32_idx_const: PackedInt32IdxConstFn,
     pi64_idx: PackedInt64IdxFn,
     pf32_idx_const: PackedFloat32IdxConstFn,
     pv2_idx: PackedVec2IdxFn,
@@ -199,6 +205,7 @@ struct GdApi {
     var_to_vec2i: TypeFromVariantFn,
     var_to_pba: TypeFromVariantFn,
     var_from_pi32: VariantFromTypeFn,
+    var_to_pi32: TypeFromVariantFn,
     var_from_pi64: VariantFromTypeFn,
     var_to_pf32: TypeFromVariantFn,
     var_from_pv2: VariantFromTypeFn,
@@ -263,6 +270,24 @@ unsafe fn read_pba(api: &GdApi, arr: &mut GdPackedArray) -> Vec<u8> {
         return Vec::new();
     }
     let ptr0 = (api.pba_idx_const)(arr as *const _ as *const c_void, 0);
+    if ptr0.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(ptr0, len as usize).to_vec()
+}
+
+unsafe fn read_pi32(api: &GdApi, arr: &mut GdPackedArray) -> Vec<i32> {
+    let mut len: i64 = 0;
+    (api.pi32_size)(
+        arr as *mut _ as *mut c_void,
+        ptr::null(),
+        &mut len as *mut _ as *mut c_void,
+        0,
+    );
+    if len <= 0 {
+        return Vec::new();
+    }
+    let ptr0 = (api.pi32_idx_const)(arr as *const _ as *const c_void, 0);
     if ptr0.is_null() {
         return Vec::new();
     }
@@ -721,6 +746,226 @@ unsafe extern "C" fn ptrcall_visibility_line_clear(
     *(r_ret as *mut u8) = u8::from(clear);
 }
 
+// --- Method 7: fp_vec_metrics(dx_q16: int, dy_q16: int) -> PackedInt32Array ---
+
+unsafe extern "C" fn call_fp_vec_metrics(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    argc: i64,
+    r_ret: *mut c_void,
+    r_err: *mut CallError,
+) {
+    if argc < 2 {
+        (*r_err).error = CALL_ERR_TOO_FEW_ARGS;
+        return;
+    }
+    let api = API.get().unwrap();
+    let mut dx: i64 = 0;
+    let mut dy: i64 = 0;
+    (api.var_to_int)(&mut dx as *mut _ as *mut c_void, *args.add(0) as *mut c_void);
+    (api.var_to_int)(&mut dy as *mut _ as *mut c_void, *args.add(1) as *mut c_void);
+    let out = vec_metrics_q16(dx as i32, dy as i32);
+    let mut arr = write_pi32(api, &out);
+    (api.var_from_pi32)(r_ret, &mut arr as *mut _ as *mut c_void);
+    (api.pi32_destroy)(&mut arr as *mut _ as *mut c_void);
+    (*r_err).error = CALL_OK;
+}
+
+unsafe extern "C" fn ptrcall_fp_vec_metrics(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    r_ret: *mut c_void,
+) {
+    let api = API.get().unwrap();
+    let dx = *(*args.add(0) as *const i64) as i32;
+    let dy = *(*args.add(1) as *const i64) as i32;
+    let out = vec_metrics_q16(dx, dy);
+    *(r_ret as *mut GdPackedArray) = write_pi32(api, &out);
+}
+
+// --- Method 8: fp_sin_cos_deg(deg_q16: int) -> PackedInt32Array ---
+
+unsafe extern "C" fn call_fp_sin_cos_deg(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    argc: i64,
+    r_ret: *mut c_void,
+    r_err: *mut CallError,
+) {
+    if argc < 1 {
+        (*r_err).error = CALL_ERR_TOO_FEW_ARGS;
+        return;
+    }
+    let api = API.get().unwrap();
+    let mut deg: i64 = 0;
+    (api.var_to_int)(&mut deg as *mut _ as *mut c_void, *args.add(0) as *mut c_void);
+    let (s, c) = sin_cos_deg_q16(deg as i32);
+    let mut arr = write_pi32(api, &[s, c]);
+    (api.var_from_pi32)(r_ret, &mut arr as *mut _ as *mut c_void);
+    (api.pi32_destroy)(&mut arr as *mut _ as *mut c_void);
+    (*r_err).error = CALL_OK;
+}
+
+unsafe extern "C" fn ptrcall_fp_sin_cos_deg(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    r_ret: *mut c_void,
+) {
+    let api = API.get().unwrap();
+    let deg = *(*args.add(0) as *const i64) as i32;
+    let (s, c) = sin_cos_deg_q16(deg);
+    *(r_ret as *mut GdPackedArray) = write_pi32(api, &[s, c]);
+}
+
+// --- Method 9: fp_step_toward(px, py, tx, ty, step) -> PackedInt32Array ---
+
+unsafe extern "C" fn call_fp_step_toward(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    argc: i64,
+    r_ret: *mut c_void,
+    r_err: *mut CallError,
+) {
+    if argc < 5 {
+        (*r_err).error = CALL_ERR_TOO_FEW_ARGS;
+        return;
+    }
+    let api = API.get().unwrap();
+    let mut v = [0i64; 5];
+    for i in 0..5 {
+        (api.var_to_int)(&mut v[i] as *mut _ as *mut c_void, *args.add(i) as *mut c_void);
+    }
+    let out = step_toward_q16(v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32, v[4] as i32);
+    let mut arr = write_pi32(api, &out);
+    (api.var_from_pi32)(r_ret, &mut arr as *mut _ as *mut c_void);
+    (api.pi32_destroy)(&mut arr as *mut _ as *mut c_void);
+    (*r_err).error = CALL_OK;
+}
+
+unsafe extern "C" fn ptrcall_fp_step_toward(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    r_ret: *mut c_void,
+) {
+    let api = API.get().unwrap();
+    let out = step_toward_q16(
+        *(*args.add(0) as *const i64) as i32,
+        *(*args.add(1) as *const i64) as i32,
+        *(*args.add(2) as *const i64) as i32,
+        *(*args.add(3) as *const i64) as i32,
+        *(*args.add(4) as *const i64) as i32,
+    );
+    *(r_ret as *mut GdPackedArray) = write_pi32(api, &out);
+}
+
+// --- Method 10: fp_cone_check(ox, oy, tx, ty, facing, half_limit, max_range) -> bool ---
+
+unsafe extern "C" fn call_fp_cone_check(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    argc: i64,
+    r_ret: *mut c_void,
+    r_err: *mut CallError,
+) {
+    if argc < 7 {
+        (*r_err).error = CALL_ERR_TOO_FEW_ARGS;
+        return;
+    }
+    let api = API.get().unwrap();
+    let mut v = [0i64; 7];
+    for i in 0..7 {
+        (api.var_to_int)(&mut v[i] as *mut _ as *mut c_void, *args.add(i) as *mut c_void);
+    }
+    let ok = cone_check_q16(
+        v[0] as i32,
+        v[1] as i32,
+        v[2] as i32,
+        v[3] as i32,
+        v[4] as i32,
+        v[5] as i32,
+        v[6] as i32,
+    );
+    let mut out_bool: u8 = u8::from(ok);
+    (api.var_from_bool)(r_ret, &mut out_bool as *mut _ as *mut c_void);
+    (*r_err).error = CALL_OK;
+}
+
+unsafe extern "C" fn ptrcall_fp_cone_check(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    r_ret: *mut c_void,
+) {
+    let ok = cone_check_q16(
+        *(*args.add(0) as *const i64) as i32,
+        *(*args.add(1) as *const i64) as i32,
+        *(*args.add(2) as *const i64) as i32,
+        *(*args.add(3) as *const i64) as i32,
+        *(*args.add(4) as *const i64) as i32,
+        *(*args.add(5) as *const i64) as i32,
+        *(*args.add(6) as *const i64) as i32,
+    );
+    *(r_ret as *mut u8) = u8::from(ok);
+}
+
+// --- Method 11: pack_render_snapshot(raw_records, active_floor, local_faction) -> PackedInt32Array ---
+
+unsafe extern "C" fn call_pack_render_snapshot(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    argc: i64,
+    r_ret: *mut c_void,
+    r_err: *mut CallError,
+) {
+    if argc < 3 {
+        (*r_err).error = CALL_ERR_TOO_FEW_ARGS;
+        return;
+    }
+    let api = API.get().unwrap();
+    let mut raw_arr = GdPackedArray::default();
+    let mut active_floor: i64 = 0;
+    let mut local_faction: i64 = 0;
+    (api.var_to_pi32)(&mut raw_arr as *mut _ as *mut c_void, *args.add(0) as *mut c_void);
+    (api.var_to_int)(
+        &mut active_floor as *mut _ as *mut c_void,
+        *args.add(1) as *mut c_void,
+    );
+    (api.var_to_int)(
+        &mut local_faction as *mut _ as *mut c_void,
+        *args.add(2) as *mut c_void,
+    );
+    let raw = read_pi32(api, &mut raw_arr);
+    (api.pi32_destroy)(&mut raw_arr as *mut _ as *mut c_void);
+    let packed = pack_render_snapshot(&raw, active_floor as i32, local_faction as i32);
+    let mut out_arr = write_pi32(api, &packed);
+    (api.var_from_pi32)(r_ret, &mut out_arr as *mut _ as *mut c_void);
+    (api.pi32_destroy)(&mut out_arr as *mut _ as *mut c_void);
+    (*r_err).error = CALL_OK;
+}
+
+unsafe extern "C" fn ptrcall_pack_render_snapshot(
+    _ud: *mut c_void,
+    _inst: *mut c_void,
+    args: *const *const c_void,
+    r_ret: *mut c_void,
+) {
+    let api = API.get().unwrap();
+    let mut raw_arr = *(*args.add(0) as *const GdPackedArray);
+    let active_floor = *(*args.add(1) as *const i64) as i32;
+    let local_faction = *(*args.add(2) as *const i64) as i32;
+    let raw = read_pi32(api, &mut raw_arr);
+    let packed = pack_render_snapshot(&raw, active_floor, local_faction);
+    *(r_ret as *mut GdPackedArray) = write_pi32(api, &packed);
+}
+
 // --- Method registration helper ---
 
 unsafe fn register_method(
@@ -908,6 +1153,67 @@ unsafe extern "C" fn initialize_level(_userdata: *mut c_void, level: i32) {
         call_visibility_line_clear,
         ptrcall_visibility_line_clear,
     );
+    register_method(
+        api,
+        c"fp_vec_metrics",
+        VARIANT_TYPE_PACKED_INT32_ARRAY,
+        &[
+            (c"dx_q16", VARIANT_TYPE_INT),
+            (c"dy_q16", VARIANT_TYPE_INT),
+        ],
+        call_fp_vec_metrics,
+        ptrcall_fp_vec_metrics,
+    );
+    register_method(
+        api,
+        c"fp_sin_cos_deg",
+        VARIANT_TYPE_PACKED_INT32_ARRAY,
+        &[(c"deg_q16", VARIANT_TYPE_INT)],
+        call_fp_sin_cos_deg,
+        ptrcall_fp_sin_cos_deg,
+    );
+    register_method(
+        api,
+        c"fp_step_toward",
+        VARIANT_TYPE_PACKED_INT32_ARRAY,
+        &[
+            (c"px_q16", VARIANT_TYPE_INT),
+            (c"py_q16", VARIANT_TYPE_INT),
+            (c"tx_q16", VARIANT_TYPE_INT),
+            (c"ty_q16", VARIANT_TYPE_INT),
+            (c"step_q16", VARIANT_TYPE_INT),
+        ],
+        call_fp_step_toward,
+        ptrcall_fp_step_toward,
+    );
+    register_method(
+        api,
+        c"fp_cone_check",
+        VARIANT_TYPE_BOOL,
+        &[
+            (c"ox_q16", VARIANT_TYPE_INT),
+            (c"oy_q16", VARIANT_TYPE_INT),
+            (c"tx_q16", VARIANT_TYPE_INT),
+            (c"ty_q16", VARIANT_TYPE_INT),
+            (c"facing_deg_q16", VARIANT_TYPE_INT),
+            (c"half_limit_deg_q16", VARIANT_TYPE_INT),
+            (c"max_range_q16", VARIANT_TYPE_INT),
+        ],
+        call_fp_cone_check,
+        ptrcall_fp_cone_check,
+    );
+    register_method(
+        api,
+        c"pack_render_snapshot",
+        VARIANT_TYPE_PACKED_INT32_ARRAY,
+        &[
+            (c"raw_records", VARIANT_TYPE_PACKED_INT32_ARRAY),
+            (c"active_floor", VARIANT_TYPE_INT),
+            (c"local_faction", VARIANT_TYPE_INT),
+        ],
+        call_pack_render_snapshot,
+        ptrcall_pack_render_snapshot,
+    );
 }
 
 unsafe extern "C" fn deinitialize_level(_userdata: *mut c_void, level: i32) {
@@ -979,6 +1285,12 @@ pub unsafe extern "C" fn tacplan_gdext_init(
     else {
         return 0;
     };
+    let Some(pi32_idx_const) = load_proc::<PackedInt32IdxConstFn>(
+        get_proc_address,
+        c"packed_int32_array_operator_index_const",
+    ) else {
+        return 0;
+    };
     let Some(pi64_idx) =
         load_proc::<PackedInt64IdxFn>(get_proc_address, c"packed_int64_array_operator_index")
     else {
@@ -1036,6 +1348,11 @@ pub unsafe extern "C" fn tacplan_gdext_init(
         &size_sn as *const _ as *const c_void,
         HASH_PACKED_SIZE,
     );
+    let pi32_size = get_builtin(
+        VARIANT_TYPE_PACKED_INT32_ARRAY,
+        &size_sn as *const _ as *const c_void,
+        HASH_PACKED_SIZE,
+    );
     let pf32_size = get_builtin(
         VARIANT_TYPE_PACKED_FLOAT32_ARRAY,
         &size_sn as *const _ as *const c_void,
@@ -1074,12 +1391,14 @@ pub unsafe extern "C" fn tacplan_gdext_init(
         pv2_ctor: get_ctor(VARIANT_TYPE_PACKED_VECTOR2_ARRAY, 0),
         pv2_destroy: get_dtor(VARIANT_TYPE_PACKED_VECTOR2_ARRAY),
         pba_size,
+        pi32_size,
         pf32_size,
         pi32_resize,
         pi64_resize,
         pv2_resize,
         pba_idx_const,
         pi32_idx,
+        pi32_idx_const,
         pi64_idx,
         pf32_idx_const,
         pv2_idx,
@@ -1091,6 +1410,7 @@ pub unsafe extern "C" fn tacplan_gdext_init(
         var_to_vec2i: get_var_to(VARIANT_TYPE_VECTOR2I),
         var_to_pba: get_var_to(VARIANT_TYPE_PACKED_BYTE_ARRAY),
         var_from_pi32: get_var_from(VARIANT_TYPE_PACKED_INT32_ARRAY),
+        var_to_pi32: get_var_to(VARIANT_TYPE_PACKED_INT32_ARRAY),
         var_from_pi64: get_var_from(VARIANT_TYPE_PACKED_INT64_ARRAY),
         var_to_pf32: get_var_to(VARIANT_TYPE_PACKED_FLOAT32_ARRAY),
         var_from_pv2: get_var_from(VARIANT_TYPE_PACKED_VECTOR2_ARRAY),

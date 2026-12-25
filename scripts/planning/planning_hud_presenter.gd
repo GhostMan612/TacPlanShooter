@@ -481,6 +481,9 @@ func on_viewport_resized() -> void:
 func sync_tokens() -> void:
 	if _ctx.world == null or _ctx.controller == null:
 		return
+	var snap_buf: PackedInt32Array = RenderSnapshot.capture(_ctx.world, _ctx.active_floor, _ctx.local_faction_id)
+	if _ctx.renderer != null:
+		_ctx.renderer.set_render_snapshot(snap_buf)
 	for token in _ctx.controller.tokens:
 		var actor := _ctx.world._find_operative_by_id(token.op_id)
 		# Hostile contacts are drawn by TacticalOverlay only, never as squad tokens.
@@ -493,8 +496,19 @@ func sync_tokens() -> void:
 			token.visible = seg_floor == _ctx.active_floor
 			token.position = GridUtil.cell_center_px(seg_pos)
 			continue
-		token.visible = actor.floor_idx == _ctx.active_floor
-		token.sync_from(actor, actor.pos * float(SimConstants.GRID_CELL_SIZE_PX))
+		var rec_idx: int = RenderSnapshot.find_record(snap_buf, RenderSnapshot.KIND_OPERATIVE, token.op_id)
+		if rec_idx >= 0:
+			var base: int = rec_idx * RenderSnapshot.STRIDE
+			token.visible = snap_buf[base + RenderSnapshot.OFF_FLOOR] == _ctx.active_floor
+			token.sync_from_pod(
+				RenderSnapshot.pos_at(snap_buf, rec_idx) * float(SimConstants.GRID_CELL_SIZE_PX),
+				RenderSnapshot.facing_deg_at(snap_buf, rec_idx),
+				RenderSnapshot.flags_at(snap_buf, rec_idx),
+				snap_buf[base + RenderSnapshot.OFF_FACTION]
+			)
+		else:
+			token.visible = actor.floor_idx == _ctx.active_floor
+			token.sync_from(actor, actor.pos * float(SimConstants.GRID_CELL_SIZE_PX))
 
 
 func update_fog() -> void:

@@ -175,7 +175,7 @@ func generate_preplan(world: Variant, p_mode: StringName = &"DEFEND", p_doctrine
 				var shift_path: Array[Vector2i] = GridPathfinder.find_path(map, cf_cell, shift_cell)
 				for i in range(1, shift_path.size()):
 					cmds.append(_cmd_move(shift_path[i]))
-				cmds.append(_cmd_fof(int(round(rad_to_deg((Vector2(focal) - Vector2(shift_cell)).angle())))))
+				cmds.append(_cmd_fof(FpMath.angle_to_deg_int(Vector2(shift_cell), Vector2(focal))))
 			anchor_idx += 1
 		else:
 			reserve_ids.append(int(id))

@@ -126,10 +126,10 @@ func step(world: SimWorld) -> void:
 		for op in world.operatives:
 			if op.faction_id != 0 or not op.is_alive() or op.floor_idx != fl:
 				continue
-			var dist := op.pos.distance_to(center)
-			if dist > INTERACT_RANGE_CELLS:
+			var dist_q16: int = FpMath.dist_q16(op.pos, center)
+			if dist_q16 > FpMath.to_q16(INTERACT_RANGE_CELLS):
 				continue
-			if dist > 0.6:
+			if dist_q16 > 39322:
 				if not segs_by_floor.has(fl):
 					segs_by_floor[fl] = world.map_on_floor(fl).get_wall_segments()
 				if not CombatSystem.line_clear(op.pos, center, segs_by_floor[fl]):

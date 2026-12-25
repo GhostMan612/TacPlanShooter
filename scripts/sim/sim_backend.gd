@@ -2,16 +2,16 @@
 # As Above, So Below. As Within, So Without.
 # The Future Dictates the Past and the Past is Always Present.
 # ============================================================
-# Dual-path simulation backend (CP-122): routes deterministic RNG batching,
-# integer A*, and fixed-point sweep-line LOS through the native Rust
-# TacPlanNativeSim GDExtension when present, with zero-config fallback to
-# pure GDScript on platforms where the native library is absent.
+# Dual-path simulation backend (CP-122 / CP-124): routes deterministic RNG
+# batching, integer A*, fixed-point sweep-line LOS, Q16.16 math probes, and
+# flat POD RenderSnapshot packing through native Rust TacPlanNativeSim when
+# present, with bit-identical pure-GDScript fallback when absent or forced.
 class_name SimBackend
 extends RefCounted
 
 
 const NATIVE_CLASS_NAME := &"TacPlanNativeSim"
-const EXPECTED_ABI_VERSION := 1
+const EXPECTED_ABI_VERSION := 2
 
 static var _probed: bool = false
 static var _native_inst: RefCounted = null
@@ -22,6 +22,8 @@ static func _ensure_probe() -> void:
 	if _probed:
 		return
 	_probed = true
+	if OS.get_environment("TACPLAN_FORCE_GDSCRIPT") == "1":
+		_force_gdscript = true
 	if not ClassDB.class_exists(NATIVE_CLASS_NAME):
 		return
 	var raw: Variant = ClassDB.instantiate(NATIVE_CLASS_NAME)
@@ -37,7 +39,8 @@ static func is_native_available() -> bool:
 
 
 static func is_using_native() -> bool:
-	return not _force_gdscript and is_native_available()
+	_ensure_probe()
+	return not _force_gdscript and _native_inst != null
 
 
 static func set_force_gdscript(force: bool) -> void:
@@ -80,6 +83,7 @@ static func rng_step_batch(rng: DeterministicRng, count: int) -> PackedInt64Arra
 	return out
 
 
+@warning_ignore("integer_division")
 static func find_path(map: GreyboxMap, start: Vector2i, goal: Vector2i, through_doors: bool = false) -> Array[Vector2i]:
 	if is_using_native():
 		var flags := map.get_packed_cell_flags()
@@ -140,3 +144,42 @@ static func line_clear(a: Vector2, b: Vector2, map: GreyboxMap) -> bool:
 		if t > 0.0001 and t < 0.9999:
 			return false
 	return true
+
+
+static func fp_vec_metrics(dx_q16: int, dy_q16: int) -> PackedInt32Array:
+	if is_using_native():
+		return _native_inst.call(&"fp_vec_metrics", dx_q16, dy_q16) as PackedInt32Array
+	return FpMath.vec_metrics_q16(dx_q16, dy_q16)
+
+
+static func fp_sin_cos_deg(deg_q16: int) -> PackedInt32Array:
+	if is_using_native():
+		return _native_inst.call(&"fp_sin_cos_deg", deg_q16) as PackedInt32Array
+	var sc: Vector2i = FpMath.sin_cos_deg_q16(deg_q16)
+	return PackedInt32Array([sc.x, sc.y])
+
+
+static func fp_step_toward(px_q16: int, py_q16: int, tx_q16: int, ty_q16: int, step_q16: int) -> PackedInt32Array:
+	if is_using_native():
+		return _native_inst.call(&"fp_step_toward", px_q16, py_q16, tx_q16, ty_q16, step_q16) as PackedInt32Array
+	return FpMath.step_toward_q16(px_q16, py_q16, tx_q16, ty_q16, step_q16)
+
+
+static func fp_cone_check(
+	ox_q16: int,
+	oy_q16: int,
+	tx_q16: int,
+	ty_q16: int,
+	facing_deg_q16: int,
+	half_limit_deg_q16: int,
+	max_range_q16: int
+) -> bool:
+	if is_using_native():
+		return bool(_native_inst.call(&"fp_cone_check", ox_q16, oy_q16, tx_q16, ty_q16, facing_deg_q16, half_limit_deg_q16, max_range_q16))
+	return FpMath.cone_check_q16(ox_q16, oy_q16, tx_q16, ty_q16, facing_deg_q16, half_limit_deg_q16, max_range_q16)
+
+
+static func pack_render_snapshot(raw_records: PackedInt32Array, active_floor: int, local_faction: int) -> PackedInt32Array:
+	if is_using_native():
+		return _native_inst.call(&"pack_render_snapshot", raw_records, active_floor, local_faction) as PackedInt32Array
+	return RenderSnapshot._pack_gd(raw_records, active_floor, local_faction)

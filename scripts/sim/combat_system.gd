@@ -45,6 +45,18 @@ const STANCE_ACCURACY := {
 	&"normal": 0.6,
 	&"blitz": 0.4,
 }
+const ENGAGE_RANGE_Q16: int = 10 * 65536
+const ENGAGE_HALF_ANGLE_Q16: int = 60 * 65536
+const SUPPRESS_BEATEN_ZONE_Q16: int = 2 * 65536
+const MIN_ACCURACY_Q16: int = 3277
+const MAX_ACCURACY_Q16: int = 62259
+const SUPPRESSED_PENALTY_Q16: int = 16384
+const RANGE_PENALTY_Q16: int = 1966
+const STANCE_ACCURACY_Q16 := {
+	&"cautious": 49152,
+	&"normal": 39322,
+	&"blitz": 26214,
+}
 
 
 var fire_cooldowns := {}
@@ -66,7 +78,7 @@ static func hit_damage(caliber: StringName, armor_class: StringName) -> int:
 
 
 static func angle_to(from: Vector2, to: Vector2) -> float:
-	return rad_to_deg((to - from).angle())
+	return FpMath.angle_to_deg(from, to)
 
 
 static func angle_diff(a: float, b: float) -> float:
@@ -78,6 +90,14 @@ static func accuracy(stance: StringName, distance: float, suppressed: bool) -> f
 	if suppressed:
 		acc -= SUPPRESSED_ACCURACY_PENALTY
 	return clampf(acc, MIN_ACCURACY, MAX_ACCURACY)
+
+
+static func accuracy_q16(stance: StringName, dist_q16: int, suppressed: bool, bonus_q16: int = 0) -> int:
+	var acc_q16: int = int(STANCE_ACCURACY_Q16.get(stance, 39322)) - FpMath.mul_q16(RANGE_PENALTY_Q16, dist_q16)
+	if suppressed:
+		acc_q16 -= SUPPRESSED_PENALTY_Q16
+	acc_q16 += bonus_q16
+	return clampi(acc_q16, MIN_ACCURACY_Q16, MAX_ACCURACY_Q16)
 
 
 static func line_clear(a: Vector2, b: Vector2, segs: Array) -> bool:
@@ -166,22 +186,22 @@ func can_fire(world: SimWorld, o: SimOperative) -> bool:
 
 func pick_target(shooter: SimOperative, all: Array[SimOperative], world: SimWorld, segs_by_floor: Dictionary) -> SimOperative:
 	var best: SimOperative = null
-	var best_d := INF
+	var best_d_q16: int = 2147483647
 	for t in all:
 		if t.faction_id == shooter.faction_id or not t.is_alive() or t.floor_idx != shooter.floor_idx:
 			continue
-		var d := shooter.pos.distance_to(t.pos)
-		if d > ENGAGE_RANGE_CELLS:
+		var d_q16: int = FpMath.dist_q16(shooter.pos, t.pos)
+		if d_q16 > ENGAGE_RANGE_Q16:
 			continue
-		if mode_of(shooter) != MODE_CLEAR and absf(angle_diff(angle_to(shooter.pos, t.pos), shooter.facing_deg)) > ENGAGE_HALF_ANGLE_DEG:
+		if mode_of(shooter) != MODE_CLEAR and FpMath.abs_angle_diff_deg_q16(FpMath.angle_to_deg_q16(shooter.pos, t.pos), FpMath.to_q16(shooter.facing_deg)) > ENGAGE_HALF_ANGLE_Q16:
 			continue
 		if not segs_by_floor.has(shooter.floor_idx):
 			segs_by_floor[shooter.floor_idx] = world.map_on_floor(shooter.floor_idx).get_wall_segments()
 		if world.smoke_blocks_sight(shooter.pos, t.pos, shooter.floor_idx) or not line_clear(shooter.pos, t.pos, segs_by_floor[shooter.floor_idx]):
 			continue
-		if d < best_d or (d == best_d and best != null and t.id < best.id):
+		if d_q16 < best_d_q16 or (d_q16 == best_d_q16 and best != null and t.id < best.id):
 			best = t
-			best_d = d
+			best_d_q16 = d_q16
 	return best
 
 
@@ -250,15 +270,19 @@ func _fire(world: SimWorld, shooter: SimOperative, target: SimOperative) -> void
 		# M15: friendly ammunition is spent from the operative's own
 		# magazine, not from thin air.
 		shooter.ammo = maxi(shooter.ammo - 1, 0)
-	var dist := shooter.pos.distance_to(target.pos)
 	if world.ai.enemies.has(shooter.id) or mode_of(shooter) == MODE_CLEAR:
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
 	elif shooter.field_of_fire_deg < 0:
 		# M15: a friendly shooter snaps to its target like a hostile does,
 		# unless the player gave it an explicit field-of-fire bearing.
 		shooter.facing_deg = angle_to(shooter.pos, target.pos)
-	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
-	var hit := world.rng.next_float() < acc
+	var hit: bool = false
+	if world.rules_revision >= 3:
+		var dist_q16: int = FpMath.dist_q16(shooter.pos, target.pos)
+		var acc_q16: int = accuracy_q16(shooter.stance, dist_q16, world.ballistics.suppressed_ticks(shooter.id) > 0, shooter.firearms_accuracy_bonus_q16())
+		hit = world.rng.next_u32() < (acc_q16 << 16)
+	else:
+		hit = LegacyFloatReplay.fire_hit_rev2(world, shooter, target.pos)
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed", shooter.floor_idx)
 	world.ballistics.apply_suppression(target.id, maxi(world.ballistics.suppressed_ticks(target.id), SUPPRESS_TICKS))
 	if world.ai.enemies.has(target.id):
@@ -294,14 +318,14 @@ func suppression_fire(world: SimWorld, shooter: SimOperative, lkp_pos: Vector2, 
 	if not can_fire(world, shooter):
 		return false
 	var target: SimOperative = null
-	var best_d := INF
+	var best_d_q16: int = 2147483647
 	for op in world.operatives:
 		if not op.is_alive() or op.floor_idx != shooter.floor_idx:
 			continue
-		var d := op.pos.distance_to(lkp_pos)
-		if d <= SUPPRESS_BEATEN_ZONE_CELLS and d < best_d and line_clear(shooter.pos, op.pos, segs):
+		var d_q16: int = FpMath.dist_q16(op.pos, lkp_pos)
+		if d_q16 <= SUPPRESS_BEATEN_ZONE_Q16 and d_q16 < best_d_q16 and line_clear(shooter.pos, op.pos, segs):
 			target = op
-			best_d = d
+			best_d_q16 = d_q16
 	if target != null:
 		_fire(world, shooter, target)
 	else:
@@ -350,9 +374,13 @@ func engage_drone(world: SimWorld, shooter: SimOperative, drone: SimDrone) -> bo
 	else:
 		shooter.ammo = maxi(shooter.ammo - 1, 0)
 	shooter.facing_deg = angle_to(shooter.pos, drone.pos)
-	var dist := shooter.pos.distance_to(drone.pos)
-	var acc := clampf(accuracy(shooter.stance, dist, world.ballistics.suppressed_ticks(shooter.id) > 0) + shooter.firearms_accuracy_bonus(), MIN_ACCURACY, MAX_ACCURACY)
-	var hit := world.rng.next_float() < acc
+	var hit: bool = false
+	if world.rules_revision >= 3:
+		var dist_q16: int = FpMath.dist_q16(shooter.pos, drone.pos)
+		var acc_q16: int = accuracy_q16(shooter.stance, dist_q16, world.ballistics.suppressed_ticks(shooter.id) > 0, shooter.firearms_accuracy_bonus_q16())
+		hit = world.rng.next_u32() < (acc_q16 << 16)
+	else:
+		hit = LegacyFloatReplay.fire_hit_rev2(world, shooter, drone.pos)
 	world.sound_event(GridUtil.cell_of(shooter.pos), &"gunshot_unsuppressed", shooter.floor_idx)
 	world.journal.append({"t": world.tick, "ev": &"shot", "op": shooter.id, "target": -1, "drone": drone.id, "hit": hit, "dmg": 0})
 	if hit:

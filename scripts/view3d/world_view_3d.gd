@@ -31,6 +31,7 @@ var _floor_meshes: Dictionary = {}
 var _actors: Dictionary = {}
 var _door_signature: String = ""
 var _active: bool = false
+var last_render_snapshot: PackedInt32Array = PackedInt32Array()
 var _box_mesh: BoxMesh = null
 var _floor_material: StandardMaterial3D = null
 var _wall_material: ShaderMaterial = null
@@ -689,11 +690,12 @@ func sync_from_world(w: SimWorld, floor: int, local_faction: int) -> void:
 		drone_layer.sync(w, active_floor, local_faction)
 	if vehicle_layer != null:
 		vehicle_layer.sync(w, active_floor)
+	last_render_snapshot = RenderSnapshot.capture(w, active_floor, local_faction)
 	if _wall_material != null:
-		for lead in w.operatives:
-			if lead.faction_id == local_faction and lead.floor_idx == active_floor and lead.is_alive():
-				_wall_material.set_shader_parameter("focus_pos", actor_to_world(lead))
-				break
+		var lead_idx: int = RenderSnapshot.lead_focus_index(last_render_snapshot)
+		if lead_idx >= 0:
+			var lp: Vector2 = RenderSnapshot.pos_at(last_render_snapshot, lead_idx)
+			_wall_material.set_shader_parameter("focus_pos", Vector3(lp.x * CELL_UNITS, float(active_floor) * FLOOR_RISE + ACTOR_LIFT, lp.y * CELL_UNITS))
 	for id in w.enemy_actors.keys():
 		var enemy: Variant = w.enemy_actors[id]
 		if enemy is SimOperative:

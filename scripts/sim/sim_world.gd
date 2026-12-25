@@ -24,7 +24,7 @@ var rng := DeterministicRng.new()
 var rng_seed_value: int = 0
 # Record the rules with the mission. Pre-revision recordings used a single
 # influence map and allowed direct targeting through smoke.
-const RULES_REVISION := 2
+const RULES_REVISION := 3
 var rules_revision := RULES_REVISION
 var tick := 0
 var go_codes_issued := {}
@@ -67,6 +67,93 @@ var _funnel_visited: Dictionary = {}
 var gas_map := PackedByteArray()
 var damage_map := PackedByteArray()
 var fog_map := PackedByteArray()
+var _render_raw_buf := PackedInt32Array()
+
+
+func fill_raw_render_records() -> PackedInt32Array:
+	var enemy_ids: Array = enemy_actors.keys()
+	enemy_ids.sort()
+	var total: int = operatives.size() + enemy_ids.size() + hostages.size() + drones.size()
+	_render_raw_buf.resize(total * RenderSnapshot.STRIDE)
+	var idx: int = 0
+	for o in operatives:
+		var flags: int = 0
+		if o.is_alive():
+			flags |= RenderSnapshot.FLAG_ALIVE
+		if o.done:
+			flags |= RenderSnapshot.FLAG_DONE
+		if o.halted:
+			flags |= RenderSnapshot.FLAG_HALTED
+		if o.move_blocked_from != 0:
+			flags |= RenderSnapshot.FLAG_BLOCKED
+		if o.health == &"wounded":
+			flags |= RenderSnapshot.FLAG_WOUNDED
+		var pq: Vector2i = FpMath.vec_to_q16(o.pos)
+		_render_raw_buf[idx] = RenderSnapshot.KIND_OPERATIVE
+		_render_raw_buf[idx + 1] = o.id
+		_render_raw_buf[idx + 2] = o.faction_id
+		_render_raw_buf[idx + 3] = o.floor_idx
+		_render_raw_buf[idx + 4] = pq.x
+		_render_raw_buf[idx + 5] = pq.y
+		_render_raw_buf[idx + 6] = FpMath.to_q16(o.facing_deg)
+		_render_raw_buf[idx + 7] = flags
+		idx += RenderSnapshot.STRIDE
+	for eid in enemy_ids:
+		var e: SimOperative = enemy_actors[eid]
+		var eflags: int = 0
+		if e.is_alive():
+			eflags |= RenderSnapshot.FLAG_ALIVE
+		if e.done:
+			eflags |= RenderSnapshot.FLAG_DONE
+		if e.halted:
+			eflags |= RenderSnapshot.FLAG_HALTED
+		if e.move_blocked_from != 0:
+			eflags |= RenderSnapshot.FLAG_BLOCKED
+		if e.health == &"wounded":
+			eflags |= RenderSnapshot.FLAG_WOUNDED
+		var epq: Vector2i = FpMath.vec_to_q16(e.pos)
+		_render_raw_buf[idx] = RenderSnapshot.KIND_ENEMY
+		_render_raw_buf[idx + 1] = e.id
+		_render_raw_buf[idx + 2] = e.faction_id
+		_render_raw_buf[idx + 3] = e.floor_idx
+		_render_raw_buf[idx + 4] = epq.x
+		_render_raw_buf[idx + 5] = epq.y
+		_render_raw_buf[idx + 6] = FpMath.to_q16(e.facing_deg)
+		_render_raw_buf[idx + 7] = eflags
+		idx += RenderSnapshot.STRIDE
+	for h in hostages:
+		var hflags: int = 0
+		if h.is_alive():
+			hflags |= RenderSnapshot.FLAG_ALIVE
+		if h.state == int(SimHostage.State.EXTRACTED):
+			hflags |= RenderSnapshot.FLAG_EXTRACTED
+		var hpq: Vector2i = FpMath.vec_to_q16(h.pos)
+		_render_raw_buf[idx] = RenderSnapshot.KIND_HOSTAGE
+		_render_raw_buf[idx + 1] = h.id
+		_render_raw_buf[idx + 2] = 0
+		_render_raw_buf[idx + 3] = h.floor_idx
+		_render_raw_buf[idx + 4] = hpq.x
+		_render_raw_buf[idx + 5] = hpq.y
+		_render_raw_buf[idx + 6] = 0
+		_render_raw_buf[idx + 7] = hflags
+		idx += RenderSnapshot.STRIDE
+	for drone in drones:
+		var dflags: int = 0 if drone.destroyed else RenderSnapshot.FLAG_ALIVE
+		var dfaction: int = 0
+		var downer: SimOperative = _find_operative_by_id(drone.owner_op)
+		if downer != null:
+			dfaction = downer.faction_id
+		var dpq: Vector2i = FpMath.vec_to_q16(drone.pos)
+		_render_raw_buf[idx] = RenderSnapshot.KIND_DRONE
+		_render_raw_buf[idx + 1] = drone.id
+		_render_raw_buf[idx + 2] = dfaction
+		_render_raw_buf[idx + 3] = 0
+		_render_raw_buf[idx + 4] = dpq.x
+		_render_raw_buf[idx + 5] = dpq.y
+		_render_raw_buf[idx + 6] = 0
+		_render_raw_buf[idx + 7] = dflags
+		idx += RenderSnapshot.STRIDE
+	return _render_raw_buf
 
 
 static func overlay_index(cell: Vector2i, width: int) -> int:
@@ -281,11 +368,16 @@ func _step_hostages() -> void:
 				h.floor_idx = escort.floor_idx
 				h.pos = escort.pos
 			else:
-				var delta := escort.pos - h.pos
-				var dist := delta.length()
-				if dist > 0.85:
-					var step_len := minf(dist - 0.85, 3.4 * DT)
-					var cand := h.pos + (delta / dist) * step_len
+				var hpos_q16: Vector2i = FpMath.vec_to_q16(h.pos)
+				var epos_q16: Vector2i = FpMath.vec_to_q16(escort.pos)
+				var hdelta_q16: Vector2i = epos_q16 - hpos_q16
+				var hdist_q16: int = FpMath.vec_len_q16(hdelta_q16)
+				if hdist_q16 > 55706:
+					var hstep_q16: int = mini(hdist_q16 - 55706, 3714)
+					var cand := FpMath.vec_from_q16(Vector2i(
+						hpos_q16.x + FpMath.mul_div_i64(hdelta_q16.x, hstep_q16, hdist_q16),
+						hpos_q16.y + FpMath.mul_div_i64(hdelta_q16.y, hstep_q16, hdist_q16)
+					))
 					var ccell := GridUtil.cell_of(cand)
 					var fm2 := map_on_floor(h.floor_idx)
 					if fm2.in_bounds(ccell) and not fm2.is_solid(ccell):
@@ -624,8 +716,11 @@ func _process_overrides() -> void:
 				continue
 			if oc.aim_deg != 0.0:
 				o.facing_deg = oc.aim_deg
-			if oc.move_dir.length() > 0.000001:
-				var cand := o.pos + oc.move_dir.normalized() * SimConstants.BASE_SPEED_CELLS_PER_SEC * o.speed_cells_per_sec() * (1.0 / 60.0)
+			var md_q16: Vector2i = FpMath.vec_to_q16(oc.move_dir)
+			if FpMath.vec_len_q16(md_q16) > 0:
+				var dir_q16: Vector2i = FpMath.vec_norm_q16(md_q16)
+				var mstep_q16: int = o.speed_q16_per_tick() * int(SimConstants.BASE_SPEED_CELLS_PER_SEC)
+				var cand := FpMath.vec_from_q16(FpMath.vec_to_q16(o.pos) + Vector2i(FpMath.mul_q16(dir_q16.x, mstep_q16), FpMath.mul_q16(dir_q16.y, mstep_q16)))
 				var fmap2 := map_on_floor(o.floor_idx)
 				var ccell := GridUtil.cell_of(cand)
 				if fmap2.in_bounds(ccell) and not fmap2.is_solid(ccell):
@@ -1257,54 +1352,44 @@ func _step_move(o: SimOperative, cmd: AgentCommand) -> void:
 		o.active_path = centers
 		o.path_index = 0
 		journal.append({"t": tick, "ev": &"move_start", "op": o.id, "tx": int(goal.x), "ty": int(goal.y)})
-	var speed := o.speed_cells_per_sec()
-	var remaining := speed * DT + o.move_carry
-	o.move_carry = 0.0
 	var committed := false
-	while remaining > 0.0 and o.path_index < o.active_path.size() - 1:
-		var target := o.active_path[o.path_index + 1]
-		var to_target := target - o.pos
-		var dist := to_target.length()
-		if dist <= 0.0:
-			o.path_index += 1
-			continue
-		var cand: Vector2
-		var next_idx: int
-		var rem_after: float
-		if dist <= remaining:
-			cand = target
-			next_idx = o.path_index + 1
-			rem_after = remaining - dist
-		else:
-			cand = o.pos + to_target * (remaining / dist)
-			next_idx = o.path_index
-			rem_after = 0.0
-		var cell := GridUtil.cell_of(cand)
-		if not fmap.in_bounds(cell) or fmap.is_solid(cell):
-			if o.move_blocked_from == 0:
-				o.move_blocked_from = tick
-				journal.append({"t": tick, "ev": &"move_blocked", "op": o.id, "x": cand.x, "y": cand.y})
-			elif tick - o.move_blocked_from >= BLOCKED_HALT_TICKS:
-				# M19: blocked too long (door closed mid-route, no replan
-				# available) — halt instead of retrying forever. The halt
-				# lets check_mission's all_finished become true so the
-				# mission can reach the AAR; the journal records why.
-				o.halted = true
-				o.active_path = PackedVector2Array()
-				o.path_index = 0
+	var remaining := 0.0
+	if rules_revision < 3:
+		var rev2: Dictionary = LegacyFloatReplay.step_move_rev2(self, o, fmap)
+		committed = bool(rev2["committed"])
+		remaining = float(rev2["remaining"])
+	else:
+		var rem_q16: int = o.speed_q16_per_tick() + FpMath.to_q16(o.move_carry)
+		o.move_carry = 0.0
+		while rem_q16 > 0 and o.path_index < o.active_path.size() - 1:
+			var pos_q16: Vector2i = FpMath.vec_to_q16(o.pos)
+			var tgt_q16: Vector2i = FpMath.vec_to_q16(o.active_path[o.path_index + 1])
+			var st: PackedInt32Array = FpMath.step_toward_q16(pos_q16.x, pos_q16.y, tgt_q16.x, tgt_q16.y, rem_q16)
+			var cand := FpMath.vec_from_q16(Vector2i(st[0], st[1]))
+			var next_idx: int = o.path_index + (1 if st[4] == 1 else 0)
+			var rem_after_q16: int = st[2]
+			var cell := GridUtil.cell_of(cand)
+			if not fmap.in_bounds(cell) or fmap.is_solid(cell):
+				if o.move_blocked_from == 0:
+					o.move_blocked_from = tick
+					journal.append({"t": tick, "ev": &"move_blocked", "op": o.id, "x": cand.x, "y": cand.y})
+				elif tick - o.move_blocked_from >= BLOCKED_HALT_TICKS:
+					o.halted = true
+					o.active_path = PackedVector2Array()
+					o.path_index = 0
+					o.move_blocked_from = 0
+					journal.append({"t": tick, "ev": &"move_blocked_halt", "op": o.id, "x": cand.x, "y": cand.y, "blocked_for": BLOCKED_HALT_TICKS})
+				break
+			o.pos = cand
+			o.path_index = next_idx
+			rem_q16 = rem_after_q16
+			committed = true
+			if o.move_blocked_from != 0:
+				journal.append({"t": tick, "ev": &"move_unblocked", "op": o.id, "x": cand.x, "y": cand.y})
 				o.move_blocked_from = 0
-				journal.append({"t": tick, "ev": &"move_blocked_halt", "op": o.id, "x": cand.x, "y": cand.y, "blocked_for": BLOCKED_HALT_TICKS})
-			break
-		o.pos = cand
-		o.path_index = next_idx
-		remaining = rem_after
-		var heading := to_target.normalized()
-		committed = true
-		if o.move_blocked_from != 0:
-			journal.append({"t": tick, "ev": &"move_unblocked", "op": o.id, "x": cand.x, "y": cand.y})
-			o.move_blocked_from = 0
-		if o.field_of_fire_deg < 0:
-			o.facing_deg = rad_to_deg(heading.angle())
+			if o.field_of_fire_deg < 0 and tgt_q16 != pos_q16:
+				o.facing_deg = FpMath.from_q16(st[3])
+		remaining = FpMath.from_q16(rem_q16)
 	if committed and o.path_index >= o.active_path.size() - 1:
 		o.active_path = PackedVector2Array()
 		journal.append({"t": tick, "ev": &"move_end", "op": o.id, "px": o.pos.x, "py": o.pos.y})

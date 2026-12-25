@@ -180,16 +180,10 @@ func stamp_cone_danger(map: GreyboxMap, origin: Vector2, facing_deg: float, rang
 				if map.is_solid(c):
 					continue
 				var center := Vector2(float(x) + 0.5, float(y) + 0.5)
-				var delta: Vector2 = center - origin
-				var dist: float = delta.length()
-				if dist > range_cells:
+				if not FpMath.cone_check(origin, center, facing_deg, half_angle_deg, range_cells):
 					continue
-				if dist > 0.001:
-					var ang_deg: float = rad_to_deg(delta.angle())
-					if absf(_angle_diff(ang_deg, facing_deg)) > half_angle_deg:
-						continue
-					if not _line_clear(origin, center, segs):
-						continue
+				if (center - origin).length_squared() > 0.000001 and not _line_clear(origin, center, segs):
+					continue
 				cells.append(c)
 		_cone_cache[key] = cells
 	for c in cells:
@@ -200,11 +194,11 @@ func stamp_cone_danger(map: GreyboxMap, origin: Vector2, facing_deg: float, rang
 func stamp_lane_danger(map: GreyboxMap, from_pos: Vector2, to_pos: Vector2, penalty: int, segs: Array) -> void:
 	ensure_size(map)
 	var delta: Vector2 = to_pos - from_pos
-	var dist: float = delta.length()
-	if dist < 0.05:
+	var dist_q16: int = FpMath.dist_q16(from_pos, to_pos)
+	if dist_q16 < 3277:
 		add_cell_danger(Vector2i(int(floor(from_pos.x)), int(floor(from_pos.y))), penalty)
 		return
-	var steps: int = int(ceil(dist * 4.0))
+	var steps: int = ((dist_q16 * 4) + 65535) >> 16
 	var stamped := {}
 	for i in range(steps + 1):
 		var t: float = float(i) / float(maxi(steps, 1))
@@ -226,12 +220,12 @@ func cover_score_at(map: GreyboxMap, cell: Vector2i, threat_pos: Vector2, segs: 
 	var dir_wall_bonus: int = 0
 	var peek_bonus: int = 0
 	var center := Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5)
-	var to_threat: Vector2 = (threat_pos - center)
-	var to_threat_n: Vector2 = to_threat.normalized() if to_threat.length_squared() > 0.0001 else Vector2.RIGHT
+	var to_threat_q16: Vector2i = FpMath.vec_to_q16(threat_pos - center)
+	var to_threat_n: Vector2i = FpMath.vec_norm_q16(to_threat_q16) if FpMath.vec_len_sq_q16(to_threat_q16) > 6 else Vector2i(FpMath.ONE, 0)
 	for d in ORTHO:
 		var nb: Vector2i = cell + d
 		if map.is_solid(nb):
-			if Vector2(d).dot(to_threat_n) > 0.3:
+			if FpMath.dot_q16(Vector2i(d.x << 16, d.y << 16), to_threat_n) > 19661:
 				dir_wall_bonus = 30
 		else:
 			exits += 1
@@ -348,7 +342,7 @@ func pick_grenade_landing_cell(map: GreyboxMap, thrower_pos: Vector2, target_cel
 				continue
 			if not _line_clear(cc, target_center, segs):
 				continue
-			var score: float = cc.distance_to(target_center) * 10.0 + thrower_pos.distance_to(cc)
+			var score: float = float(FpMath.dist_q16(cc, target_center) * 10 + FpMath.dist_q16(thrower_pos, cc))
 			if score < best_dist:
 				best_dist = score
 				best_cell = c

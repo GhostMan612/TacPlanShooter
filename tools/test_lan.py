@@ -28,6 +28,7 @@ def executable(requested):
     if requested:
         return shutil.which(requested)
     for candidate in (ROOT / "bin/godot", "godot", "godot4",
+                      r"C:\Godot\4.8\Godot_v4.8-stable_win64_console.exe",
                       r"C:\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"):
         path = shutil.which(str(candidate))
         if path:
@@ -35,7 +36,7 @@ def executable(requested):
     return None
 
 
-def run_case(godot, case, directory):
+def run_case(godot, case, directory, asymmetric_backend=False):
     mode, level = CASES[case]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -50,6 +51,10 @@ def run_case(godot, case, directory):
             for key in ("APPDATA", "LOCALAPPDATA", "TMP", "TEMP", "HOME", "XDG_DATA_HOME",
                         "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                 env[key] = str(work)
+            if asymmetric_backend and role == "client":
+                env["TACPLAN_FORCE_GDSCRIPT"] = "1"
+            else:
+                env.pop("TACPLAN_FORCE_GDSCRIPT", None)
             cmd = [godot, "--headless", "--path", str(ROOT), "--log-file", str(work / "godot.log"),
                    "--script", "res://tests/lan_gameplay.gd", "--", role, port, str(mode), str(level)]
             with (work / "output.log").open("wb") as log:
@@ -89,16 +94,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=os.environ.get("GODOT_BIN"))
     parser.add_argument("--case", action="append", choices=CASES, dest="cases")
+    parser.add_argument("--asymmetric-backend", action="store_true",
+                        help="Run host with native Rust GDExtension and client with forced GDScript FpMath fallback.")
     args = parser.parse_args()
     godot = executable(args.godot)
     if not godot:
-        parser.error("Godot 4.7.2 not found. Set GODOT_BIN or use --godot.")
+        parser.error("Godot 4.8 not found. Set GODOT_BIN or use --godot.")
     scratch = ROOT / "tmp"
     scratch.mkdir(exist_ok=True)
     failures = 0
     for case in args.cases or CASES:
         with tempfile.TemporaryDirectory(prefix="lan-", dir=scratch) as tmp:
-            if not run_case(godot, case, Path(tmp)):
+            if not run_case(godot, case, Path(tmp), asymmetric_backend=args.asymmetric_backend):
                 failures += 1
     print(f"[LAN] RESULT {'FAIL' if failures else 'PASS'} failures={failures}")
     return int(failures != 0)

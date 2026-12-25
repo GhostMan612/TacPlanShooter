@@ -214,13 +214,13 @@ func _ingest_acoustic_events(world: SimWorld) -> void:
 			if world.rules_revision >= 2 and actor.floor_idx != floor_idx:
 				continue
 			var mult: float = ThreatBlackboard.hearing_multiplier_for_alert(blackboard.alert_of(id))
-			var dist: float = actor.pos.distance_to(ev_pos)
-			if dist <= base_range * mult:
-				listeners.append({"id": int(id), "dist": dist})
+			var dist_q16: int = FpMath.dist_q16(actor.pos, ev_pos)
+			if dist_q16 <= FpMath.to_q16(base_range * mult):
+				listeners.append({"id": int(id), "dist_q16": dist_q16})
 		listeners.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var da: float = float(a["dist"])
-			var db: float = float(b["dist"])
-			if not is_equal_approx(da, db):
+			var da: int = int(a["dist_q16"])
+			var db: int = int(b["dist_q16"])
+			if da != db:
 				return da < db
 			return int(a["id"]) < int(b["id"])
 		)
@@ -715,30 +715,27 @@ func _follow_grid_path(world: SimWorld, actor: SimOperative, goal_cell: Vector2i
 
 
 func _step_active_path(world: SimWorld, actor: SimOperative) -> bool:
+	if world.rules_revision < 3:
+		return LegacyFloatReplay.step_active_path_rev2(world, actor)
 	var fmap := world.map_on_floor(actor.floor_idx)
-	var rem: float = actor.speed_cells_per_sec() * SimWorld.DT
-	while rem > 0.00001 and actor.path_index < actor.active_path.size() - 1:
+	var rem_q16: int = actor.speed_q16_per_tick()
+	while rem_q16 > 0 and actor.path_index < actor.active_path.size() - 1:
+		var pos_q16: Vector2i = FpMath.vec_to_q16(actor.pos)
 		var tgt: Vector2 = actor.active_path[actor.path_index + 1]
-		var delta: Vector2 = tgt - actor.pos
-		var dist: float = delta.length()
-		if dist <= 0.0001:
-			actor.pos = tgt
-			actor.path_index += 1
-			continue
-		var cand: Vector2 = tgt if dist <= rem else actor.pos + delta * (rem / dist)
+		var tgt_q16: Vector2i = FpMath.vec_to_q16(tgt)
+		var st: PackedInt32Array = FpMath.step_toward_q16(pos_q16.x, pos_q16.y, tgt_q16.x, tgt_q16.y, rem_q16)
+		var cand: Vector2 = FpMath.vec_from_q16(Vector2i(st[0], st[1]))
 		var cand_cell: Vector2i = GridUtil.cell_of(cand)
 		if not fmap.in_bounds(cand_cell) or fmap.is_solid(cand_cell):
 			actor.active_path = PackedVector2Array()
 			actor.path_index = 0
 			return false
 		actor.pos = cand
-		if actor.field_of_fire_deg < 0:
-			actor.facing_deg = rad_to_deg(delta.angle())
-		if dist <= rem:
-			rem -= dist
+		if actor.field_of_fire_deg < 0 and tgt_q16 != pos_q16:
+			actor.facing_deg = FpMath.from_q16(st[3])
+		rem_q16 = st[2]
+		if st[4] == 1:
 			actor.path_index += 1
-		else:
-			rem = 0.0
 	if actor.path_index >= actor.active_path.size() - 1:
 		actor.active_path = PackedVector2Array()
 		actor.path_index = 0

@@ -93,16 +93,8 @@ func update_visibility(world: SimWorld, local_faction_id: int, view_floor: int =
 		_flat_wall_segments = SimBackend.pack_segments(_wall_segments)
 		_polygons.clear()
 
-	var origins: Array[Vector2] = []
-	for operative in world.operatives:
-		if operative.faction_id == local_faction_id and operative.is_alive() and operative.floor_idx == view_floor:
-			origins.append(operative.pos)
-	for drone in world.drones:
-		if not drone.destroyed and view_floor == 0:
-			for op in world.operatives:
-				if op.id == drone.owner_op and op.faction_id == local_faction_id:
-					origins.append(drone.pos)
-					break
+	var snap_buf: PackedInt32Array = RenderSnapshot.capture(world, view_floor, local_faction_id)
+	var origins: Array[Vector2] = RenderSnapshot.fog_origins(snap_buf)
 	if not geometry_changed and origins == _live_origins:
 		return
 
